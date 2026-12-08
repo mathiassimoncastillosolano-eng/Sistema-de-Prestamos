@@ -1,3 +1,4 @@
+import { Skeleton } from '@/components/ui/skeleton';
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { ColumnDef } from '@tanstack/react-table';
 import { CalendarDays, Eye, FilePlus2, Hash, IdCard, Landmark, Mail, MapPin, Pencil, Phone, SearchX, UserRound, UsersRound } from 'lucide-react';
@@ -251,7 +252,15 @@ export default function ClientDetailPage() {
   }, [prestamos, capacidad]);
 
   if (cargando) {
-    return <Card className="p-5" role="status">Cargando cliente...</Card>;
+    return (
+      <div role="status" aria-label="Cargando cliente" className="space-y-5">
+        <Skeleton className="h-4 w-28" />
+        <div className="flex items-center gap-4"><Skeleton className="size-14 rounded-full" /><div className="space-y-2"><Skeleton className="h-7 w-72 max-w-full" /><Skeleton className="h-4 w-48" /></div></div>
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"><Skeleton className="h-28" /><Skeleton className="h-28" /><Skeleton className="h-28" /><Skeleton className="h-28" /></div>
+        <div className="grid gap-5 xl:grid-cols-[1.4fr_1fr]"><Skeleton className="h-72" /><Skeleton className="h-72" /></div>
+        <span className="sr-only">Cargando cliente...</span>
+      </div>
+    );
   }
 
   if (error) {

@@ -1,6 +1,7 @@
 import type { ComponentProps } from 'react';
 import { cn } from '@/lib/utils';
 
+/** Esqueleto con un brillo que lo recorre (sensación de contenido que está llegando). */
 export function Skeleton({ className, ...props }: ComponentProps<'div'>) {
-  return <div aria-hidden className={cn('animate-shimmer rounded-md bg-line', className)} {...props} />;
+  return <div aria-hidden className={cn('skeleton-brillo animate-shimmer rounded-lg bg-line/80', className)} {...props} />;
 }

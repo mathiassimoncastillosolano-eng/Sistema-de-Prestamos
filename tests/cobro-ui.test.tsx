@@ -85,6 +85,7 @@ describe('Cobro · efectivo, Yape simulado y doble clic', () => {
     const u = userEvent.setup();
     await screen.findByText('Importe a pagar');
     await u.type(campo(/Importe a pagar/), '100');
+    await u.click(screen.getByRole('radio', { name: /Yape/ }));
     await u.type(campo('Importe'), '100');
     await u.click(screen.getByRole('button', { name: /Agregar/ }));
     const resumen = await screen.findByLabelText('Resumen del cobro');
@@ -102,6 +103,7 @@ describe('Cobro · efectivo, Yape simulado y doble clic', () => {
     const u = userEvent.setup();
     await screen.findByText('Importe a pagar');
     await u.type(campo(/Importe a pagar/), '100');
+    await u.click(screen.getByRole('radio', { name: /Yape/ }));
     await u.type(campo('Importe'), '100');
     await u.click(screen.getByRole('button', { name: /Agregar/ }));
     await u.click(await screen.findByRole('button', { name: 'Simular fallo' }));

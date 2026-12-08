@@ -1,18 +1,20 @@
-import { ChevronLeft, ChevronRight, Eye, FilePlus2, Landmark, Search, SearchX, TriangleAlert } from 'lucide-react';
+import { Eye, FilePlus2, Flame, Landmark, OctagonAlert, Search, SearchX, TriangleAlert, Wallet } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { DataTable } from '@/components/data-display/data-table';
 import { PageHeader } from '@/components/layout/page-header';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { Checkbox } from '@/components/ui/checkbox';
-import { DatePicker } from '@/components/ui/date-picker';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import { Segmented } from '@/components/ui/segmented';
+import { MonthPicker } from '@/components/ui/month-picker';
 import { Select } from '@/components/ui/select';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Switch } from '@/components/ui/switch';
 import { useUsuario } from '@/hooks/use-auth';
-import { fecha } from '@/lib/dates';
+import { money } from '@/lib/format';
+import { cn } from '@/lib/utils';
 import { PrestamoApiError, prestamosApi, type ListadoCarteraApi, type SenalApi } from '@/services/prestamos-api';
 import { VisorContratoPrestamo } from './loan-actions';
 import { TarjetaPrestamo, columnasPrestamo, textoBusquedaPrestamo } from './loan-columns';
@@ -23,13 +25,20 @@ type FiltroSenal = 'todos' | SenalApi;
 type Alcance = 'CARTERA' | 'TODOS';
 
 const SENALES: SenalApi[] = ['ROJO', 'AMARILLO', 'VERDE', 'NEUTRO', 'NEGRO'];
-const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const PUNTO: Record<SenalApi, string> = { ROJO: 'bg-danger', AMARILLO: 'bg-warning', VERDE: 'bg-success', NEUTRO: 'bg-neutral', NEGRO: 'bg-ink' };
 
-const nombrePeriodo = (p: string) => `${MESES[Number(p.slice(5, 7)) - 1] ?? ''} ${p.slice(0, 4)}`;
-const moverPeriodo = (p: string, n: number) => {
-  const d = new Date(Number(p.slice(0, 4)), Number(p.slice(5, 7)) - 1 + n, 1);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-};
+function Indicador({ icono: Icono, etiqueta, valor, pie, tono }: { icono: typeof Landmark; etiqueta: string; valor: string | null; pie: string; tono?: 'alerta' }) {
+  return (
+    <div className="rounded-card border border-line bg-surface p-4 shadow-card">
+      <div className="flex items-center gap-2.5">
+        <span aria-hidden className={cn('grid size-8 place-items-center rounded-lg', tono === 'alerta' ? 'bg-danger-soft text-danger-ink' : 'bg-teal-soft text-teal-ink')}><Icono className="size-4" /></span>
+        <p className="text-xs font-medium text-ink-muted">{etiqueta}</p>
+      </div>
+      {valor === null ? <Skeleton className="mt-3 h-7 w-28" /> : <p className="num mt-2.5 text-[1.375rem] font-semibold leading-7 tracking-tight text-ink">{valor}</p>}
+      <p className="mt-0.5 truncate text-xs text-ink-muted">{pie || '\u00a0'}</p>
+    </div>
+  );
+}
 
 /**
  * Cartera de préstamos. Vista inicial: la sucursal del asesor, todos sus asesores, el mes en curso y todos los morosos.
@@ -65,71 +74,67 @@ export default function LoansPage() {
   const hayFiltros = !!q || solo || senal !== 'todos' || alcance !== 'CARTERA';
   const filtros = useMemo(() => (senal === 'todos' ? [] : [{ id: 'estado', value: senal }]), [senal]);
   const opciones = useMemo(() => [
-    { value: 'todos' as const, label: <>Todos <span className="num ml-1 text-xs opacity-70">{filas.length}</span></> },
-    ...SENALES.map((s) => ({ value: s, label: <>{TEXTO_SENAL_PRESTAMO[s]} <span className="num ml-1 text-xs opacity-70">{filas.filter((p) => p.senal === s).length}</span></> }))
+    { value: 'todos' as const, label: <>Todos <span className="num text-xs opacity-70">{filas.length}</span></> },
+    ...SENALES.map((s) => ({ value: s, label: <>{TEXTO_SENAL_PRESTAMO[s]} <span className="num text-xs opacity-70">{filas.filter((p) => p.senal === s).length}</span></> }))
   ], [filas]);
   const periodoActual = datos?.periodo ?? periodo ?? '';
   const cargando = datos === null && !error;
 
+  const totales = useMemo(() => ({
+    deuda: filas.reduce((a, p) => a + p.deudaTotal, 0),
+    mora: filas.reduce((a, p) => a + p.moraPendiente, 0),
+    atraso: filas.filter((p) => p.senal === 'ROJO').length
+  }), [filas]);
+  const fuera = datos ? datos.totalSucursal - datos.mostrados : 0;
+
   return (
     <>
-      <PageHeader title="Préstamos" description="Cartera por sucursal y período de vencimiento. Cada préstamo muestra su señal de cobranza con texto, no solo con color."
+      <PageHeader title="Préstamos" description="Seguimiento de cobranza de tu cartera."
         actions={<Button variant="primary" onClick={() => navigate('/solicitud')}><FilePlus2 className="size-4" />Nueva solicitud</Button>} />
 
-      <Card className="mb-4 p-4" aria-label="Filtros de la cartera">
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)_auto]">
-          <div>
-            <label htmlFor="filtro-sucursal" className="mb-1.5 block text-xs font-medium text-ink-muted">Sucursal</label>
-            <Select id="filtro-sucursal" value={datos?.agenciaId ?? ''} loading={cargando} onChange={(e) => { setDatos(null); setAgenciaId(e.target.value || undefined); }} placeholder="Todas las sucursales">
-              {datos?.agencias.map((a) => <option key={a.id} value={a.id}>{a.nombre}{a.propia ? ' (la tuya)' : ''}</option>)}
-            </Select>
-          </div>
-          <div>
-            <span id="etq-periodo" className="mb-1.5 block text-xs font-medium text-ink-muted">Período de vencimientos</span>
-            <div role="group" aria-labelledby="etq-periodo" className="flex items-center gap-1.5">
-              <Button size="sm" aria-label="Mes anterior" disabled={!periodoActual} onClick={() => { setDatos(null); setPeriodo(moverPeriodo(periodoActual, -1)); }}><ChevronLeft className="size-4" /></Button>
-              <DatePicker className="min-w-0 flex-1" aria-label="Elegir el mes del período" value={periodoActual ? `${periodoActual}-01` : ''} hoy={datos?.fechaCorte}
-                onChange={(v) => { if (v) { setDatos(null); setPeriodo(v.slice(0, 7)); } }} placeholder={periodoActual ? nombrePeriodo(periodoActual) : 'Elegir mes'} />
-              <Button size="sm" aria-label="Mes siguiente" disabled={!periodoActual} onClick={() => { setDatos(null); setPeriodo(moverPeriodo(periodoActual, 1)); }}><ChevronRight className="size-4" /></Button>
-            </div>
-            <p className="mt-1 text-xs text-ink-muted">{periodoActual ? <>Período visible: <b className="font-medium capitalize text-ink">{nombrePeriodo(periodoActual)}</b></> : ' '}</p>
-          </div>
-          <div className="flex flex-col justify-between gap-3">
-            <div>
-              <span aria-hidden className="mb-1.5 block text-xs font-medium text-ink-muted">Qué mostrar</span>
-              <Segmented<Alcance> aria-label="Qué mostrar" size="sm" value={alcance} onValueChange={(a) => { setDatos(null); setAlcance(a); }}
-                options={[{ value: 'CARTERA' as const, label: 'Cartera del período' }, { value: 'TODOS' as const, label: 'Todos los préstamos' }]} />
-            </div>
-            <Checkbox checked={solo} onChange={(e) => { setDatos(null); setSolo(e.target.checked); }}>Solo mis préstamos</Checkbox>
-          </div>
+      <section aria-label="Resumen de la cartera" className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Indicador icono={Landmark} etiqueta="Préstamos" valor={cargando ? null : String(filas.length)} pie={datos ? (datos.alcance === 'CARTERA' ? 'En el período y morosos' : 'Todos los registrados') : ''} />
+        <Indicador icono={Wallet} etiqueta="Deuda total" valor={cargando ? null : money(totales.deuda)} pie="Cuotas + mora" />
+        <Indicador icono={Flame} tono="alerta" etiqueta="Mora pendiente" valor={cargando ? null : money(totales.mora)} pie="Devengada hasta ayer" />
+        <Indicador icono={OctagonAlert} tono="alerta" etiqueta="Con atraso" valor={cargando ? null : String(totales.atraso)} pie="Préstamos con cuotas vencidas" />
+      </section>
+
+      <div role="search" aria-label="Filtros de la cartera" className="mb-3 flex flex-wrap items-center gap-2.5">
+        <div className="min-w-[14rem] flex-1 basis-64">
+          <Input type="search" aria-label="Buscar préstamos" placeholder="Buscar por código, cliente o documento" prefix={<Search className="size-4" />} value={q} onChange={(e) => setQ(e.target.value)} className="sm:h-10" />
         </div>
-
-        <p role="status" aria-live="polite" className="mt-4 border-t border-line pt-3 text-sm text-ink-muted">
-          {datos ? (
-            <>
-              <b className="font-semibold text-ink">{datos.agenciaNombre ?? 'Todas las sucursales'}</b>
-              {' · '}{solo ? 'solo tus préstamos' : 'todos los asesores'}
-              {' · '}<span className="num font-medium text-ink">{datos.mostrados} de {datos.totalSucursal}</span> préstamos
-              {datos.alcance === 'CARTERA'
-                ? <> (vencimientos de <span className="capitalize">{nombrePeriodo(datos.periodo)}</span> y todos los morosos; {datos.totalSucursal - datos.mostrados} quedan fuera: pagados, futuros o sin vencimiento en el período)</>
-                : <> (sin exclusiones: incluye pagados, futuros y extrajudiciales)</>}
-              {'. '}Corte de hoy: <span className="num">{fecha(datos.fechaCorte)}</span>, semana del <span className="num">{fecha(datos.semanaDesde)}</span> al <span className="num">{fecha(datos.semanaHasta)}</span>.
-            </>
-          ) : 'Cargando cartera…'}
-        </p>
-        {datos && !datos.puedeOperar && (
-          <p className="mt-2 flex items-center gap-2 rounded-control bg-info-soft px-3 py-2 text-sm text-info-ink">
-            <Eye className="size-4 shrink-0" aria-hidden />
-            {usuario.rol === 'gerencia' ? 'Gerencia consulta la cartera: no registra cobros ni vouchers.' : 'Estás consultando otra sucursal: puedes ver préstamos, contratos y comprobantes, pero no modificarlos.'}
-          </p>
-        )}
-      </Card>
-
-      <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center">
-        <div className="w-full lg:max-w-sm"><Input type="search" aria-label="Buscar préstamos" placeholder="Buscar por código, cliente o documento" prefix={<Search className="size-4" />} value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        <div className="w-full sm:w-56">
+          <Select id="filtro-sucursal" aria-label="Sucursal" value={datos?.agenciaId ?? ''} loading={cargando} className="sm:h-10"
+            onChange={(e) => { setDatos(null); setAgenciaId(e.target.value || undefined); }} placeholder="Todas las sucursales">
+            {datos?.agencias.map((a) => <option key={a.id} value={a.id}>{a.nombre}</option>)}
+          </Select>
+        </div>
+        <MonthPicker value={periodoActual} hoy={datos?.fechaCorte.slice(0, 7)} disabled={!periodoActual}
+          onChange={(p) => { setDatos(null); setPeriodo(p); }} />
+        <Segmented<Alcance> aria-label="Qué mostrar" size="sm" value={alcance} onValueChange={(a) => { setDatos(null); setAlcance(a); }}
+          options={[{ value: 'CARTERA' as const, label: 'Del período' }, { value: 'TODOS' as const, label: 'Todos' }]} />
+        <Switch checked={solo} onChange={(e) => { setDatos(null); setSolo(e.target.checked); }}>Solo mis préstamos</Switch>
       </div>
-      <div className="mb-4">
-        <Segmented aria-label="Filtrar por señal" size="sm" value={senal} onValueChange={setSenal} options={opciones} className="sm:w-full" />
+
+      {datos && !datos.puedeOperar && (
+        <p role="note" className="mb-3 flex items-center gap-2 rounded-control bg-info-soft px-3 py-2 text-sm text-info-ink">
+          <Eye className="size-4 shrink-0" aria-hidden />
+          {usuario.rol === 'gerencia' ? 'Gerencia consulta la cartera: no registra cobros ni vouchers.' : 'Estás consultando otra sucursal: puedes ver préstamos, contratos y comprobantes, pero no modificarlos.'}
+        </p>
+      )}
+
+      <div role="radiogroup" aria-label="Filtrar por señal" className="mb-4 flex flex-wrap gap-2">
+        {opciones.map((o) => {
+          const activo = senal === o.value;
+          return (
+            <button key={o.value} type="button" role="radio" aria-checked={activo} onClick={() => setSenal(o.value)}
+              className={cn('inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-sm font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-teal/30',
+                activo ? 'border-transparent bg-brand text-brand-ink shadow-card' : 'border-line bg-surface text-ink-muted hover:border-line-strong hover:text-ink')}>
+              {o.value !== 'todos' && <span aria-hidden className={cn('size-2 rounded-full', PUNTO[o.value as SenalApi])} />}
+              {o.label}
+            </button>
+          );
+        })}
       </div>
 
       <Card className="overflow-hidden">
@@ -145,6 +150,12 @@ export default function LoansPage() {
               : <EmptyState icon={Landmark} title="Sin vencimientos ni morosos en este período" description="Cambia el período o elige «Todos los préstamos» para ver también pagados y futuros." action={<Button onClick={() => setAlcance('TODOS')}>Ver todos los préstamos</Button>} />} />
         )}
       </Card>
+      {datos && datos.alcance === 'CARTERA' && fuera > 0 && !error && (
+        <p className="mt-3 flex flex-wrap items-center gap-x-2 text-sm text-ink-muted">
+          <span className="num">{fuera}</span> {fuera === 1 ? 'préstamo más queda fuera' : 'préstamos más quedan fuera'} del período (pagados, futuros o sin vencimiento este mes).
+          <button type="button" onClick={() => { setDatos(null); setAlcance('TODOS'); }} className="font-medium text-teal-ink underline-offset-2 hover:underline">Ver todos</button>
+        </p>
+      )}
       <VisorContratoPrestamo acciones={acciones} />
     </>
   );

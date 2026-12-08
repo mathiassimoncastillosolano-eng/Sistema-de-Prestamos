@@ -144,7 +144,7 @@ function FlujoVoucher({ id }: { id: string }) {
       setFechaEfectiva(prestamo?.fechaCorte ?? '');
       setVoucher(v);
     } catch (e) {
-      setErrorArchivo(e instanceof PrestamoApiError ? e.message : 'No se pudo subir el archivo. Inténtalo de nuevo.');
+      setErrorArchivo(e instanceof PrestamoApiError ? (e.status >= 500 ? 'El servidor no pudo guardar el archivo. Si el problema continúa, avisa a soporte: puede faltar aplicar la migración de pagos o actualizar el servidor.' : e.message) : 'No se pudo subir el archivo. Inténtalo de nuevo.');
     } finally {
       setSubiendo(false);
       setLeyendo(false);

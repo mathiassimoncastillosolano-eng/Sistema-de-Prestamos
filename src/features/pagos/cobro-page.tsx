@@ -1,13 +1,11 @@
-import { Banknote, CircleCheck, CircleX, Hourglass, Plus, QrCode, RotateCcw, Smartphone, TriangleAlert, Landmark } from 'lucide-react';
+import { Banknote, ChevronDown, CircleCheck, CircleX, Hourglass, Plus, RotateCcw, Smartphone, TriangleAlert, Landmark } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { PageHeader } from '@/components/layout/page-header';
 import { Button } from '@/components/ui/button';
-import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Field } from '@/components/ui/field';
 import { NumericInput } from '@/components/ui/numeric-input';
-import { Segmented } from '@/components/ui/segmented';
 import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from '@/components/ui/toast';
@@ -75,7 +73,8 @@ export default function CobroPage() {
   const [efectivoEntregado, setEfectivoEntregado] = useState<number>(NaN);
   const [vista, setVista] = useState<VistaPreviaApi | null>(null);
   const [errorVista, setErrorVista] = useState<string | null>(null);
-  const [medioNuevo, setMedioNuevo] = useState<'YAPE' | 'TRANSFERENCIA'>('YAPE');
+  const [medio, setMedio] = useState<'EFECTIVO' | 'YAPE' | 'TRANSFERENCIA'>('EFECTIVO');
+  const [verDetalle, setVerDetalle] = useState(false);
   const [importeNuevo, setImporteNuevo] = useState<number>(NaN);
   const [ocupado, setOcupado] = useState(false);
   const [errorAccion, setErrorAccion] = useState<string | null>(null);
@@ -128,7 +127,7 @@ export default function CobroPage() {
   const agregar = () => {
     const monto = r2(num(importeNuevo));
     if (!cobro || monto <= 0) { setErrorAccion('Indica el importe del componente digital.'); return; }
-    void accion(async () => { const c = await pagosApi.agregarComponente(cobro.id, medioNuevo, monto); setImporteNuevo(NaN); return c; });
+    void accion(async () => { const c = await pagosApi.agregarComponente(cobro.id, medio === 'TRANSFERENCIA' ? 'TRANSFERENCIA' : 'YAPE', monto); setImporteNuevo(NaN); return c; });
   };
 
   const confirmar = async () => {
@@ -163,105 +162,164 @@ export default function CobroPage() {
   if (resultado) return (<><PageHeader back={{ to: `/prestamos/${id}`, label: codigoPrestamo(prestamo.numero) }} title="Cobro registrado" /><PagoConfirmado r={resultado} prestamoId={id} /></>);
 
   const puedeConfirmar = imp > 0 && diferencia === 0 && digitalEspera === 0 && !entregadoInsuficiente && !excede && !ocupado && !!vista?.aplicaciones.length;
+  const cubierto = imp > 0 ? Math.min(100, Math.round((confirmadoTotal / imp) * 100)) : 0;
+  const digitalDe = (m: 'YAPE' | 'TRANSFERENCIA') => r2(cobro.componentes.filter((c) => c.medio === m && (c.estado === 'CONFIRMADO' || c.estado === 'EN_ESPERA')).reduce((a, c) => a + c.importe, 0));
+  const montoMedio: Record<Medio, number> = { EFECTIVO: efAplicado, YAPE: digitalDe('YAPE'), TRANSFERENCIA: digitalDe('TRANSFERENCIA') };
+  const resumenAplicacion = vista?.aplicaciones.length
+    ? `A mora ${money(vista.totalMora)} · a cuotas ${money(vista.totalCuota)}`
+    : 'Indica un importe para ver cómo se aplica.';
 
   return (
     <>
-      <PageHeader back={{ to: `/prestamos/${id}`, label: codigoPrestamo(prestamo.numero) }} title={`Registrar cobro · ${codigoPrestamo(prestamo.numero)}`}
+      <PageHeader back={{ to: `/prestamos/${id}`, label: codigoPrestamo(prestamo.numero) }} title={`Cobro · ${codigoPrestamo(prestamo.numero)}`}
         description={<>{prestamo.clienteNombre} · {prestamo.clienteTipoDocumento} {prestamo.clienteNumeroDocumento} · {prestamo.agenciaNombre}</>} />
-      <AvisoSimulacion className="mb-5" />
+      <AvisoSimulacion className="mb-6" />
 
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_23rem] xl:items-start">
-        <div className="min-w-0 space-y-5">
-          <Card>
-            <CardHeader title="1 · Qué se paga" description={vista ? `Deuda total a hoy: ${money(vista.deudaTotal)} (cuotas + mora devengada hasta ayer).` : 'Calculando la deuda…'} />
-            <CardBody className="space-y-4">
-              {primera && (
-                <div className="flex flex-wrap gap-2" role="group" aria-label="Atajos de importe">
-                  <Button size="sm" onClick={() => { setHastaCuota(primera.numero); setImporte(primera.totalPendiente); setEfectivoAplicado(NaN); }}>Cuota {primera.numero} completa · {money(primera.totalPendiente)}</Button>
-                  <Button size="sm" onClick={() => { setHastaCuota(undefined); setImporte(vista?.deudaTotal ?? NaN); }}>Toda la deuda · {money(vista?.deudaTotal ?? 0)}</Button>
+      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_24rem] xl:items-start">
+        <div className="min-w-0 space-y-6">
+          <section aria-labelledby="paso-importe" className="rounded-panel border border-line bg-surface p-5 shadow-card sm:p-6">
+            <Paso n={1} id="paso-importe" titulo="¿Cuánto paga el cliente?" detalle={vista ? `Deuda total a hoy: ${money(vista.deudaTotal)} (cuotas + mora hasta ayer)` : 'Calculando la deuda…'} />
+            <div className="mt-5 [&_input]:h-14 [&_input]:text-2xl [&_input]:font-semibold">
+              <Field label="Importe a pagar (a la deuda)" error={excede ? `Supera la deuda hasta la cuota ${vista?.hastaCuota}: ${money(vista?.deudaHastaCuota ?? 0)}.` : undefined}>
+                <NumericInput value={importe} onValueChange={setImporte} decimals={2} maxIntegerDigits={6} prefix="S/" placeholder="0.00" />
+              </Field>
+            </div>
+            {primera && (
+              <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Atajos de importe">
+                <button type="button" className={chip} onClick={() => { setHastaCuota(primera.numero); setImporte(primera.totalPendiente); setEfectivoAplicado(NaN); }}>Cuota {primera.numero} completa<b className="num ml-1.5 font-semibold">{money(primera.totalPendiente)}</b></button>
+                <button type="button" className={chip} onClick={() => { setHastaCuota(undefined); setImporte(vista?.deudaTotal ?? NaN); }}>Toda la deuda<b className="num ml-1.5 font-semibold">{money(vista?.deudaTotal ?? 0)}</b></button>
+              </div>
+            )}
+            {errorVista && <p role="alert" className="mt-3 text-sm font-medium text-danger-ink">{errorVista}</p>}
+
+            <div className="mt-5 border-t border-line pt-4">
+              <button type="button" aria-expanded={verDetalle} onClick={() => setVerDetalle((v) => !v)} className="flex w-full items-center justify-between gap-3 rounded-control py-1 text-left text-sm focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-teal/30">
+                <span><span className="font-semibold text-ink">Cómo se aplicaría</span><span className="ml-2 text-ink-muted">{resumenAplicacion}</span></span>
+                <ChevronDown className={cn('size-4 shrink-0 text-ink-muted transition-transform duration-200', verDetalle && 'rotate-180')} aria-hidden />
+              </button>
+              {verDetalle && (
+                <div className="mt-3 animate-rise space-y-4">
+                  <div className="max-w-xs">
+                    <Field label="Pagar hasta la cuota" hint="En automático cubre las cuotas que alcance el importe.">
+                      <Select value={hastaCuota ? String(hastaCuota) : ''} onChange={(e) => setHastaCuota(e.target.value ? Number(e.target.value) : undefined)} placeholder="Automático">
+                        {cuotasConDeuda.map((c) => <option key={c.numero} value={c.numero}>Cuota {c.numero} · vence {fecha(c.vencimiento)}</option>)}
+                      </Select>
+                    </Field>
+                  </div>
+                  <TablaAplicacion filas={vista?.aplicaciones ?? []} />
                 </div>
               )}
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Field label="Importe a pagar (a la deuda)" hint="Abono parcial o total. Se aplica a la cuota más antigua con deuda: primero la mora, luego la cuota."
-                  error={excede ? `Supera la deuda hasta la cuota ${vista?.hastaCuota}: ${money(vista?.deudaHastaCuota ?? 0)}.` : undefined}>
-                  <NumericInput value={importe} onValueChange={setImporte} decimals={2} maxIntegerDigits={6} prefix="S/" placeholder="0.00" />
-                </Field>
-                <Field label="Pagar hasta la cuota" hint="Déjalo en automático para cubrir las cuotas que alcance el importe.">
-                  <Select value={hastaCuota ? String(hastaCuota) : ''} onChange={(e) => setHastaCuota(e.target.value ? Number(e.target.value) : undefined)} placeholder="Automático">
-                    {cuotasConDeuda.map((c) => <option key={c.numero} value={c.numero}>Cuota {c.numero} · vence {fecha(c.vencimiento)}</option>)}
-                  </Select>
-                </Field>
-              </div>
-              {errorVista && <p role="alert" className="text-sm font-medium text-danger-ink">{errorVista}</p>}
-              <div>
-                <h3 className="mb-1 text-sm font-semibold text-ink">Cómo se aplicaría</h3>
-                <TablaAplicacion filas={vista?.aplicaciones ?? []} />
-              </div>
-            </CardBody>
-          </Card>
+            </div>
+          </section>
 
-          <Card>
-            <CardHeader title="2 · Con qué se paga" description="Combina efectivo, Yape y transferencia en el orden que quieras. Lo digital solo cuenta cuando está confirmado." />
-            <CardBody className="space-y-5">
-              <fieldset className="space-y-3">
-                <legend className="flex items-center gap-2 text-sm font-semibold text-ink"><Banknote className="size-4" aria-hidden />Efectivo</legend>
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <Field label="Aplicado a la deuda" hint="Lo que amortiza el préstamo.">
-                    <NumericInput value={efectivoAplicado} onValueChange={setEfectivoAplicado} decimals={2} maxIntegerDigits={6} prefix="S/" placeholder="0.00" />
-                  </Field>
-                  <Field label="Dinero recibido del cliente" hint="Puede ser mayor: la diferencia es el vuelto y no amortiza." error={entregadoInsuficiente ? 'Lo recibido no puede ser menor que lo aplicado.' : undefined}>
-                    <NumericInput value={efectivoEntregado} onValueChange={setEfectivoEntregado} decimals={2} maxIntegerDigits={6} prefix="S/" placeholder="0.00" />
-                  </Field>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button size="sm" disabled={diferencia <= 0} onClick={() => { const v = r2(efAplicado + diferencia); setEfectivoAplicado(v); if (!(efEntregado >= v)) setEfectivoEntregado(v); }}>Completar con efectivo ({money(Math.max(diferencia, 0))})</Button>
-                  <p className="text-sm text-ink-muted">Vuelto a entregar: <b className={cn('num', vuelto > 0 ? 'text-ink' : '')}>{money(vuelto)}</b></p>
-                </div>
-              </fieldset>
+          <section aria-labelledby="paso-medio" className="rounded-panel border border-line bg-surface p-5 shadow-card sm:p-6">
+            <Paso n={2} id="paso-medio" titulo="¿Con qué paga?" detalle="Puedes combinar medios en cualquier orden. Lo digital solo cuenta cuando está confirmado." />
+            <div role="radiogroup" aria-label="Medio de pago" className="mt-5 grid grid-cols-3 gap-2.5">
+              {MEDIOS.map(({ id: m, nombre, icono: Icono }) => {
+                const activo = medio === m;
+                const monto = montoMedio[m];
+                return (
+                  <button key={m} type="button" role="radio" aria-checked={activo} onClick={() => setMedio(m)}
+                    className={cn('relative flex flex-col items-start gap-2 rounded-card border p-3.5 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-teal/30',
+                      activo ? 'border-teal bg-teal-soft/50 shadow-card' : 'border-line bg-surface hover:border-line-strong hover:bg-surface-2/60')}>
+                    <span aria-hidden className={cn('grid size-9 place-items-center rounded-lg transition-colors', activo ? 'bg-teal text-on-teal' : 'bg-surface-2 text-ink-muted')}><Icono className="size-[1.125rem]" /></span>
+                    <span className="text-sm font-semibold text-ink">{nombre}</span>
+                    <span className={cn('num text-xs', monto > 0 ? 'font-semibold text-teal-ink' : 'text-ink-muted')}>{monto > 0 ? money(monto) : 'Sin importe'}</span>
+                  </button>
+                );
+              })}
+            </div>
 
-              <fieldset className="space-y-3 border-t border-line pt-4">
-                <legend className="flex items-center gap-2 text-sm font-semibold text-ink"><QrCode className="size-4" aria-hidden />Yape y transferencia (simulados)</legend>
-                {cobro.componentes.length > 0 && <ul className="space-y-2" aria-label="Componentes digitales">{cobro.componentes.map((c) => <TarjetaComponente key={c.id} c={c} ocupado={ocupado} onResolver={(r) => void accion(() => pagosApi.resolverComponente(cobro.id, c.id, r))} />)}</ul>}
+            <div className="mt-5 animate-rise" key={medio}>
+              {medio === 'EFECTIVO' ? (
+                <div className="space-y-4">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <Field label="Aplicado a la deuda" hint="Lo que amortiza el préstamo.">
+                      <NumericInput value={efectivoAplicado} onValueChange={setEfectivoAplicado} decimals={2} maxIntegerDigits={6} prefix="S/" placeholder="0.00" />
+                    </Field>
+                    <Field label="Dinero recibido del cliente" hint="Puede ser mayor: la diferencia es el vuelto y no amortiza." error={entregadoInsuficiente ? 'Lo recibido no puede ser menor que lo aplicado.' : undefined}>
+                      <NumericInput value={efectivoEntregado} onValueChange={setEfectivoEntregado} decimals={2} maxIntegerDigits={6} prefix="S/" placeholder="0.00" />
+                    </Field>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-control bg-surface-2/70 px-4 py-3">
+                    <p className="text-sm text-ink-muted">Vuelto a entregar <b className={cn('num ml-1.5 text-lg', vuelto > 0 ? 'text-ink' : 'text-ink-muted')}>{money(vuelto)}</b></p>
+                    <Button size="sm" disabled={diferencia <= 0} onClick={() => { const v = r2(efAplicado + diferencia); setEfectivoAplicado(v); if (!(efEntregado >= v)) setEfectivoEntregado(v); }}>Completar con efectivo ({money(Math.max(diferencia, 0))})</Button>
+                  </div>
+                </div>
+              ) : (
                 <div className="flex flex-wrap items-end gap-3">
-                  <Segmented<'YAPE' | 'TRANSFERENCIA'> aria-label="Medio digital" size="sm" value={medioNuevo} onValueChange={setMedioNuevo}
-                    options={[{ value: 'YAPE', label: 'Yape' }, { value: 'TRANSFERENCIA', label: 'Transferencia' }]} />
-                  <div className="w-44"><Field label="Importe"><NumericInput value={importeNuevo} onValueChange={setImporteNuevo} decimals={2} maxIntegerDigits={6} prefix="S/" placeholder="0.00" /></Field></div>
-                  <Button disabled={ocupado} onClick={agregar}><Plus className="size-4" aria-hidden />Agregar</Button>
+                  <div className="w-full sm:w-56"><Field label="Importe"><NumericInput value={importeNuevo} onValueChange={setImporteNuevo} decimals={2} maxIntegerDigits={6} prefix="S/" placeholder="0.00" /></Field></div>
+                  <Button variant="primary" disabled={ocupado} onClick={agregar}><Plus className="size-4" aria-hidden />Agregar {medio === 'YAPE' ? 'Yape' : 'transferencia'}</Button>
                   {diferencia > 0 && <Button size="sm" variant="ghost" onClick={() => setImporteNuevo(diferencia)}>Usar lo que falta ({money(diferencia)})</Button>}
+                  <p className="basis-full text-xs text-ink-muted">Simulación: no realiza un cobro real. El QR y la referencia son ficticios y no apuntan a ninguna cuenta.</p>
                 </div>
-                <p className="text-xs text-ink-muted">Simulación: no realiza un cobro real. Los QR y las referencias son ficticios y no apuntan a ninguna cuenta.</p>
-              </fieldset>
-            </CardBody>
-          </Card>
+              )}
+            </div>
+
+            {cobro.componentes.length > 0 && (
+              <div className="mt-6 border-t border-line pt-5">
+                <h3 className="mb-3 text-sm font-semibold text-ink">Operaciones digitales de este cobro</h3>
+                <ul className="space-y-2.5" aria-label="Componentes digitales">
+                  {cobro.componentes.map((c) => <TarjetaComponente key={c.id} c={c} ocupado={ocupado} onResolver={(r) => void accion(() => pagosApi.resolverComponente(cobro.id, c.id, r))} />)}
+                </ul>
+              </div>
+            )}
+          </section>
         </div>
 
         <aside aria-label="Resumen del cobro" className="min-w-0 xl:sticky xl:top-24">
-          <Card>
-            <CardHeader title="Resumen" />
-            <CardBody className="pt-0">
+          <div className="overflow-hidden rounded-panel border border-line bg-surface shadow-card">
+            <div className="bg-brand px-5 py-4 text-brand-ink">
+              <p className="text-xs font-medium opacity-80">Importe a pagar</p>
+              <p className="num mt-0.5 text-3xl font-semibold tracking-tight">{money(imp)}</p>
+              <div role="progressbar" aria-label="Importe cubierto" aria-valuemin={0} aria-valuemax={100} aria-valuenow={cubierto} className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/20">
+                <div className="h-full rounded-full bg-teal transition-[width] duration-500 ease-out" style={{ width: `${cubierto}%` }} />
+              </div>
+              <p className="num mt-1.5 text-xs opacity-80">{cubierto}% cubierto</p>
+            </div>
+            <div className="p-5">
               <dl className="divide-y divide-line">
-                <Linea k="Importe a pagar" v={money(imp)} fuerte />
                 <Linea k="Digital confirmado" v={money(digitalConfirmado)} />
                 {digitalEspera > 0 && <Linea k="Digital en espera" v={money(digitalEspera)} ayuda="No se aplica hasta confirmarse" tono="alerta" />}
                 <Linea k="Efectivo aplicado" v={money(efAplicado)} />
                 <Linea k="Total confirmado" v={money(confirmadoTotal)} fuerte />
                 <Linea k="Diferencia pendiente" v={money(diferencia)} tono={diferencia === 0 && imp > 0 ? 'ok' : 'alerta'} ayuda={diferencia > 0 ? 'Falta cubrir con algún medio' : diferencia < 0 ? 'Los medios superan el importe' : undefined} />
-                <Linea k="Efectivo recibido" v={money(efAplicado > 0 ? efEntregado : 0)} />
-                <Linea k="Vuelto" v={money(vuelto)} />
+                {efAplicado > 0 && <Linea k="Efectivo recibido" v={money(efEntregado)} />}
+                {efAplicado > 0 && <Linea k="Vuelto" v={money(vuelto)} />}
                 <Linea k="Saldo de la deuda después" v={money(saldoDespues)} fuerte />
               </dl>
               {errorAccion && <p role="alert" className="mt-3 rounded-control bg-danger-soft p-3 text-sm text-danger-ink">{errorAccion}</p>}
-              <Button variant="primary" className="mt-4 w-full" disabled={!puedeConfirmar} loading={ocupado && enviando.current} onClick={() => void confirmar()}>Confirmar pago</Button>
-              <p className="mt-2 text-xs text-ink-muted">
+              <Button variant="primary" size="lg" className="mt-4 w-full" disabled={!puedeConfirmar} loading={ocupado && enviando.current} onClick={() => void confirmar()}>Confirmar pago</Button>
+              <p className="mt-2 text-center text-xs text-ink-muted">
                 {digitalEspera > 0 ? 'Resuelve las operaciones digitales en espera para continuar.' : diferencia !== 0 ? 'La suma de los medios debe ser igual al importe a pagar.' : 'Al confirmar se actualiza la deuda y se genera el comprobante (simulado).'}
               </p>
               {cobro.componentes.some((c) => c.estado === 'CONFIRMADO') && (
-                <p className="mt-3 flex items-start gap-2 text-xs text-ink-muted"><RotateCcw className="mt-0.5 size-3.5 shrink-0" aria-hidden />Los componentes ya confirmados quedan guardados: si algo falla o recargas, retomas este cobro donde estaba.</p>
+                <p className="mt-3 flex items-start gap-2 text-xs text-ink-muted"><RotateCcw className="mt-0.5 size-3.5 shrink-0" aria-hidden />Lo ya confirmado queda guardado: si algo falla o recargas, retomas este cobro donde estaba.</p>
               )}
-            </CardBody>
-          </Card>
+            </div>
+          </div>
         </aside>
       </div>
     </>
+  );
+}
+
+type Medio = 'EFECTIVO' | 'YAPE' | 'TRANSFERENCIA';
+const MEDIOS: { id: Medio; nombre: string; icono: typeof Banknote }[] = [
+  { id: 'EFECTIVO', nombre: 'Efectivo', icono: Banknote },
+  { id: 'YAPE', nombre: 'Yape', icono: Smartphone },
+  { id: 'TRANSFERENCIA', nombre: 'Transferencia', icono: Landmark }
+];
+const chip = 'inline-flex h-9 items-center rounded-full border border-line bg-surface px-3.5 text-sm text-ink transition-colors hover:border-teal hover:bg-teal-soft/50 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-teal/30';
+
+function Paso({ n, id, titulo, detalle }: { n: number; id: string; titulo: string; detalle: string }) {
+  return (
+    <div className="flex items-start gap-3.5">
+      <span aria-hidden className="num grid size-8 shrink-0 place-items-center rounded-full bg-brand text-sm font-semibold text-brand-ink">{n}</span>
+      <div className="min-w-0">
+        <h2 id={id} className="text-base font-semibold text-ink">{titulo}</h2>
+        <p className="mt-0.5 text-sm text-ink-muted">{detalle}</p>
+      </div>
+    </div>
   );
 }

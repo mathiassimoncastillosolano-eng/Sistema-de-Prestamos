@@ -3,7 +3,7 @@ import { TriangleAlert, X } from 'lucide-react';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { Sheet } from '@/components/ui/sheet';
-import { Skeleton } from '@/components/ui/skeleton';
+import { BarraCarga, CargadorMarca } from '@/components/ui/loader';
 import { useFallosAlmacenamiento } from '@/hooks/use-db';
 import { STORAGE_KEYS } from '@/lib/config';
 import { DUR, EASE } from '@/lib/motion';
@@ -15,10 +15,9 @@ import { DesktopSidebar, SidebarContent } from './sidebar';
 
 export function PageFallback() {
   return (
-    <div className="space-y-5" role="status" aria-label="Cargando pantalla">
-      <Skeleton className="h-9 w-64" /><Skeleton className="h-4 w-96 max-w-full" />
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3"><Skeleton className="h-28" /><Skeleton className="h-28" /><Skeleton className="h-28" /></div>
-      <Skeleton className="h-72" />
+    <div aria-label="Cargando pantalla">
+      <BarraCarga className="mb-6" />
+      <CargadorMarca texto="Cargando módulo…" className="min-h-[50vh]" />
     </div>
   );
 }
@@ -67,7 +66,7 @@ export function AppShell() {
       <main id="main" ref={main} tabIndex={-1} className="mx-auto w-full max-w-[1400px] px-4 py-6 outline-none sm:px-6 lg:px-8 lg:py-8">
         <motion.div key={pathname} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: DUR.base, ease: EASE }}>
           <ErrorBoundary resetKey={pathname}>
-            <Suspense fallback={<PageFallback />}><Outlet /></Suspense>
+            <Suspense fallback={<PageFallback />}><div key={pathname} className="animate-rise"><Outlet /></div></Suspense>
           </ErrorBoundary>
         </motion.div>
       </main>

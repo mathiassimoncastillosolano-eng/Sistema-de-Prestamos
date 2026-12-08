@@ -1,4 +1,5 @@
-import { Loader2, ShieldAlert, WifiOff } from 'lucide-react';
+import { CargadorMarca } from '@/components/ui/loader';
+import { ShieldAlert, WifiOff } from 'lucide-react';
 import { useState } from 'react';
 import { BrandLockup } from '@/components/layout/brand-mark';
 import { Button } from '@/components/ui/button';
@@ -18,11 +19,7 @@ function Marco({ children }: { children: React.ReactNode }) {
 
 /** Mientras no se sabe si hay sesión no se pinta nada protegido (ni siquiera el esqueleto de la aplicación). */
 export function PantallaCarga() {
-  return (
-    <Marco>
-      <p role="status" className="flex items-center gap-2 text-sm text-ink-muted"><Loader2 className="size-4 animate-spin" aria-hidden />Verificando tu sesión…</p>
-    </Marco>
-  );
+  return <CargadorMarca pantalla texto="Verificando tu sesión…" className="bg-canvas" />;
 }
 
 export function PantallaErrorSesion() {
