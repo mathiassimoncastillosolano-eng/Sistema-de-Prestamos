@@ -12,10 +12,6 @@ import static org.mockito.Mockito.when;
 
 import com.nexora.backend.autenticacion.entidades.Agencia;
 import com.nexora.backend.autenticacion.entidades.Perfil;
-import com.nexora.backend.caja.repositorios.CajaRepositorio;
-import com.nexora.backend.caja.repositorios.CajaRepositorio.CajaFila;
-import com.nexora.backend.caja.repositorios.ReposicionRepositorio;
-import com.nexora.backend.caja.servicios.CajaServicio;
 import com.nexora.backend.cuotas.repositorios.CuotaRepositorio;
 import com.nexora.backend.prestamos.dominio.CapacidadEndeudamiento;
 import com.nexora.backend.prestamos.dominio.EstadoCliente;
@@ -50,22 +46,17 @@ class PrestamoServicioTest {
     private final PrestamoConsultaServicio consultas = mock(PrestamoConsultaServicio.class);
     private final EstadoClienteServicio estados = mock(EstadoClienteServicio.class);
     private final ContratoServicio contratos = mock(ContratoServicio.class);
-    private final CajaRepositorio cajaRepo = mock(CajaRepositorio.class);
-    private final ReposicionRepositorio reposRepo = mock(ReposicionRepositorio.class);
     // 22:00 del 17-oct en Lima = 03:00 UTC del 18-oct: prueba que se usa la fecha de Perú, no la de UTC.
     private final Clock reloj = Clock.fixed(Instant.parse("2026-10-18T03:00:00Z"), ZoneId.of("America/Lima"));
 
     private final UUID clienteId = UUID.randomUUID();
-    private final UUID cajaId = UUID.randomUUID();
-    private CajaFila caja;
+    private static final LocalDate HOY = LocalDate.of(2026, 10, 17);
     private PrestamoServicio servicio;
     private Perfil asesor;
 
     @BeforeEach
     void preparar() {
-        // La caja es REAL (con repositorios simulados): así se prueban sus reglas dentro del registro del préstamo.
-        servicio = new PrestamoServicio(prestamos, cuotas, clientes, consultas, estados, contratos,
-                new CajaServicio(cajaRepo, reposRepo, reloj), reloj);
+        servicio = new PrestamoServicio(prestamos, cuotas, clientes, consultas, estados, contratos, reloj);
 
         Agencia agencia = mock(Agencia.class);
         when(agencia.getId()).thenReturn(UUID.randomUUID());
@@ -82,17 +73,6 @@ class PrestamoServicioTest {
         when(prestamos.obtenerNumero(any())).thenReturn(1001L);
         when(estados.actualizar(clienteId)).thenReturn(EstadoCliente.ACTIVO);
         acumulado("0");
-
-        // Caja abierta con S/ 50,000 (la que existe tras la apertura).
-        saldoCaja("50000.00");
-        when(cajaRepo.crearSiNoExiste(any(), any(), any())).thenReturn(false);
-        when(cajaRepo.bloquearPorAsesor(any())).thenAnswer(i -> Optional.of(caja));
-        when(cajaRepo.porAsesor(any())).thenAnswer(i -> Optional.of(caja));
-    }
-
-    private void saldoCaja(String saldo) {
-        caja = new CajaFila(cajaId, UUID.randomUUID(), UUID.randomUUID(), new BigDecimal("50000.00"),
-                new BigDecimal(saldo), new BigDecimal("50000.00"), "ABIERTA", Instant.EPOCH);
     }
 
     /** Capital pendiente del cliente en toda la empresa, tal como lo calcula la consulta de capacidad. */
@@ -107,7 +87,7 @@ class PrestamoServicioTest {
 
     private PrestamoRespuesta registrar(String capital, Integer plazo, String moneda) {
         BigDecimal c = capital == null ? null : new BigDecimal(capital);
-        return servicio.registrar(asesor, new SolicitudPrestamo(clienteId, c, plazo, moneda, null, null, null));
+        return servicio.registrar(asesor, new SolicitudPrestamo(clienteId, c, plazo, moneda, null, HOY, null));
     }
 
     private PrestamoException rechaza(Codigo esperado, Executable accion) {
@@ -173,7 +153,7 @@ class PrestamoServicioTest {
         UUID otro = UUID.randomUUID();
         when(clientes.buscarBloqueando(otro)).thenReturn(Optional.empty());
         rechaza(Codigo.CLIENTE_NO_ENCONTRADO, () ->
-                servicio.registrar(asesor, new SolicitudPrestamo(otro, new BigDecimal("1000"), 6, null, null, null, null)));
+                servicio.registrar(asesor, new SolicitudPrestamo(otro, new BigDecimal("1000"), 6, null, null, HOY, null)));
     }
 
     @Test
@@ -334,7 +314,7 @@ class PrestamoServicioTest {
         clearInvocations(prestamos, cuotas);
 
         ContratoRespuesta r = servicio.contratoPreliminar(asesor,
-                new SolicitudPrestamo(clienteId, new BigDecimal("1000"), 12, null, null, null, null));
+                new SolicitudPrestamo(clienteId, new BigDecimal("1000"), 12, null, null, HOY, null));
 
         assertEquals("BORRADOR", r.estado());
         verify(prestamos, never()).save(any());
@@ -352,16 +332,16 @@ class PrestamoServicioTest {
         when(consultas.estadoCliente(clienteId)).thenReturn(EstadoCliente.ACTIVO);
         grupoConDeuda("8000");
         PrestamoException ex = assertThrows(PrestamoException.class, () -> servicio.contratoPreliminar(asesor,
-                new SolicitudPrestamo(clienteId, new BigDecimal("3000"), 12, null, null, null, null)));
+                new SolicitudPrestamo(clienteId, new BigDecimal("3000"), 12, null, null, HOY, null)));
         assertEquals(Codigo.LIMITE_EXCEDIDO, ex.getCodigo());
 
         when(consultas.estadoCliente(clienteId)).thenReturn(EstadoCliente.MOROSO);
         assertEquals(Codigo.CLIENTE_NO_APTO, assertThrows(PrestamoException.class, () -> servicio.contratoPreliminar(asesor,
-                new SolicitudPrestamo(clienteId, new BigDecimal("1000"), 12, null, null, null, null))).getCodigo());
+                new SolicitudPrestamo(clienteId, new BigDecimal("1000"), 12, null, null, HOY, null))).getCodigo());
 
         when(asesor.getRol()).thenReturn("gerencia");
         assertEquals(Codigo.SIN_PERMISO, assertThrows(PrestamoException.class, () -> servicio.contratoPreliminar(asesor,
-                new SolicitudPrestamo(clienteId, new BigDecimal("1000"), 12, null, null, null, null))).getCodigo());
+                new SolicitudPrestamo(clienteId, new BigDecimal("1000"), 12, null, null, HOY, null))).getCodigo());
     }
 
     @Test
@@ -372,7 +352,7 @@ class PrestamoServicioTest {
         when(consultas.estadoCliente(clienteId)).thenReturn(EstadoCliente.ACTIVO);
         assertEquals(Codigo.CONDICIONES_DESACTUALIZADAS, assertThrows(PrestamoException.class, () ->
                 servicio.contratoPreliminar(asesor, new SolicitudPrestamo(clienteId, new BigDecimal("1000"), 12, null, null,
-                        LocalDate.of(2026, 10, 16), null))).getCodigo());
+                        HOY, new BigDecimal("1200.00")))).getCodigo());
     }
 
     // ------------------------------------------------------------ condiciones y simulación
@@ -380,7 +360,7 @@ class PrestamoServicioTest {
     @Test
     void condiciones_usan_la_fecha_de_lima_y_el_desembolso_cuenta_como_dia_1() {
         var c = servicio.condiciones();
-        assertEquals(LocalDate.of(2026, 10, 17), c.fechaDesembolso()); // no el 18 de UTC
+        assertEquals(HOY, c.fechaActual()); // no el 18 de UTC: es solo la sugerencia del selector
         assertEquals(LocalDate.of(2026, 11, 15), c.fechaPrimerVencimiento());
         assertEquals("America/Lima", c.zonaHoraria());
         assertEquals(0, new BigDecimal("1000.00").compareTo(c.capitalMinimo()));
@@ -389,13 +369,13 @@ class PrestamoServicioTest {
 
     @Test
     void simulacion_coincide_con_lo_que_se_registra_y_no_toca_la_base() {
-        var sim = servicio.simular(new com.nexora.backend.prestamos.dto.SolicitudSimulacion(new BigDecimal("1000"), 12));
+        var sim = servicio.simular(new com.nexora.backend.prestamos.dto.SolicitudSimulacion(new BigDecimal("1000"), 12, HOY));
         PrestamoRespuesta real = registrar("1000", 12, null);
 
         assertEquals(12, sim.cuotas().size());
         assertEquals(real.fechaDesembolso(), sim.fechaDesembolso());
+        assertEquals(HOY, real.fechaDesembolso());
         assertEquals(real.fechaPrimerVencimiento(), sim.fechaPrimerVencimiento());
-        assertEquals(servicio.condiciones().fechaPrimerVencimiento(), sim.cuotas().get(0).fechaVencimiento());
         assertEquals(LocalDate.of(2026, 11, 15), sim.cuotas().get(0).fechaVencimiento());
         assertEquals(0, real.cuotaMensual().compareTo(sim.cuotaMensual()));
         assertEquals(0, real.totalContractual().compareTo(sim.totalContractual()));
@@ -407,7 +387,7 @@ class PrestamoServicioTest {
     @Test
     void simulacion_no_guarda_nada() {
         clearInvocations(prestamos, cuotas, clientes);
-        servicio.simular(new com.nexora.backend.prestamos.dto.SolicitudSimulacion(new BigDecimal("2500"), 6));
+        servicio.simular(new com.nexora.backend.prestamos.dto.SolicitudSimulacion(new BigDecimal("2500"), 6, HOY));
         verify(prestamos, never()).save(any());
         verify(cuotas, never()).saveAll(any());
         verify(clientes, never()).buscarBloqueando(any());
@@ -416,147 +396,64 @@ class PrestamoServicioTest {
     @Test
     void simulacion_valida_capital_y_plazo_como_el_registro() {
         assertEquals(Codigo.CAPITAL_BAJO_MINIMO, assertThrows(PrestamoException.class, () ->
-                servicio.simular(new com.nexora.backend.prestamos.dto.SolicitudSimulacion(new BigDecimal("0"), 12))).getCodigo());
+                servicio.simular(new com.nexora.backend.prestamos.dto.SolicitudSimulacion(new BigDecimal("0"), 12, HOY))).getCodigo());
         assertEquals(Codigo.PLAZO_FUERA_DE_RANGO, assertThrows(PrestamoException.class, () ->
-                servicio.simular(new com.nexora.backend.prestamos.dto.SolicitudSimulacion(new BigDecimal("1000"), 0))).getCodigo());
+                servicio.simular(new com.nexora.backend.prestamos.dto.SolicitudSimulacion(new BigDecimal("1000"), 0, HOY))).getCodigo());
         assertEquals(Codigo.PLAZO_FUERA_DE_RANGO, assertThrows(PrestamoException.class, () ->
-                servicio.simular(new com.nexora.backend.prestamos.dto.SolicitudSimulacion(new BigDecimal("1000"), 61))).getCodigo());
+                servicio.simular(new com.nexora.backend.prestamos.dto.SolicitudSimulacion(new BigDecimal("1000"), 61, HOY))).getCodigo());
     }
 
     // ------------------------------------------------------------ lo revisado = lo registrado
 
     @Test
-    void si_la_fecha_revisada_ya_no_es_la_de_hoy_no_se_registra() {
-        rechaza(Codigo.CONDICIONES_DESACTUALIZADAS, () -> servicio.registrar(asesor, new SolicitudPrestamo(
-                clienteId, new BigDecimal("1000"), 12, null, null, LocalDate.of(2026, 10, 16), null)));
+    void la_fecha_elegida_se_respeta_pasada_presente_o_futura_y_el_vencimiento_es_fecha_mas_30k_menos_1() {
+        for (LocalDate fecha : List.of(HOY.minusMonths(4), HOY, HOY.plusMonths(2))) {
+            PrestamoRespuesta r = servicio.registrar(asesor, new SolicitudPrestamo(clienteId, new BigDecimal("1000"), 6, null, null, fecha, null));
+            assertEquals(fecha, r.fechaDesembolso());
+            assertEquals(fecha.plusDays(29), r.fechaPrimerVencimiento());
+            for (int k = 1; k <= 6; k++) {
+                assertEquals(fecha.plusDays(30L * k - 1), r.cuotas().get(k - 1).fechaVencimiento());
+            }
+        }
+    }
+
+    @Test
+    void simulacion_y_registro_con_fecha_pasada_dan_el_mismo_cronograma() {
+        LocalDate fecha = HOY.minusMonths(4);
+        var sim = servicio.simular(new com.nexora.backend.prestamos.dto.SolicitudSimulacion(new BigDecimal("1000"), 12, fecha));
+        PrestamoRespuesta real = servicio.registrar(asesor, new SolicitudPrestamo(clienteId, new BigDecimal("1000"), 12, null, null, fecha, null));
+        assertEquals(sim.fechaDesembolso(), real.fechaDesembolso());
+        for (int i = 0; i < 12; i++) {
+            assertEquals(real.cuotas().get(i), sim.cuotas().get(i));
+        }
+    }
+
+    @Test
+    void la_fecha_del_prestamo_es_obligatoria_y_debe_estar_en_rango() {
+        rechaza(Codigo.FECHA_PRESTAMO_REQUERIDA, () -> servicio.registrar(asesor,
+                new SolicitudPrestamo(clienteId, new BigDecimal("1000"), 12, null, null, null, null)));
+        rechaza(Codigo.FECHA_PRESTAMO_INVALIDA, () -> servicio.registrar(asesor,
+                new SolicitudPrestamo(clienteId, new BigDecimal("1000"), 12, null, null, LocalDate.of(1999, 12, 31), null)));
+        rechaza(Codigo.FECHA_PRESTAMO_INVALIDA, () -> servicio.registrar(asesor,
+                new SolicitudPrestamo(clienteId, new BigDecimal("1000"), 12, null, null, LocalDate.of(2101, 1, 1), null)));
+    }
+
+    @Test
+    void el_registro_no_necesita_caja_ni_aprobacion_ni_saldo() {
+        // El constructor ya no recibe ningún colaborador de caja: registrar solo depende del cliente, sus reglas y el cronograma.
+        assertDoesNotThrow(() -> registrar("9000", 12, null));
     }
 
     @Test
     void si_el_total_revisado_no_coincide_no_se_registra() {
         rechaza(Codigo.CONDICIONES_DESACTUALIZADAS, () -> servicio.registrar(asesor, new SolicitudPrestamo(
-                clienteId, new BigDecimal("1000"), 12, null, null, null, new BigDecimal("1200.00"))));
+                clienteId, new BigDecimal("1000"), 12, null, null, HOY, new BigDecimal("1200.00"))));
     }
 
     @Test
     void si_lo_revisado_coincide_se_registra() {
         PrestamoRespuesta r = servicio.registrar(asesor, new SolicitudPrestamo(clienteId, new BigDecimal("1000"), 12,
-                null, null, LocalDate.of(2026, 10, 17), new BigDecimal("1149.43")));
+                null, null, HOY, new BigDecimal("1149.43")));
         assertEquals(12, r.cuotas().size());
-    }
-
-    // ------------------------------------------------------------ efectivo de la caja del asesor (reemplaza al límite diario)
-
-    @Test
-    void el_desembolso_sale_de_la_caja_en_un_movimiento_auditable() {
-        registrar("1000", 12, null);
-        verify(cajaRepo).insertarMovimiento(eq(cajaId), eq("DESEMBOLSO"), eq("SALIDA"), eq(new BigDecimal("1000.00")),
-                eq(new BigDecimal("50000.00")), eq(new BigDecimal("49000.00")), any(), eq(null), eq(null), any(), any(), any());
-        verify(reposRepo).auditar(eq(cajaId), eq(null), any(), eq("DESEMBOLSO"), eq(new BigDecimal("1000.00")), any(), any());
-    }
-
-    @Test
-    void ya_no_hay_tope_de_50000_por_dia_mientras_haya_efectivo() {
-        // Antes se rechazaba al pasar S/ 50,000 colocados en el día; ahora manda el efectivo de la caja.
-        saldoCaja("50000.00");
-        assertDoesNotThrow(() -> registrar("10000", 12, null));
-        saldoCaja("30000.00"); // tras una reposición recibida el asesor puede seguir desembolsando
-        assertDoesNotThrow(() -> registrar("10000", 12, null));
-    }
-
-    @Test
-    void un_desembolso_igual_al_efectivo_se_permite_y_deja_la_caja_en_cero() {
-        saldoCaja("5000.00");
-        registrar("5000", 12, null);
-        verify(cajaRepo).insertarMovimiento(eq(cajaId), eq("DESEMBOLSO"), eq("SALIDA"), eq(new BigDecimal("5000.00")),
-                eq(new BigDecimal("5000.00")), eq(new BigDecimal("0.00")), any(), eq(null), eq(null), any(), any(), any());
-    }
-
-    @Test
-    void un_desembolso_mayor_al_efectivo_se_rechaza_sin_guardar_nada_y_explica_cuanto_falta() {
-        saldoCaja("4999.99");
-        PrestamoException ex = rechaza(Codigo.SALDO_CAJA_INSUFICIENTE, () -> registrar("5000", 12, null));
-        assertEquals(new BigDecimal("4999.99"), ex.getDetalle().get("saldo"));
-        assertEquals(new BigDecimal("5000.00"), ex.getDetalle().get("solicitado"));
-        assertEquals(new BigDecimal("0.01"), ex.getDetalle().get("falta"));
-        assertTrue(ex.getMessage().contains("no se registró"));
-        assertTrue(ex.getMessage().contains("reposición"));
-        verify(cajaRepo, never()).insertarMovimiento(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
-    }
-
-    @Test
-    void con_la_caja_en_cero_no_se_puede_desembolsar_ni_el_minimo() {
-        saldoCaja("0.00");
-        rechaza(Codigo.SALDO_CAJA_INSUFICIENTE, () -> registrar("1000", 12, null));
-    }
-
-    @Test
-    void una_caja_cerrada_no_permite_desembolsos() {
-        caja = new CajaFila(cajaId, UUID.randomUUID(), UUID.randomUUID(), new BigDecimal("50000.00"),
-                new BigDecimal("50000.00"), new BigDecimal("50000.00"), "CERRADA", Instant.EPOCH);
-        rechaza(Codigo.CAJA_CERRADA, () -> registrar("1000", 12, null));
-    }
-
-    @Test
-    void si_el_cliente_no_tiene_capacidad_se_rechaza_por_el_cliente_aunque_la_caja_tenga_efectivo() {
-        acumulado("9000"); // el cliente solo puede 1,000 más
-        rechaza(Codigo.LIMITE_EXCEDIDO, () -> registrar("5000", 12, null));
-    }
-
-    @Test
-    void el_efectivo_de_la_caja_no_amplia_la_capacidad_del_cliente_ni_al_reves() {
-        acumulado("9000");              // capacidad del cliente: 1,000
-        saldoCaja("45000.00");          // efectivo suficiente
-        rechaza(Codigo.LIMITE_EXCEDIDO, () -> registrar("1000.01", 12, null));
-        assertDoesNotThrow(() -> registrar("1000", 12, null));
-        acumulado("0");
-        saldoCaja("500.00");            // el cliente puede, pero la caja no
-        rechaza(Codigo.SALDO_CAJA_INSUFICIENTE, () -> registrar("1000", 12, null));
-    }
-
-    @Test
-    void la_caja_se_bloquea_despues_del_cliente_y_antes_de_guardar_el_prestamo() {
-        registrar("1000", 12, null);
-        InOrder orden = inOrder(clientes, cajaRepo, prestamos);
-        orden.verify(clientes).buscarBloqueando(clienteId);
-        orden.verify(cajaRepo).bloquearPorAsesor(asesor.getId());
-        orden.verify(prestamos).save(any(Prestamo.class));
-        orden.verify(cajaRepo).insertarMovimiento(any(), eq("DESEMBOLSO"), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
-    }
-
-    @Test
-    void la_gerencia_no_tiene_caja_ni_registra_desembolsos() {
-        when(asesor.getRol()).thenReturn("gerencia");
-        rechaza(Codigo.SIN_PERMISO, () -> registrar("1000", 12, null));
-        verify(cajaRepo, never()).bloquearPorAsesor(any());
-    }
-
-    @Test
-    void el_borrador_del_contrato_tambien_exige_efectivo_pero_no_toca_la_caja() {
-        ClienteResumen cliente = mock(ClienteResumen.class);
-        when(cliente.getId()).thenReturn(clienteId);
-        when(clientes.findById(clienteId)).thenReturn(Optional.of(cliente));
-        when(consultas.estadoCliente(clienteId)).thenReturn(EstadoCliente.ACTIVO);
-        saldoCaja("999.00");
-        PrestamoException ex = assertThrows(PrestamoException.class, () -> servicio.contratoPreliminar(asesor,
-                new SolicitudPrestamo(clienteId, new BigDecimal("1000"), 12, null, null, null, null)));
-        assertEquals(Codigo.SALDO_CAJA_INSUFICIENTE, ex.getCodigo());
-        verify(cajaRepo, never()).crearSiNoExiste(any(), any(), any());
-        verify(cajaRepo, never()).bloquearPorAsesor(any());
-        verify(cajaRepo, never()).insertarMovimiento(any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any(), any());
-    }
-
-    @Test
-    void la_primera_vez_la_caja_se_abre_con_50000_como_primer_movimiento() {
-        saldoCaja("0.00");
-        when(cajaRepo.crearSiNoExiste(any(), any(), any())).thenReturn(true);
-        // tras la apertura la caja ya tiene S/ 50,000
-        when(cajaRepo.bloquearPorAsesor(any())).thenReturn(Optional.of(caja)).thenAnswer(i -> {
-            saldoCaja("50000.00");
-            return Optional.of(caja);
-        });
-        registrar("1000", 12, null);
-        verify(cajaRepo).insertarMovimiento(eq(cajaId), eq("APERTURA"), eq("ENTRADA"), eq(new BigDecimal("50000.00")),
-                eq(new BigDecimal("0.00")), eq(new BigDecimal("50000.00")), eq(null), eq(null), eq(null), any(), any(), any());
-        verify(reposRepo).auditar(eq(cajaId), eq(null), any(), eq("CAJA_ABIERTA"), eq(new BigDecimal("50000.00")), any(), any());
     }
 }

@@ -30,7 +30,7 @@ async function irACondiciones(u: ReturnType<typeof userEvent.setup>) {
   await u.click(within(grupo).getAllByRole('button')[0]);
   await u.click(screen.getByRole('button', { name: 'Continuar' }));
   await screen.findByRole('heading', { name: 'Condiciones del préstamo' });
-  await screen.findByText('Fecha de desembolso'); // condiciones cargadas
+  await screen.findAllByText('Fecha del préstamo'); // condiciones cargadas
 }
 
 describe('Registrar préstamo · condiciones', () => {
@@ -42,7 +42,7 @@ describe('Registrar préstamo · condiciones', () => {
     expect(screen.getByLabelText(/Monto solicitado/)).toHaveValue('0.00');
     expect(screen.getByLabelText(/Plazo/)).toHaveValue('0');
     expect(screen.queryAllByRole('alert')).toHaveLength(0);
-    expect(screen.getByText('Fecha actual · Lima, Perú')).toBeInTheDocument();
+    expect(screen.getByText('Hoy · Lima, Perú')).toBeInTheDocument();
     expect(screen.getByText('Primera cuota')).toBeInTheDocument();
     expect(screen.queryByText(/Un mes después/)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Ver cronograma de cuotas/ })).toBeDisabled();
@@ -61,7 +61,7 @@ describe('Registrar préstamo · condiciones', () => {
       const boton = screen.getByRole('button', { name: /Ver cronograma de cuotas/ });
       await waitFor(() => expect(boton).toBeEnabled(), { timeout: 4000 });
       const pedido = srv.llamadas.filter((l) => l.ruta === '/api/prestamos/simulacion').at(-1);
-      expect(pedido?.cuerpo).toEqual({ capital: 1000, plazoMeses: 2 });
+      expect(pedido?.cuerpo).toEqual({ capital: 1000, plazoMeses: 2, fechaPrestamo: '2026-10-18' });
 
       await u.click(boton);
       const dialogo = await screen.findByRole('dialog');
@@ -113,7 +113,7 @@ describe('Registrar préstamo · confirmación', () => {
     // bloques: cliente, condiciones, resumen financiero, detalle de cuotas y acciones
     expect(screen.getByRole('region', { name: 'Cliente seleccionado' })).toHaveTextContent('Cliente de prueba');
     const condiciones = screen.getByRole('region', { name: 'Condiciones del préstamo' });
-    for (const t of ['Capital solicitado', 'Plazo', 'Tasa aplicada', 'Moneda', 'Frecuencia de cuotas', 'Asesor responsable', 'Fecha de desembolso', 'Primera fecha de vencimiento']) {
+    for (const t of ['Capital solicitado', 'Plazo', 'Tasa aplicada', 'Moneda', 'Frecuencia de cuotas', 'Asesor responsable', 'Fecha del préstamo', 'Primera fecha de vencimiento']) {
       expect(within(condiciones).getByText(t)).toBeInTheDocument();
     }
     const resumen = screen.getByLabelText('Resumen financiero');
@@ -129,7 +129,7 @@ describe('Registrar préstamo · confirmación', () => {
     const envios = srv.llamadas.filter((l) => l.ruta === '/api/prestamos' && l.metodo === 'POST');
     expect(envios).toHaveLength(1); // sin doble envío
     const sim = armarSimulacion(1000, 2);
-    expect(envios[0]?.cuerpo).toMatchObject({ capital: 1000, plazoMeses: 2, fechaDesembolsoEsperada: sim.fechaDesembolso, totalContractualEsperado: sim.totalContractual });
+    expect(envios[0]?.cuerpo).toMatchObject({ capital: 1000, plazoMeses: 2, fechaPrestamo: sim.fechaDesembolso, totalContractualEsperado: sim.totalContractual });
   });
 
   it('si el servidor responde CONDICIONES_DESACTUALIZADAS lo explica, recalcula y no navega', async () => {
@@ -147,7 +147,7 @@ describe('Registrar préstamo · confirmación', () => {
 });
 
 describe('Listado de préstamos', () => {
-  it('usa datos reales, ofrece solo tres estados con contadores, filas clicables y sin icono de ojo', async () => {
+  it('usa datos reales, ofrece las señales con texto y contador, filas clicables y sin icono de ojo', async () => {
     await conEscritorio(async () => {
       montar('#/prestamos');
       const u = userEvent.setup();
@@ -155,12 +155,13 @@ describe('Listado de préstamos', () => {
       expect(within(tabla).getByText('PR-1001')).toBeInTheDocument();
       expect(within(tabla).getByText('PR-1002')).toBeInTheDocument();
 
-      const estados = screen.getAllByRole('radio').map((r) => r.textContent?.replace(/\s+/g, ' ').trim());
-      expect(estados).toEqual(['Todos 2', 'Vigente 1', 'En mora 1', 'Cancelado 0']);
+      const estados = within(screen.getByRole('radiogroup', { name: 'Filtrar por señal' })).getAllByRole('radio').map((r) => r.textContent?.replace(/\s+/g, ' ').trim());
+      expect(estados[0]).toBe('Todos 2'); // cada señal lleva TEXTO y contador, nunca solo color
+      expect(estados).toContain('Con atraso 1');
       expect(screen.queryByRole('radio', { name: /Rechazado|Aprobado|En evaluación/ })).not.toBeInTheDocument();
       expect(screen.queryByRole('link', { name: /Ver detalle del préstamo/ })).not.toBeInTheDocument();
 
-      await u.click(screen.getByRole('radio', { name: /En mora/ }));
+      await u.click(screen.getByRole('radio', { name: /Con atraso/ }));
       await waitFor(() => expect(within(screen.getByRole('table', { name: 'Listado de préstamos' })).queryByText('PR-1002')).not.toBeInTheDocument());
     });
   });
@@ -202,29 +203,29 @@ describe('Detalle del préstamo y cuotas', () => {
       expect(screen.getByRole('button', { name: /Ver contrato/ })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /Descargar contrato PDF/ })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /Mensaje para el cliente/ })).toBeInTheDocument();
-      for (const k of ['Capital original', 'Intereses pactados', 'Importe contractual total', 'Capital pendiente', 'Pendiente contractual']) {
+      for (const k of ['Capital original', 'Intereses pactados', 'Importe contractual total', 'Capital pendiente', 'Mora pendiente', 'Deuda total']) {
         expect(screen.getByText(k)).toBeInTheDocument();
       }
       expect(screen.getByText('Alta de préstamo')).toBeInTheDocument();
 
       const tabla = screen.getByRole('table', { name: 'Cronograma de cuotas' });
       expect(within(tabla).getAllByRole('columnheader').map((h) => h.textContent?.trim())).toContain('Estado');
-      expect(within(tabla).getByText('VENCIDA')).toBeInTheDocument();
-      expect(within(tabla).getByText('PENDIENTE')).toBeInTheDocument();
+      expect(within(tabla).getByText('Vencida')).toBeInTheDocument();
+      expect(within(tabla).getByText('Al día')).toBeInTheDocument();
       expect(within(tabla).queryByRole('button', { name: /Ver detalle de la cuota/ })).not.toBeInTheDocument(); // sin botón-ojo: la fila es el control
     });
   });
 
-  it('abrir una cuota (clic en la fila) muestra datos reales y aclara que no hay pagos registrados', async () => {
+  it('abrir una cuota (clic en la fila) muestra datos reales con su mora y lo pagado', async () => {
     await conEscritorio(async () => {
       montar(`#/prestamos/${DETALLE.id}`);
       const u = userEvent.setup();
       await u.click(await screen.findByRole('row', { name: 'Ver detalle de la cuota 1' }));
       const dialogo = await screen.findByRole('dialog');
-      expect(within(dialogo).getByText('VENCIDA')).toBeInTheDocument();
+      expect(within(dialogo).getByText('Vencida')).toBeInTheDocument();
       expect(within(dialogo).getByText('Días de atraso')).toBeInTheDocument();
-      expect(within(dialogo).getByText('Fecha de pago')).toBeInTheDocument();
-      expect(within(dialogo).getByText('No registrada')).toBeInTheDocument();
+      expect(within(dialogo).getByText('Mora pendiente')).toBeInTheDocument();
+      expect(within(dialogo).getByText('Pagado a la cuota')).toBeInTheDocument();
     });
   });
 

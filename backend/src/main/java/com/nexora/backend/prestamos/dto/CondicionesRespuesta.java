@@ -12,5 +12,9 @@ public record CondicionesRespuesta(
         int plazoMinimoMeses,
         int plazoMaximoMeses,
         String zonaHoraria,
-        LocalDate fechaDesembolso,
+        /** Hoy en America/Lima: solo la sugerencia inicial del selector. */
+        LocalDate fechaActual,
+        LocalDate fechaMinima,
+        LocalDate fechaMaxima,
+        /** Primer vencimiento si el préstamo se registrara hoy (informativo). */
         LocalDate fechaPrimerVencimiento) { }

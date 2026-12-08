@@ -41,10 +41,10 @@ class PrestamoControladorConsultaTest {
 
     @Test
     void prestamoInexistenteDevuelve404() throws Exception {
-        when(servicio.detalle(any())).thenThrow(new PrestamoException(
+        when(servicio.detalle(any(), any())).thenThrow(new PrestamoException(
                 PrestamoException.Codigo.PRESTAMO_NO_ENCONTRADO, "El préstamo indicado no existe."));
 
-        mvc.perform(get("/api/prestamos/" + UUID.randomUUID()))
+        mvc.perform(get("/api/prestamos/" + UUID.randomUUID()).requestAttr("nexora.perfil", mock(com.nexora.backend.autenticacion.entidades.Perfil.class)))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.codigo").value("PRESTAMO_NO_ENCONTRADO"));
     }

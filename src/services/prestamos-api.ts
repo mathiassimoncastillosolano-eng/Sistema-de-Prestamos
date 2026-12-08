@@ -16,8 +16,27 @@ export type CodigoPrestamo =
   | 'PLAZO_FUERA_DE_RANGO'
   | 'MONEDA_NO_PERMITIDA'
   | 'LIMITE_EXCEDIDO'
-  | 'SALDO_CAJA_INSUFICIENTE'
-  | 'CAJA_CERRADA'
+  | 'FECHA_PRESTAMO_REQUERIDA'
+  | 'FECHA_PRESTAMO_INVALIDA'
+  | 'PAGO_IMPORTE_INVALIDO'
+  | 'PAGO_FECHA_INVALIDA'
+  | 'PAGO_FECHA_ANTERIOR_A_PAGOS'
+  | 'PAGO_SIN_DEUDA'
+  | 'PAGO_CLAVE_REQUERIDA'
+  | 'PAGO_MEDIOS_NO_COINCIDEN'
+  | 'PAGO_EFECTIVO_INSUFICIENTE'
+  | 'PAGO_REFERENCIA_DUPLICADA'
+  | 'PAGO_COMPONENTE_PENDIENTE'
+  | 'COBRO_NO_ENCONTRADO'
+  | 'COBRO_CERRADO'
+  | 'COMPONENTE_NO_ENCONTRADO'
+  | 'COMPONENTE_CERRADO'
+  | 'COMPROBANTE_NO_ENCONTRADO'
+  | 'VOUCHER_NO_ENCONTRADO'
+  | 'VOUCHER_ARCHIVO_INVALIDO'
+  | 'VOUCHER_YA_PROCESADO'
+  | 'VOUCHER_DUPLICADO'
+  | 'VOUCHER_DATOS_INCONSISTENTES'
   | 'CONDICIONES_DESACTUALIZADAS'
   | 'CONTRATO_NO_DISPONIBLE'
   | 'NO_AUTENTICADO'
@@ -75,8 +94,9 @@ export interface SolicitudPrestamoApi {
   capital: number;
   plazoMeses: number;
   observaciones?: string;
-  /** Lo que el asesor revisó: si el servidor calcula otra cosa, rechaza el registro (CONDICIONES_DESACTUALIZADAS). */
-  fechaDesembolsoEsperada?: string;
+  /** Fecha del préstamo elegida por el asesor (pasada, presente o futura). Obligatoria; el servidor no la reemplaza. */
+  fechaPrestamo: string;
+  /** Lo que el asesor revisó: si el servidor calcula otro total, rechaza el registro (CONDICIONES_DESACTUALIZADAS). */
   totalContractualEsperado?: number;
 }
 
@@ -89,7 +109,10 @@ export interface CondicionesApi {
   plazoMinimoMeses: number;
   plazoMaximoMeses: number;
   zonaHoraria: string;
-  fechaDesembolso: string;
+  /** Hoy en Lima: solo la sugerencia inicial del selector. */
+  fechaActual: string;
+  fechaMinima: string;
+  fechaMaxima: string;
   fechaPrimerVencimiento: string;
 }
 
@@ -215,13 +238,50 @@ export interface PrestamoListadoApi {
   totalPendiente: number;
   proximoVencimiento: string | null;
   cuotasVencidas: number;
+  agenciaId: string;
+  moraPendiente: number;
+  deudaTotal: number;
+  senal: SenalApi;
+  estadoCliente: string;
+  situacionJudicial: 'EXTRAJUDICIAL' | 'SIN_PROCESO';
+  venceEnPeriodo: boolean;
+  puedeOperar: boolean;
 }
+
+export type SenalApi = 'NEGRO' | 'ROJO' | 'AMARILLO' | 'VERDE' | 'NEUTRO';
+
+/** GET /api/prestamos: cartera de una sucursal y un período. Dice qué se ve y cuánto queda fuera. */
+export interface ListadoCarteraApi {
+  agenciaId: string | null;
+  agenciaNombre: string | null;
+  periodo: string; // yyyy-MM
+  alcance: 'CARTERA' | 'TODOS';
+  soloMios: boolean;
+  fechaCorte: string;
+  semanaDesde: string;
+  semanaHasta: string;
+  totalSucursal: number;
+  mostrados: number;
+  puedeOperar: boolean;
+  agencias: { id: string; nombre: string; propia: boolean }[];
+  prestamos: PrestamoListadoApi[];
+}
+
+export interface FiltroCarteraApi { agenciaId?: string; periodo?: string; alcance?: 'CARTERA' | 'TODOS'; soloMios?: boolean }
 
 export interface CuotaDetalleApi extends CuotaApi {
   estado: EstadoCuotaApi;
   /** Parte de la cuota que aún no figura como pagada. */
   importePendiente: number;
   diasAtraso: number;
+  pagadoCuota: number;
+  moraDevengada: number;
+  moraPagada: number;
+  moraPendiente: number;
+  /** Cuota + mora que se debe hoy. */
+  totalPendiente: number;
+  pausaMoraHasta: string | null;
+  senal: SenalApi;
 }
 
 export interface EventoHistorialApi {
@@ -263,6 +323,16 @@ export interface PrestamoDetalleApi {
   cuotasVencidas: number;
   cuotas: CuotaDetalleApi[];
   historial: EventoHistorialApi[];
+  agenciaId: string;
+  /** Marca REAL del registro (distinta de la fecha del préstamo). */
+  registradoEn: string;
+  moraPendiente: number;
+  deudaTotal: number;
+  senal: SenalApi;
+  estadoCliente: string;
+  situacionJudicial: 'EXTRAJUDICIAL' | 'SIN_PROCESO';
+  puedeOperar: boolean;
+  fechaCorte: string;
 }
 
 /** Detalle que acompaña a LIMITE_EXCEDIDO. */
@@ -271,13 +341,6 @@ export interface DetalleLimite {
   limite: number;
   excedente: number;
   disponible?: number;
-}
-
-/** Detalle que acompaña a SALDO_CAJA_INSUFICIENTE: el efectivo que hay, lo pedido y lo que falta. */
-export interface DetalleSaldoCaja {
-  saldo: number;
-  solicitado: number;
-  falta: number;
 }
 
 export class PrestamoApiError extends Error {
@@ -294,7 +357,12 @@ export class PrestamoApiError extends Error {
 
 const CODIGOS = new Set<string>([
   'DATOS_INVALIDOS', 'SIN_PERMISO', 'CLIENTE_NO_ENCONTRADO', 'PRESTAMO_NO_ENCONTRADO', 'CLIENTE_NO_APTO',
-  'CAPITAL_BAJO_MINIMO', 'PLAZO_FUERA_DE_RANGO', 'MONEDA_NO_PERMITIDA', 'LIMITE_EXCEDIDO', 'SALDO_CAJA_INSUFICIENTE', 'CAJA_CERRADA',
+  'CAPITAL_BAJO_MINIMO', 'PLAZO_FUERA_DE_RANGO', 'MONEDA_NO_PERMITIDA', 'LIMITE_EXCEDIDO',
+  'FECHA_PRESTAMO_REQUERIDA', 'FECHA_PRESTAMO_INVALIDA', 'PAGO_IMPORTE_INVALIDO', 'PAGO_FECHA_INVALIDA', 'PAGO_FECHA_ANTERIOR_A_PAGOS',
+  'PAGO_SIN_DEUDA', 'PAGO_CLAVE_REQUERIDA', 'PAGO_MEDIOS_NO_COINCIDEN', 'PAGO_EFECTIVO_INSUFICIENTE', 'PAGO_REFERENCIA_DUPLICADA',
+  'PAGO_COMPONENTE_PENDIENTE', 'COBRO_NO_ENCONTRADO', 'COBRO_CERRADO', 'COMPONENTE_NO_ENCONTRADO', 'COMPONENTE_CERRADO',
+  'COMPROBANTE_NO_ENCONTRADO', 'VOUCHER_NO_ENCONTRADO', 'VOUCHER_ARCHIVO_INVALIDO', 'VOUCHER_YA_PROCESADO', 'VOUCHER_DUPLICADO',
+  'VOUCHER_DATOS_INCONSISTENTES',
   'CONDICIONES_DESACTUALIZADAS', 'CONTRATO_NO_DISPONIBLE'
 ]);
 
@@ -308,14 +376,6 @@ export function detalleLimite(e: unknown): DetalleLimite | null {
   const d = e.detalle as Partial<DetalleLimite> | null;
   if (!d || typeof d.acumulado !== 'number' || typeof d.limite !== 'number' || typeof d.excedente !== 'number') return null;
   return { acumulado: d.acumulado, limite: d.limite, excedente: d.excedente, disponible: typeof d.disponible === 'number' ? d.disponible : undefined };
-}
-
-/** Extrae el detalle si el error es SALDO_CAJA_INSUFICIENTE; si no, devuelve null. */
-export function detalleSaldoCaja(e: unknown): DetalleSaldoCaja | null {
-  if (!(e instanceof PrestamoApiError) || e.codigo !== 'SALDO_CAJA_INSUFICIENTE') return null;
-  const d = e.detalle as Partial<DetalleSaldoCaja> | null;
-  if (!d || typeof d.saldo !== 'number' || typeof d.solicitado !== 'number' || typeof d.falta !== 'number') return null;
-  return { saldo: d.saldo, solicitado: d.solicitado, falta: d.falta };
 }
 
 function leerCookie(nombre: string): string | null {
@@ -390,12 +450,18 @@ export const prestamosApi = {
     return llamar<CondicionesApi>('/condiciones', { method: 'GET' });
   },
   /** Cronograma que se guardaría hoy con ese capital y plazo. No registra nada. */
-  simular(solicitud: { capital: number; plazoMeses: number }): Promise<SimulacionApi> {
+  simular(solicitud: { capital: number; plazoMeses: number; fechaPrestamo: string }): Promise<SimulacionApi> {
     return llamar<SimulacionApi>('/simulacion', { method: 'POST', body: solicitud });
   },
-  /** Listado de préstamos de la sesión (gerencia: todos; asesor: su agencia). */
-  listar(): Promise<PrestamoListadoApi[]> {
-    return llamar<PrestamoListadoApi[]>('', { method: 'GET' });
+  /** Cartera por sucursal y período (vencimientos del período + morosos; «TODOS» no excluye nada). */
+  listar(f: FiltroCarteraApi = {}): Promise<ListadoCarteraApi> {
+    const q = new URLSearchParams();
+    if (f.agenciaId) q.set('agenciaId', f.agenciaId);
+    if (f.periodo) q.set('periodo', f.periodo);
+    if (f.alcance) q.set('alcance', f.alcance);
+    if (f.soloMios) q.set('soloMios', 'true');
+    const t = q.toString();
+    return llamar<ListadoCarteraApi>(t ? `?${t}` : '', { method: 'GET' });
   },
   /** Préstamos de un cliente en todas las agencias, del más reciente al más antiguo. */
   listarPorCliente(clienteId: string): Promise<PrestamoResumenApi[]> {

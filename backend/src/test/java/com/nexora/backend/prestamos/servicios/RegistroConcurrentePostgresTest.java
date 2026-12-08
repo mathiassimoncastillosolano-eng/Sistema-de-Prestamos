@@ -24,7 +24,6 @@ import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.core.io.ClassPathResource;
-import org.springframework.core.io.FileSystemResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -32,7 +31,7 @@ import org.springframework.test.context.DynamicPropertySource;
 
 /**
  * Pruebas de concurrencia contra un PostgreSQL REAL (no simulado): dos asesores registran a la vez para el mismo cliente,
- * y un mismo asesor registra préstamos a la vez contra el efectivo de su caja.
+ * (ya no existe caja: el registro no depende de ningún saldo).
  * Solo corre si se define PRUEBA_PG_URL y apunta a una base local (nunca a Supabase). Ejemplo:
  * {@code PRUEBA_PG_URL=jdbc:postgresql://localhost:5432/postgres PRUEBA_PG_USER=postgres mvn test}
  */
@@ -64,9 +63,6 @@ class RegistroConcurrentePostgresTest {
     @BeforeEach
     void preparar() {
         new ResourceDatabasePopulator(new ClassPathResource("esquema-prueba-concurrencia.sql"))
-                .execute(jdbc.getDataSource());
-        // Migración de caja (aditiva e idempotente) sobre la base LOCAL de prueba; se ejecuta desde backend/.
-        new ResourceDatabasePopulator(new FileSystemResource("sql/2026-10-26-caja-y-reposiciones.sql"))
                 .execute(jdbc.getDataSource());
         UUID ubicacion = jdbc.queryForObject("insert into public.ubicaciones (departamento, provincia, distrito) "
                 + "values ('Piura', 'Piura', 'Piura') returning id", UUID.class);
@@ -116,8 +112,8 @@ class RegistroConcurrentePostgresTest {
                 Callable<Boolean> registrar = () -> {
                     salida.await();
                     try {
-                        servicio.registrar(asesor, new SolicitudPrestamo(cliente, new BigDecimal("5000"), 12,
-                                null, null, null, null));
+                        servicio.registrar(asesor, new SolicitudPrestamo(cliente, new BigDecimal("5000"), 12, null,
+                                null, java.time.LocalDate.now(java.time.ZoneId.of("America/Lima")), null));
                         return true;
                     } catch (PrestamoException e) {
                         assertEquals(Codigo.LIMITE_EXCEDIDO, e.getCodigo());
@@ -146,109 +142,8 @@ class RegistroConcurrentePostgresTest {
         }
     }
 
-    // ------------------------------------------------------------ efectivo de la caja del asesor
-
     private UUID nuevoAsesor() {
         return jdbc.queryForObject("insert into public.perfiles (nombres, apellidos, correo, rol, agencia_id, clave_hash) "
                 + "values ('Otro', 'Asesor', 'otro@prueba.local', 'asesor', ?, 'x') returning id", UUID.class, agenciaId);
-    }
-
-    private UUID clienteSinDeuda() {
-        return jdbc.queryForObject("insert into public.clientes (tipo_documento, numero_documento, nombre, agencia_id, "
-                + "creado_por) values ('DNI', '00000001', 'Cliente Sin Deuda', ?, ?) returning id",
-                UUID.class, agenciaId, asesorId);
-    }
-
-    private BigDecimal saldoCaja(UUID asesor) {
-        return jdbc.queryForObject("select saldo from public.cajas where asesor_id = ?", BigDecimal.class, asesor);
-    }
-
-    @Test
-    void la_primera_vez_se_abre_la_caja_con_50000_y_el_desembolso_queda_en_el_libro() {
-        UUID id = nuevoAsesor();
-        servicio.registrar(asesor(id), new SolicitudPrestamo(clienteSinDeuda(), new BigDecimal("4000"), 12,
-                null, null, null, null));
-        assertEquals(0, new BigDecimal("46000").compareTo(saldoCaja(id)));
-        assertEquals(1, jdbc.queryForObject("select count(*) from public.caja_movimientos m join public.cajas c "
-                + "on c.id = m.caja_id where c.asesor_id = ? and m.tipo = 'APERTURA'", Integer.class, id));
-        assertEquals(1, jdbc.queryForObject("select count(*) from public.caja_movimientos m join public.cajas c "
-                + "on c.id = m.caja_id where c.asesor_id = ? and m.tipo = 'DESEMBOLSO'", Integer.class, id));
-        // El saldo coincide con el libro de movimientos.
-        assertEquals(0, new BigDecimal("46000").compareTo(jdbc.queryForObject(
-                "select coalesce(sum(case sentido when 'ENTRADA' then importe else -importe end), 0) "
-                        + "from public.caja_movimientos m join public.cajas c on c.id = m.caja_id where c.asesor_id = ?",
-                BigDecimal.class, id)));
-    }
-
-    @Test
-    void el_saldo_se_arrastra_entre_dias_y_no_hay_tope_diario() {
-        UUID id = nuevoAsesor();
-        // Tres desembolsos de 10,000 en el mismo día (30,000) y uno más: antes lo frenaba el tope diario de 50,000
-        // solo al pasar de ahí; ahora manda el efectivo.
-        for (int i = 0; i < 4; i++) {
-            servicio.registrar(asesor(id), new SolicitudPrestamo(clienteSinDeuda(), new BigDecimal("10000"), 12,
-                    null, null, null, null));
-        }
-        assertEquals(0, new BigDecimal("10000").compareTo(saldoCaja(id)));
-        // El saldo no se reinicia: se conserva hasta que llegue una reposición.
-        PrestamoException ex = null;
-        try {
-            servicio.registrar(asesor(id), new SolicitudPrestamo(clienteSinDeuda(), new BigDecimal("10000.01"), 12,
-                    null, null, null, null));
-        } catch (PrestamoException e) {
-            ex = e;
-        }
-        assertEquals(Codigo.SALDO_CAJA_INSUFICIENTE, ex.getCodigo());
-        assertEquals(0, new BigDecimal("10000").compareTo(saldoCaja(id)));
-    }
-
-    @Test
-    void dosRegistrosSimultaneosDelMismoAsesorNoGastanMasEfectivoDelQueTiene() throws Exception {
-        ExecutorService hilos = Executors.newFixedThreadPool(2);
-        try {
-            for (int ronda = 0; ronda < RONDAS; ronda++) {
-                UUID id = nuevoAsesor();
-                // Deja la caja con 5,000: abre la caja con un desembolso de 45,000 repartido en 5 préstamos de 9,000.
-                for (int i = 0; i < 5; i++) {
-                    servicio.registrar(asesor(id), new SolicitudPrestamo(clienteSinDeuda(), new BigDecimal("9000"), 12,
-                            null, null, null, null));
-                }
-                assertEquals(0, new BigDecimal("5000").compareTo(saldoCaja(id)), "ronda " + ronda);
-                Perfil asesor = asesor(id);
-                CyclicBarrier salida = new CyclicBarrier(2);
-                // Dos clientes distintos, sin deuda: cada préstamo de 5,000 cabe solo, los dos juntos no.
-                List<Future<Boolean>> resultados = new ArrayList<>();
-                for (int i = 0; i < 2; i++) {
-                    UUID cliente = clienteSinDeuda();
-                    Callable<Boolean> registrar = () -> {
-                        salida.await();
-                        try {
-                            servicio.registrar(asesor, new SolicitudPrestamo(cliente, new BigDecimal("5000"), 12,
-                                    null, null, null, null));
-                            return true;
-                        } catch (PrestamoException e) {
-                            assertEquals(Codigo.SALDO_CAJA_INSUFICIENTE, e.getCodigo());
-                            return false;
-                        }
-                    };
-                    resultados.add(hilos.submit(registrar));
-                }
-                int aceptados = 0;
-                for (Future<Boolean> r : resultados) {
-                    aceptados += r.get() ? 1 : 0;
-                }
-
-                assertEquals(1, aceptados, "ronda " + ronda + ": solo uno de los dos registros debe pasar");
-                assertEquals(0, BigDecimal.ZERO.compareTo(saldoCaja(id)), "ronda " + ronda + ": la caja queda en cero, nunca negativa");
-                BigDecimal desembolsado = jdbc.queryForObject("select sum(capital) from public.prestamos where asesor_id = ?",
-                        BigDecimal.class, id);
-                assertEquals(0, new BigDecimal("50000").compareTo(desembolsado), "ronda " + ronda);
-                // Un movimiento DESEMBOLSO por préstamo guardado, ni uno más ni uno menos.
-                assertEquals(6, jdbc.queryForObject("select count(*) from public.caja_movimientos m join public.cajas c "
-                        + "on c.id = m.caja_id where c.asesor_id = ? and m.tipo = 'DESEMBOLSO'", Integer.class, id));
-            }
-        } finally {
-            hilos.shutdownNow();
-        }
     }
 }

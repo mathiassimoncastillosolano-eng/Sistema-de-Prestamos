@@ -14,7 +14,7 @@ interface Resultado {
  */
 export function useContratoBorrador(solicitud: SolicitudPrestamoApi | null) {
   const clave = solicitud
-    ? [solicitud.clienteId, solicitud.capital, solicitud.plazoMeses, solicitud.observaciones ?? '', solicitud.fechaDesembolsoEsperada ?? '', solicitud.totalContractualEsperado ?? ''].join('|')
+    ? [solicitud.clienteId, solicitud.capital, solicitud.plazoMeses, solicitud.observaciones ?? '', solicitud.fechaPrestamo, solicitud.totalContractualEsperado ?? ''].join('|')
     : null;
   const [resultado, setResultado] = useState<Resultado | null>(null);
   const [intento, setIntento] = useState(0);

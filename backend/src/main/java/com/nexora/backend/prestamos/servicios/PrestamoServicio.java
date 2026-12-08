@@ -1,8 +1,6 @@
 package com.nexora.backend.prestamos.servicios;
 
 import com.nexora.backend.autenticacion.entidades.Perfil;
-import com.nexora.backend.caja.repositorios.CajaRepositorio.CajaFila;
-import com.nexora.backend.caja.servicios.CajaServicio;
 import com.nexora.backend.cuotas.entidades.Cuota;
 import com.nexora.backend.cuotas.repositorios.CuotaRepositorio;
 import com.nexora.backend.prestamos.dominio.CalculadoraCronograma;
@@ -34,8 +32,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * US-04 (registro), US-05 (límite acumulado), efectivo de la caja del asesor y simulación del cronograma. Las consultas (listado, detalle) viven en
- * PrestamoConsultaServicio. Simulación y registro usan la MISMA calculadora, la misma TEA y la misma fecha de Lima.
+ * US-04 (registro), US-05 (límite acumulado) y simulación del cronograma. Las consultas (listado, detalle) viven en
+ * PrestamoConsultaServicio. Simulación, borrador del contrato y registro usan la MISMA calculadora, la misma TEA y la MISMA
+ * fecha del préstamo: la que el asesor selecciona (pasada, actual o futura). El servidor nunca la sustituye por «hoy».
+ * La fecha y hora reales del registro son otra cosa: las pone la base de datos (prestamos.creado_en).
+ * El registro NO depende de ninguna caja: no consulta saldo, no bloquea efectivo ni genera reposiciones.
  */
 @Service
 public class PrestamoServicio {
@@ -48,19 +49,17 @@ public class PrestamoServicio {
     private final PrestamoConsultaServicio consultas;
     private final EstadoClienteServicio estados;
     private final ContratoServicio contratos;
-    private final CajaServicio cajas;
     private final Clock reloj;
 
     public PrestamoServicio(PrestamoRepositorio prestamos, CuotaRepositorio cuotas,
                             ClienteResumenRepositorio clientes, PrestamoConsultaServicio consultas,
-                            EstadoClienteServicio estados, ContratoServicio contratos, CajaServicio cajas, Clock reloj) {
+                            EstadoClienteServicio estados, ContratoServicio contratos, Clock reloj) {
         this.prestamos = prestamos;
         this.cuotas = cuotas;
         this.clientes = clientes;
         this.consultas = consultas;
         this.estados = estados;
         this.contratos = contratos;
-        this.cajas = cajas;
         this.reloj = reloj;
     }
 
@@ -77,6 +76,7 @@ public class PrestamoServicio {
 
         BigDecimal capital = validarCapital(solicitud.capital());
         int plazo = validarPlazo(solicitud.plazoMeses());
+        LocalDate fechaPrestamo = validarFechaPrestamo(solicitud.fechaPrestamo());
         validarMoneda(solicitud.moneda());
         String observaciones = normalizarObservaciones(solicitud.observaciones());
 
@@ -90,19 +90,13 @@ public class PrestamoServicio {
         validarClienteApto(cliente);
         verificarLimite(cliente.getId(), capital);
 
-        // Fecha del día en Perú: el préstamo se registra cuando el cliente está en agencia.
-        LocalDate hoy = LocalDate.now(reloj);
-
-        // Después la caja del asesor, también bloqueada: dos registros suyos a la vez no pueden gastar el mismo efectivo.
-        // Siempre se bloquea primero al cliente y luego la caja, así dos transacciones nunca se esperan en círculo.
-        CajaFila caja = cajas.bloquearCaja(asesor);
-        cajas.verificarEfectivo(caja, capital);
-        Cronograma cronograma = CalculadoraCronograma.calcular(capital, plazo, ReglasPrestamo.TEA, hoy);
-        verificarLoRevisado(solicitud, hoy, cronograma);
+        // La fecha del préstamo es la que eligió el asesor; el cronograma, el contrato y el registro la usan tal cual.
+        Cronograma cronograma = CalculadoraCronograma.calcular(capital, plazo, ReglasPrestamo.TEA, fechaPrestamo);
+        verificarLoRevisado(solicitud, cronograma);
 
         Prestamo prestamo = prestamos.save(new Prestamo(
                 cliente.getId(), asesor.getAgencia().getId(), asesor.getId(),
-                capital, plazo, ReglasPrestamo.TEA, hoy, observaciones));
+                capital, plazo, ReglasPrestamo.TEA, fechaPrestamo, observaciones));
 
         UUID prestamoId = prestamo.getId();
         cuotas.saveAll(cronograma.cuotas().stream()
@@ -110,16 +104,16 @@ public class PrestamoServicio {
                 .toList());
 
         Long numero = prestamos.obtenerNumero(prestamoId);
-        // El desembolso sale de la caja en ESTA transacción: sin préstamo no hay movimiento y sin movimiento no hay préstamo.
-        cajas.registrarDesembolso(caja, asesor, prestamoId, numero, capital);
         // El contrato definitivo se guarda en ESTA transacción, con las condiciones recién registradas.
         contratos.guardarDefinitivo(asesor, prestamo, numero, cronograma);
+        // Un préstamo con fecha pasada ya nace con cuotas vencidas: el estado del cliente se recalcula con la fecha de Lima.
+        estados.actualizar(cliente.getId());
         return PrestamoRespuesta.de(prestamo, numero, cronograma);
     }
 
     /**
      * Contrato PRELIMINAR (borrador) de una solicitud, para revisarlo antes de confirmar. Aplica las mismas validaciones
-     * que el registro (capital, plazo, cliente apto, capacidad consolidada, límite diario, condiciones revisadas) pero NO
+     * que el registro (capital, plazo, fecha, cliente apto, capacidad consolidada, condiciones revisadas) pero NO
      * guarda nada ni bloquea filas; la decisión definitiva sigue siendo la de {@link #registrar}.
      */
     @Transactional(readOnly = true)
@@ -130,6 +124,7 @@ public class PrestamoServicio {
         }
         BigDecimal capital = validarCapital(solicitud.capital());
         int plazo = validarPlazo(solicitud.plazoMeses());
+        LocalDate fechaPrestamo = validarFechaPrestamo(solicitud.fechaPrestamo());
         validarMoneda(solicitud.moneda());
         String observaciones = normalizarObservaciones(solicitud.observaciones());
 
@@ -143,12 +138,10 @@ public class PrestamoServicio {
                     Map.of("estado", estado));
         }
         verificarLimite(cliente.getId(), capital);
-        LocalDate hoy = LocalDate.now(reloj);
-        cajas.verificarEfectivoLectura(asesor, capital);
-        Cronograma cronograma = CalculadoraCronograma.calcular(capital, plazo, ReglasPrestamo.TEA, hoy);
-        verificarLoRevisado(solicitud, hoy, cronograma);
+        Cronograma cronograma = CalculadoraCronograma.calcular(capital, plazo, ReglasPrestamo.TEA, fechaPrestamo);
+        verificarLoRevisado(solicitud, cronograma);
         return contratos.preliminar(cliente.getId(), asesor.getAgencia().getId(), asesor.getId(), capital, plazo,
-                ReglasPrestamo.TEA, hoy, observaciones, cronograma);
+                ReglasPrestamo.TEA, fechaPrestamo, observaciones, cronograma);
     }
 
     /** Contrato guardado de un préstamo ya registrado (autorización por agencia dentro de ContratoServicio). */
@@ -164,45 +157,62 @@ public class PrestamoServicio {
         }
     }
 
-    /** Condiciones para una solicitud nueva: lo que el formulario muestra antes de que haya monto o plazo. */
+    /**
+     * Condiciones para una solicitud nueva: lo que el formulario muestra antes de que haya monto o plazo. La fecha de hoy
+     * (America/Lima) es solo la SUGERENCIA inicial del selector; el asesor puede elegir cualquier fecha entre los límites.
+     */
     public CondicionesRespuesta condiciones() {
         LocalDate hoy = LocalDate.now(reloj);
         return new CondicionesRespuesta(ReglasPrestamo.MONEDA, ReglasPrestamo.TEA, ReglasPrestamo.CAPITAL_MINIMO,
                 ReglasPrestamo.LIMITE_ENDEUDAMIENTO, ReglasPrestamo.PLAZO_MINIMO_MESES,
                 ReglasPrestamo.PLAZO_MAXIMO_MESES, reloj.getZone().getId(), hoy,
+                ReglasPrestamo.FECHA_MINIMA, ReglasPrestamo.FECHA_MAXIMA,
                 CalculadoraCronograma.vencimiento(hoy, 1)); // misma regla que la cuota 1 del cronograma
     }
 
-    /** Calcula el cronograma que se guardaría hoy. No lee ni escribe en la base de datos. */
+    /** Calcula el cronograma que se guardaría con la fecha elegida. No lee ni escribe en la base de datos. */
     public SimulacionRespuesta simular(SolicitudSimulacion solicitud) {
         if (solicitud == null) {
             throw new PrestamoException(Codigo.DATOS_INVALIDOS, "Indica el capital y el plazo.");
         }
         BigDecimal capital = validarCapital(solicitud.capital());
         int plazo = validarPlazo(solicitud.plazoMeses());
-        LocalDate hoy = LocalDate.now(reloj);
-        Cronograma c = CalculadoraCronograma.calcular(capital, plazo, ReglasPrestamo.TEA, hoy);
+        LocalDate fechaPrestamo = validarFechaPrestamo(solicitud.fechaPrestamo());
+        Cronograma c = CalculadoraCronograma.calcular(capital, plazo, ReglasPrestamo.TEA, fechaPrestamo);
         List<PrestamoRespuesta.CuotaRespuesta> filas = c.cuotas().stream()
                 .map(q -> new PrestamoRespuesta.CuotaRespuesta(q.numero(), q.fechaVencimiento(), q.capital(),
                         q.interes(), q.importeCuota(), q.saldo()))
                 .toList();
-        return new SimulacionRespuesta(ReglasPrestamo.MONEDA, capital, plazo, ReglasPrestamo.TEA, hoy,
+        return new SimulacionRespuesta(ReglasPrestamo.MONEDA, capital, plazo, ReglasPrestamo.TEA, fechaPrestamo,
                 filas.get(0).fechaVencimiento(), c.cuotaMensual(), c.totalIntereses(), c.totalContractual(), filas);
     }
 
     // ---------------------------------------------------------------- validaciones
 
-    /** Si el asesor envió lo que revisó y el servidor calcula otra cosa, no se guarda nada distinto de lo revisado. */
-    private static void verificarLoRevisado(SolicitudPrestamo solicitud, LocalDate hoy, Cronograma cronograma) {
-        boolean otraFecha = solicitud.fechaDesembolsoEsperada() != null
-                && !solicitud.fechaDesembolsoEsperada().equals(hoy);
+    /**
+     * Si el asesor envió el total que revisó y el servidor calcula otra cosa (por ejemplo, cambió la TEA), no se guarda nada
+     * distinto de lo revisado. La fecha ya no se compara con «hoy»: la fecha del préstamo es la elegida por el asesor.
+     */
+    private static void verificarLoRevisado(SolicitudPrestamo solicitud, Cronograma cronograma) {
         boolean otroTotal = solicitud.totalContractualEsperado() != null
                 && solicitud.totalContractualEsperado().compareTo(cronograma.totalContractual()) != 0;
-        if (otraFecha || otroTotal) {
+        if (otroTotal) {
             throw new PrestamoException(Codigo.CONDICIONES_DESACTUALIZADAS,
-                    "Las condiciones cambiaron desde que las revisaste (fecha de desembolso o importes). "
+                    "Las condiciones cambiaron desde que las revisaste (importes). "
                             + "Revisa el cronograma actualizado y vuelve a confirmar.");
         }
+    }
+
+    /** La fecha del préstamo es obligatoria y explícita. Admite pasadas, actuales y futuras (pruebas) dentro de límites razonables. */
+    private static LocalDate validarFechaPrestamo(LocalDate fecha) {
+        if (fecha == null) {
+            throw new PrestamoException(Codigo.FECHA_PRESTAMO_REQUERIDA, "Selecciona la fecha del préstamo.");
+        }
+        if (fecha.isBefore(ReglasPrestamo.FECHA_MINIMA) || fecha.isAfter(ReglasPrestamo.FECHA_MAXIMA)) {
+            throw new PrestamoException(Codigo.FECHA_PRESTAMO_INVALIDA,
+                    "La fecha del préstamo debe estar entre " + ReglasPrestamo.FECHA_MINIMA + " y " + ReglasPrestamo.FECHA_MAXIMA + ".");
+        }
+        return fecha;
     }
 
     private static BigDecimal validarCapital(BigDecimal capital) {
@@ -256,7 +266,7 @@ public class PrestamoServicio {
     /**
      * Solo un cliente ACTIVO recibe préstamos nuevos: MOROSO y EXTRAJUDICIAL se rechazan aunque la petición llegue
      * directo a la API. El estado se recalcula aquí con las cuotas guardadas (nunca se confía en el valor guardado ni en
-     * el navegador) y queda guardado. Si es ACTIVO sigue siéndolo tras el registro: las cuotas nuevas vencen a futuro.
+     * el navegador) y queda guardado. Tras guardar el préstamo se recalcula otra vez: con una fecha pasada sus cuotas pueden nacer vencidas.
      * La regla SUNAT para RUC (PQ-09) sigue pendiente de definir con el equipo.
      */
     private void validarClienteApto(ClienteResumen cliente) {

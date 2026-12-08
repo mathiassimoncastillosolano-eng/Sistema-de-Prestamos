@@ -83,24 +83,20 @@ public class ContratoServicio {
     }
 
     /**
-     * Contrato guardado del préstamo (versión más reciente). La gerencia accede a todos; el asesor solo a los de su agencia.
+     * Contrato guardado del préstamo (versión más reciente). Política de LECTURA única para toda la cartera: cualquier
+     * trabajador autenticado puede consultar préstamos, contratos y comprobantes de cualquier sucursal (solo lectura);
+     * modificar exige ser asesor de la sucursal del préstamo (ver PrestamoConsultaServicio#puedeOperar).
      * Se verifica la huella: si el texto guardado no coincide, no se entrega.
      */
-    private static final String MSG_FUERA_DE_ALCANCE = "El préstamo no existe o no está dentro de tu alcance.";
+    private static final String MSG_NO_EXISTE = "El préstamo indicado no existe.";
 
     @Transactional(readOnly = true)
     public ContratoRespuesta obtener(Perfil perfil, UUID prestamoId) {
         if (perfil == null) {
             throw new PrestamoException(Codigo.SIN_PERMISO, "No se pudo identificar al usuario de la sesión.");
         }
-        UUID agencia = repositorio.agenciaDelPrestamo(prestamoId)
-                .orElseThrow(() -> new PrestamoException(Codigo.PRESTAMO_NO_ENCONTRADO, MSG_FUERA_DE_ALCANCE));
-        boolean gerencia = "gerencia".equals(perfil.getRol());
-        boolean suAgencia = perfil.getAgencia() != null && agencia.equals(perfil.getAgencia().getId());
-        if (!gerencia && !suAgencia) {
-            // Misma respuesta que «no existe»: no se revela si un préstamo de otra agencia existe.
-            throw new PrestamoException(Codigo.PRESTAMO_NO_ENCONTRADO, MSG_FUERA_DE_ALCANCE);
-        }
+        repositorio.agenciaDelPrestamo(prestamoId)
+                .orElseThrow(() -> new PrestamoException(Codigo.PRESTAMO_NO_ENCONTRADO, MSG_NO_EXISTE));
         ContratoGuardado c = repositorio.ultimo(prestamoId).orElseThrow(() -> new PrestamoException(
                 Codigo.CONTRATO_NO_DISPONIBLE,
                 "Este préstamo no tiene un contrato guardado: se registró antes de que el sistema generara contratos. "

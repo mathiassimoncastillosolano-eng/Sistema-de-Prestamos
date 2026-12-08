@@ -49,7 +49,19 @@ class PrestamoConsultaServicioTest {
     private CabeceraPrestamo cabecera(UUID id, long numero, UUID asesor, BigDecimal capital, LocalDate desembolso, String estado) {
         return new CabeceraPrestamo(id, numero, UUID.randomUUID(), "Rosa Elena Quispe Huamán", "DNI", "12345678",
                 27L, "987654321", "Lima Centro", "Camila Ortiz", asesor, capital, 6, ReglasPrestamo.TEA, desembolso, estado, null,
-                "2026-07-13 15:38");
+                "2026-07-13 15:38", agenciaId, "ACTIVO");
+    }
+
+    @org.junit.jupiter.api.BeforeEach
+    void agencias() {
+        when(repo.agenciasActivas()).thenReturn(List.of(new PrestamoConsultaRepositorio.AgenciaFila(agenciaId, "Lima Centro"),
+                new PrestamoConsultaRepositorio.AgenciaFila(otraAgenciaId, "Norte")));
+    }
+
+    private final UUID otraAgenciaId = UUID.randomUUID();
+
+    private List<PrestamoListado> todos(Perfil p) {
+        return servicio.listarCartera(p, null, "2026-10", "TODOS", false).prestamos();
     }
 
     /** Cuotas reales de la calculadora; las primeras `pagadas` figuran PAGADA en la BD. */
@@ -82,8 +94,8 @@ class PrestamoConsultaServicioTest {
         when(repo.cabeceras(any())).thenReturn(List.of(cab));
         when(repo.cuotas(any())).thenReturn(cuo);
 
-        PrestamoListado fila = servicio.listar(asesor()).get(0);
-        PrestamoDetalle det = servicio.detalle(id);
+        PrestamoListado fila = todos(asesor()).get(0);
+        PrestamoDetalle det = servicio.detalle(asesor(), id);
 
         assertEquals("En mora", fila.estado());
         assertEquals(fila.estado(), det.estado());
@@ -109,13 +121,13 @@ class PrestamoConsultaServicioTest {
         when(repo.cabeceras(any())).thenReturn(List.of(cab));
         when(repo.cuotas(any())).thenReturn(cuotas(id, new BigDecimal("6000.00"), LocalDate.of(2026, 10, 18), 0));
 
-        PrestamoDetalle det = servicio.detalle(id);
+        PrestamoDetalle det = servicio.detalle(asesor(), id);
 
         assertEquals(1, det.historial().size());
         assertEquals("Préstamo registrado", det.historial().get(0).tipo());
         assertEquals("2026-07-13 15:38", det.historial().get(0).fechaHora());
         assertEquals("Camila Ortiz", det.historial().get(0).usuario());
-        assertEquals("PR-1001 por S/ 6,000.00 a Rosa Elena Quispe Huamán", det.historial().get(0).descripcion());
+        assertEquals("PR-1001 por S/ 6,000.00 a Rosa Elena Quispe Huamán · fecha del préstamo 2026-10-18", det.historial().get(0).descripcion());
         assertEquals("Vigente", det.estado());
         assertEquals(LocalDate.of(2026, 11, 16), det.fechaPrimerVencimiento());
         assertEquals(6, det.cuotas().size());
@@ -125,7 +137,7 @@ class PrestamoConsultaServicioTest {
     @Test
     void prestamoInexistenteLanzaNoEncontrado() {
         when(repo.cabeceras(any())).thenReturn(List.of());
-        PrestamoException ex = assertThrows(PrestamoException.class, () -> servicio.detalle(UUID.randomUUID()));
+        PrestamoException ex = assertThrows(PrestamoException.class, () -> servicio.detalle(asesor(), UUID.randomUUID()));
         assertEquals(PrestamoException.Codigo.PRESTAMO_NO_ENCONTRADO, ex.getCodigo());
     }
 
@@ -141,7 +153,7 @@ class PrestamoConsultaServicioTest {
         todas.addAll(cuotas(b, new BigDecimal("3000.00"), d, 0));
         when(repo.cuotas(any())).thenReturn(todas);
 
-        List<PrestamoListado> filas = servicio.listar(asesor());
+        List<PrestamoListado> filas = todos(asesor());
 
         assertEquals(2, filas.size());
         assertTrue(filas.get(0).propio());
@@ -158,7 +170,7 @@ class PrestamoConsultaServicioTest {
         when(repo.cabeceras(any())).thenReturn(List.of(cabecera(id, 1001, asesorId, new BigDecimal("1000.00"), d, "Vigente")));
         when(repo.cuotas(any())).thenReturn(cuotas(id, new BigDecimal("1000.00"), d, 6));
 
-        PrestamoListado fila = servicio.listar(asesor()).get(0);
+        PrestamoListado fila = todos(asesor()).get(0);
 
         assertEquals("Cancelado", fila.estado());
         assertEquals(0, BigDecimal.ZERO.compareTo(fila.capitalPendiente()));
@@ -175,7 +187,7 @@ class PrestamoConsultaServicioTest {
         when(repo.cuotas(any())).thenReturn(cuotas(id, new BigDecimal("2500.00"), d, 0));
 
         PrestamoResumen r = servicio.listarPorCliente(clienteId).get(0);
-        PrestamoListado fila = servicio.listar(asesor()).get(0);
+        PrestamoListado fila = todos(asesor()).get(0);
 
         assertEquals(fila.estado(), r.estado());
         assertEquals(0, fila.capitalPendiente().compareTo(r.capitalPendiente()));
@@ -189,7 +201,53 @@ class PrestamoConsultaServicioTest {
         when(sin.getRol()).thenReturn("asesor");
         when(sin.getAgencia()).thenReturn(null);
         assertEquals(PrestamoException.Codigo.SIN_PERMISO,
-                assertThrows(PrestamoException.class, () -> servicio.listar(sin)).getCodigo());
+                assertThrows(PrestamoException.class, () -> servicio.listarCartera(sin, null, null, null, false)).getCodigo());
+    }
+
+    @Test
+    void prestamoDeHaceCuatroMesesEstaMorosoYGeneraMora() {
+        UUID id = UUID.randomUUID();
+        LocalDate d = LocalDate.of(2026, 6, 18); // 4 meses antes del 18-oct
+        when(repo.cabeceras(any())).thenReturn(List.of(cabecera(id, 1001, asesorId, new BigDecimal("1000.00"), d, "Vigente")));
+        when(repo.cuotas(any())).thenReturn(cuotas(id, new BigDecimal("1000.00"), d, 0));
+        PrestamoListado fila = todos(asesor()).get(0);
+        assertEquals("En mora", fila.estado());
+        assertTrue(fila.cuotasVencidas() >= 3);
+        assertTrue(fila.moraPendiente().signum() > 0);
+        assertEquals("ROJO", fila.senal());
+    }
+
+    @Test
+    void prestamoConFechaFuturaNoGeneraMora() {
+        UUID id = UUID.randomUUID();
+        LocalDate d = LocalDate.of(2026, 12, 1);
+        when(repo.cabeceras(any())).thenReturn(List.of(cabecera(id, 1001, asesorId, new BigDecimal("1000.00"), d, "Vigente")));
+        when(repo.cuotas(any())).thenReturn(cuotas(id, new BigDecimal("1000.00"), d, 0));
+        PrestamoListado fila = todos(asesor()).get(0);
+        assertEquals(0, fila.moraPendiente().signum());
+        assertEquals(0, fila.cuotasVencidas());
+        // La vista de cartera lo deja fuera (aún no se desembolsa) pero «TODOS» lo muestra.
+        assertEquals(0, servicio.listarCartera(asesor(), null, "2026-12", "CARTERA", false).mostrados());
+        assertEquals(1, servicio.listarCartera(asesor(), null, "2026-12", "TODOS", false).mostrados());
+    }
+
+    @Test
+    void carteraIncluyeMorososAunqueVenzanFueraDelPeriodoYElPermisoDeOperarEsSoloDeSuSucursal() {
+        UUID a = UUID.randomUUID();
+        UUID b = UUID.randomUUID();
+        LocalDate antiguo = LocalDate.of(2026, 6, 18);
+        var ajena = new CabeceraPrestamo(b, 1002L, UUID.randomUUID(), "Otro", "DNI", "87654321", 28L, null, "Norte", "Ana",
+                UUID.randomUUID(), new BigDecimal("1000.00"), 6, ReglasPrestamo.TEA, antiguo, "Vigente", null, "2026-06-18 10:00",
+                otraAgenciaId, "ACTIVO");
+        when(repo.cabeceras(any())).thenReturn(List.of(cabecera(a, 1001, asesorId, new BigDecimal("1000.00"), antiguo, "Vigente"), ajena));
+        List<CuotaDePrestamo> cs = new ArrayList<>(cuotas(a, new BigDecimal("1000.00"), antiguo, 0));
+        cs.addAll(cuotas(b, new BigDecimal("1000.00"), antiguo, 0));
+        when(repo.cuotas(any())).thenReturn(cs);
+        var r = servicio.listarCartera(asesor(), null, "2026-12", "CARTERA", false);
+        assertEquals(2, r.mostrados()); // morosos de otros meses siguen visibles
+        assertTrue(r.prestamos().stream().filter(x -> x.id().equals(a)).findFirst().orElseThrow().puedeOperar());
+        assertFalse(r.prestamos().stream().filter(x -> x.id().equals(b)).findFirst().orElseThrow().puedeOperar());
+        assertEquals(1, servicio.listarCartera(asesor(), null, "2026-12", "CARTERA", true).mostrados());
     }
 
     // ------------------------------------------------------------ capacidad de endeudamiento
@@ -197,7 +255,7 @@ class PrestamoConsultaServicioTest {
     private CabeceraPrestamo enAgencia(UUID id, long numero, String agencia, BigDecimal capital, LocalDate d, String estado) {
         return new CabeceraPrestamo(id, numero, UUID.randomUUID(), "Rosa Elena Quispe Huamán", "DNI", "12345678",
                 27L, "987654321", agencia, "Camila Ortiz", UUID.randomUUID(), capital, 6, ReglasPrestamo.TEA, d, estado,
-                null, "2026-07-13 15:38");
+                null, "2026-07-13 15:38", agenciaId, "ACTIVO");
     }
 
     @Test
@@ -266,7 +324,7 @@ class PrestamoConsultaServicioTest {
     private CabeceraPrestamo deCliente(UUID id, long numero, UUID clienteId, LocalDate desembolso, String estado) {
         return new CabeceraPrestamo(id, numero, clienteId, "Cliente", "DNI", "12345678", 27L, null, "Lima Centro",
                 "Camila Ortiz", asesorId, new BigDecimal("1000.00"), 6, ReglasPrestamo.TEA, desembolso, estado, null,
-                "2026-01-01 10:00");
+                "2026-01-01 10:00", agenciaId, "ACTIVO");
     }
 
     @Test

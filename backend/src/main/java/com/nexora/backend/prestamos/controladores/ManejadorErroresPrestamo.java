@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
-@RestControllerAdvice(assignableTypes = PrestamoControlador.class)
+@RestControllerAdvice(assignableTypes = {PrestamoControlador.class, com.nexora.backend.pagos.controladores.PagoControlador.class})
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class ManejadorErroresPrestamo {
 
@@ -30,6 +30,12 @@ public class ManejadorErroresPrestamo {
                 "DATOS_INVALIDOS",
                 "El cuerpo de la solicitud no es válido: revise que capital y plazo sean numéricos.",
                 Map.of()));
+    }
+
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)
+    public ResponseEntity<ErrorPrestamoRespuesta> archivoGrande(org.springframework.web.multipart.MaxUploadSizeExceededException ex) {
+        return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).body(new ErrorPrestamoRespuesta(
+                "VOUCHER_ARCHIVO_INVALIDO", "El archivo supera el máximo de 5 MB.", Map.of()));
     }
 
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)

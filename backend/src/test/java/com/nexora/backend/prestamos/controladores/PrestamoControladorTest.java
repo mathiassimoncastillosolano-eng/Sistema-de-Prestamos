@@ -33,7 +33,7 @@ class PrestamoControladorTest {
     private MockMvc mvc;
 
     private static final String JSON_OK = """
-            {"clienteId":"11111111-1111-1111-1111-111111111111","capital":1000,"plazoMeses":12}
+            {"clienteId":"11111111-1111-1111-1111-111111111111","capital":1000,"plazoMeses":12,"fechaPrestamo":"2026-06-18"}
             """;
 
     @BeforeEach
@@ -90,11 +90,11 @@ class PrestamoControladorTest {
     void condicionesDevuelveFechasYReglasDelServidor() throws Exception {
         LocalDate hoy = LocalDate.of(2026, 10, 18);
         when(servicio.condiciones()).thenReturn(new CondicionesRespuesta("PEN", new BigDecimal("0.300000"),
-                new BigDecimal("1000.00"), new BigDecimal("10000.00"), 1, 60, "America/Lima", hoy, hoy.plusDays(29)));
+                new BigDecimal("1000.00"), new BigDecimal("10000.00"), 1, 60, "America/Lima", hoy, LocalDate.of(2000, 1, 1), LocalDate.of(2100, 12, 31), hoy.plusDays(29)));
 
         mvc.perform(get("/api/prestamos/condiciones"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.fechaDesembolso").value("2026-10-18"))
+                .andExpect(jsonPath("$.fechaActual").value("2026-10-18"))
                 .andExpect(jsonPath("$.fechaPrimerVencimiento").value("2026-11-16"))
                 .andExpect(jsonPath("$.plazoMaximoMeses").value(60));
     }
@@ -107,7 +107,7 @@ class PrestamoControladorTest {
                 new BigDecimal("1149.43"), List.of()));
 
         mvc.perform(post("/api/prestamos/simulacion").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"capital\":1000,\"plazoMeses\":12}"))
+                        .content("{\"capital\":1000,\"plazoMeses\":12,\"fechaPrestamo\":\"2026-06-18\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.cuotaMensual").value(95.79))
                 .andExpect(jsonPath("$.totalContractual").value(1149.43));
@@ -126,18 +126,27 @@ class PrestamoControladorTest {
     }
 
     @Test
-    void saldoDeCajaInsuficienteDevuelve422ConLosImportes() throws Exception {
+    void fechaDePrestamoInvalidaDevuelve422() throws Exception {
         when(servicio.registrar(any(), any())).thenThrow(new PrestamoException(
-                PrestamoException.Codigo.SALDO_CAJA_INSUFICIENTE, "Tu caja no tiene efectivo suficiente.",
-                Map.of("saldo", 4000, "solicitado", 5000, "falta", 1000)));
+                PrestamoException.Codigo.FECHA_PRESTAMO_INVALIDA, "La fecha del préstamo está fuera del rango permitido."));
 
         mvc.perform(post("/api/prestamos")
                         .requestAttr("nexora.perfil", mock(Perfil.class))
                         .contentType(MediaType.APPLICATION_JSON).content(JSON_OK))
                 .andExpect(status().isUnprocessableEntity())
-                .andExpect(jsonPath("$.codigo").value("SALDO_CAJA_INSUFICIENTE"))
-                .andExpect(jsonPath("$.detalle.saldo").value(4000))
-                .andExpect(jsonPath("$.detalle.falta").value(1000));
+                .andExpect(jsonPath("$.codigo").value("FECHA_PRESTAMO_INVALIDA"));
+    }
+
+    @Test
+    void fechaDePrestamoFaltanteDevuelve400() throws Exception {
+        when(servicio.registrar(any(), any())).thenThrow(new PrestamoException(
+                PrestamoException.Codigo.FECHA_PRESTAMO_REQUERIDA, "Indica la fecha del préstamo."));
+
+        mvc.perform(post("/api/prestamos")
+                        .requestAttr("nexora.perfil", mock(Perfil.class))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"capital\":1000,\"plazoMeses\":12}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.codigo").value("FECHA_PRESTAMO_REQUERIDA"));
     }
 
     @Test

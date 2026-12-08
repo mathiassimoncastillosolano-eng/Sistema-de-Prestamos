@@ -33,7 +33,7 @@ async function hastaConfirmacion() {
   const grupo = await screen.findByRole('group', { name: 'Clientes' });
   await u.click(within(grupo).getAllByRole('button')[0]);
   await u.click(screen.getByRole('button', { name: 'Continuar' }));
-  await screen.findByText('Fecha de desembolso');
+  await screen.findAllByText('Fecha del préstamo');
   await u.type(screen.getByLabelText(/Monto solicitado/), '1000');
   await u.type(screen.getByLabelText(/Plazo/), '2');
   const continuar = screen.getByRole('button', { name: 'Continuar' });

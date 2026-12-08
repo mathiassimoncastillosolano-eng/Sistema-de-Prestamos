@@ -6,7 +6,7 @@ import com.nexora.backend.prestamos.dto.CondicionesRespuesta;
 import com.nexora.backend.prestamos.dto.ContratoRespuesta;
 import com.nexora.backend.prestamos.dto.PerfilFinancieroRespuesta;
 import com.nexora.backend.prestamos.dto.PrestamoDetalle;
-import com.nexora.backend.prestamos.dto.PrestamoListado;
+import com.nexora.backend.prestamos.dto.ListadoCartera;
 import com.nexora.backend.prestamos.dto.PrestamoRespuesta;
 import com.nexora.backend.prestamos.dto.PrestamoResumen;
 import com.nexora.backend.prestamos.dto.SimulacionRespuesta;
@@ -51,22 +51,29 @@ public class PrestamoControlador {
         return ResponseEntity.status(HttpStatus.CREATED).body(respuesta);
     }
 
-    /** Fecha de desembolso, primera cuota y reglas vigentes (con la fecha de Lima). No escribe nada. */
+    /** Reglas vigentes, límites de fecha y la fecha de hoy en Lima (solo sugerencia del selector). No escribe nada. */
     @GetMapping("/condiciones")
     public CondicionesRespuesta condiciones() {
         return servicio.condiciones();
     }
 
-    /** Cronograma que se guardaría hoy con ese capital y plazo. No escribe nada. */
+    /** Cronograma que se guardaría con la fecha del préstamo elegida. No escribe nada. */
     @PostMapping("/simulacion")
     public SimulacionRespuesta simular(@RequestBody SolicitudSimulacion solicitud) {
         return servicio.simular(solicitud);
     }
 
-    /** Listado de préstamos del alcance de la sesión (gerencia: todos; asesor: su agencia). */
+    /**
+     * Cartera por sucursal y período. Sin parámetros: la sucursal del usuario, el mes actual (America/Lima), alcance CARTERA
+     * (vencimientos del mes + todos los morosos) y SIN «solo mis préstamos». {@code alcance=TODOS} no excluye nada.
+     */
     @GetMapping
-    public List<PrestamoListado> listar(HttpServletRequest request) {
-        return consultas.listar(perfilDe(request));
+    public ListadoCartera listar(HttpServletRequest request,
+                                 @RequestParam(required = false) UUID agenciaId,
+                                 @RequestParam(required = false) String periodo,
+                                 @RequestParam(required = false) String alcance,
+                                 @RequestParam(required = false, defaultValue = "false") boolean soloMios) {
+        return consultas.listarCartera(perfilDe(request), agenciaId, periodo, alcance, soloMios);
     }
 
     /** Préstamos de un cliente (detalle del cliente). Cualquier usuario autenticado, igual que la consulta. */
@@ -102,10 +109,10 @@ public class PrestamoControlador {
         return servicio.contrato(perfilDe(request), id);
     }
 
-    /** Detalle del préstamo + cronograma. Cualquier usuario autenticado (la matriz de permisos PQ-15 sigue pendiente). */
+    /** Detalle del préstamo + cronograma + mora. Lectura para cualquier trabajador; {@code puedeOperar} indica si además puede cobrar. */
     @GetMapping("/{id}")
-    public PrestamoDetalle consultar(@PathVariable UUID id) {
-        return consultas.detalle(id);
+    public PrestamoDetalle consultar(HttpServletRequest request, @PathVariable UUID id) {
+        return consultas.detalle(perfilDe(request), id);
     }
 
     private static Perfil perfilDe(HttpServletRequest request) {

@@ -15,13 +15,32 @@ public class PrestamoException extends RuntimeException {
         PLAZO_FUERA_DE_RANGO(HttpStatus.UNPROCESSABLE_ENTITY),
         MONEDA_NO_PERMITIDA(HttpStatus.UNPROCESSABLE_ENTITY),
         LIMITE_EXCEDIDO(HttpStatus.UNPROCESSABLE_ENTITY),
-        /** El desembolso supera el efectivo de la caja del asesor: debe solicitar una reposición. */
-        SALDO_CAJA_INSUFICIENTE(HttpStatus.UNPROCESSABLE_ENTITY),
-        CAJA_CERRADA(HttpStatus.CONFLICT),
+        FECHA_PRESTAMO_REQUERIDA(HttpStatus.BAD_REQUEST),
+        FECHA_PRESTAMO_INVALIDA(HttpStatus.UNPROCESSABLE_ENTITY),
         PRESTAMO_NO_ENCONTRADO(HttpStatus.NOT_FOUND),
         CONDICIONES_DESACTUALIZADAS(HttpStatus.CONFLICT),
         /** Préstamo anterior a los contratos (o contrato aún no guardado): no se inventa uno a posteriori. */
-        CONTRATO_NO_DISPONIBLE(HttpStatus.NOT_FOUND);
+        CONTRATO_NO_DISPONIBLE(HttpStatus.NOT_FOUND),
+        // ---- pagos, cobros combinados y vouchers (simulados)
+        PAGO_IMPORTE_INVALIDO(HttpStatus.UNPROCESSABLE_ENTITY),
+        PAGO_FECHA_INVALIDA(HttpStatus.UNPROCESSABLE_ENTITY),
+        PAGO_FECHA_ANTERIOR_A_PAGOS(HttpStatus.UNPROCESSABLE_ENTITY),
+        PAGO_SIN_DEUDA(HttpStatus.UNPROCESSABLE_ENTITY),
+        PAGO_CLAVE_REQUERIDA(HttpStatus.BAD_REQUEST),
+        PAGO_MEDIOS_NO_COINCIDEN(HttpStatus.UNPROCESSABLE_ENTITY),
+        PAGO_EFECTIVO_INSUFICIENTE(HttpStatus.UNPROCESSABLE_ENTITY),
+        PAGO_REFERENCIA_DUPLICADA(HttpStatus.CONFLICT),
+        PAGO_COMPONENTE_PENDIENTE(HttpStatus.CONFLICT),
+        COBRO_NO_ENCONTRADO(HttpStatus.NOT_FOUND),
+        COBRO_CERRADO(HttpStatus.CONFLICT),
+        COMPONENTE_NO_ENCONTRADO(HttpStatus.NOT_FOUND),
+        COMPONENTE_CERRADO(HttpStatus.CONFLICT),
+        COMPROBANTE_NO_ENCONTRADO(HttpStatus.NOT_FOUND),
+        VOUCHER_NO_ENCONTRADO(HttpStatus.NOT_FOUND),
+        VOUCHER_ARCHIVO_INVALIDO(HttpStatus.UNPROCESSABLE_ENTITY),
+        VOUCHER_YA_PROCESADO(HttpStatus.CONFLICT),
+        VOUCHER_DUPLICADO(HttpStatus.CONFLICT),
+        VOUCHER_DATOS_INCONSISTENTES(HttpStatus.UNPROCESSABLE_ENTITY);
 
         private final HttpStatus estado;
 

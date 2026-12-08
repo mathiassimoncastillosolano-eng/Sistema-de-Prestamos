@@ -30,7 +30,7 @@ describe('A · login correcto como asesor', () => {
     montar();
     await iniciarSesion(ASESORA);
 
-    await waitFor(() => expect(etiquetasMenu()).toEqual(['Préstamos', 'Clientes', 'Nueva solicitud']));
+    await waitFor(() => expect(etiquetasMenu()).toEqual(['Préstamos', 'Pago con voucher', 'Clientes', 'Nueva solicitud']));
     // El asesor no tiene dashboard: entra directo a Préstamos.
     await waitFor(() => expect(window.location.hash).toBe('#/prestamos'));
     expect(screen.getAllByText('Valeria Quintana').length).toBeGreaterThan(0);
@@ -131,18 +131,18 @@ describe('A · login correcto como asesor', () => {
 });
 
 describe('B · login correcto como gerencia', () => {
-  it('el menú solo tiene Dashboard y las rutas de asesor redirigen al dashboard', async () => {
+  it('el menú tiene Dashboard y Préstamos (solo lectura); las rutas de asesor redirigen al dashboard', async () => {
     montar();
     await iniciarSesion(GERENTE);
-    await waitFor(() => expect(etiquetasMenu()).toEqual(['Dashboard']));
+    await waitFor(() => expect(etiquetasMenu()).toEqual(['Dashboard', 'Préstamos']));
     expect(screen.getAllByText('Mateo Rivas').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Gerencia').length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: /Ver ubicación/ })).not.toBeInTheDocument(); // agencia_id NULL: sin chip
 
-    for (const ruta of ['#/clientes', '#/clientes/C001', '#/solicitud', '#/prestamos', '#/prestamos/PR-1001', '#/cuotas']) {
+    for (const ruta of ['#/clientes', '#/clientes/C001', '#/solicitud', '#/solicitud/C001']) {
       window.location.hash = ruta;
       await waitFor(() => expect(window.location.hash).toBe('#/'));
-      expect(etiquetasMenu()).toEqual(['Dashboard']);
+      expect(etiquetasMenu()).toEqual(['Dashboard', 'Préstamos']);
     }
     expect(await screen.findAllByText('Tu rol no tiene acceso a ese módulo.')).not.toHaveLength(0);
   });
@@ -169,11 +169,11 @@ describe('B · login correcto como gerencia', () => {
   });
 
   it('entrar por la URL de un módulo prohibido nunca llega a montar ese módulo', async () => {
-    window.location.hash = '#/prestamos';
+    window.location.hash = '#/clientes';
     const srv = crearServidor([GERENTE]); srv.instalar(); srv.abrirSesion(GERENTE);
     render(<App />);
-    await waitFor(() => expect(etiquetasMenu()).toEqual(['Dashboard']));
-    expect(screen.queryByRole('heading', { name: 'Préstamos' })).not.toBeInTheDocument();
+    await waitFor(() => expect(etiquetasMenu()).toEqual(['Dashboard', 'Préstamos']));
+    expect(screen.queryByRole('heading', { name: 'Clientes' })).not.toBeInTheDocument();
     expect(window.location.hash).toBe('#/');
   });
 });

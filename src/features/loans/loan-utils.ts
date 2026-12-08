@@ -19,6 +19,11 @@ export interface FilaCronograma {
   estado?: EstadoCuotaApi;
   importePendiente?: number;
   diasAtraso?: number;
+  moraPendiente?: number;
+  totalPendiente?: number;
+  pausaMoraHasta?: string | null;
+  pagadoCuota?: number;
+  senal?: import('@/services/prestamos-api').SenalApi;
 }
 
 export interface TotalesCronograma {
@@ -28,7 +33,7 @@ export interface TotalesCronograma {
 }
 
 /** Adapta cuotas del servidor (simulación o detalle) a la fila que usan la tabla, el modal y el PDF. */
-export const aFilas = (cuotas: Array<{ numero: number; fechaVencimiento: string; capital: number; interes: number; importeCuota: number; saldo: number; estado?: EstadoCuotaApi; importePendiente?: number; diasAtraso?: number }>): FilaCronograma[] =>
+export const aFilas = (cuotas: Array<{ numero: number; fechaVencimiento: string; capital: number; interes: number; importeCuota: number; saldo: number; estado?: EstadoCuotaApi; importePendiente?: number; diasAtraso?: number; moraPendiente?: number; totalPendiente?: number; pausaMoraHasta?: string | null; pagadoCuota?: number; senal?: import('@/services/prestamos-api').SenalApi }>): FilaCronograma[] =>
   cuotas.map((c) => ({ ...c }));
 
 /* ---------- Paginación del cronograma (solo presentación: el conjunto completo nunca se altera) ---------- */

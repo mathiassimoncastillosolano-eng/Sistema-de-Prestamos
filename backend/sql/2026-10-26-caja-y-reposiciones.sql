@@ -1,3 +1,5 @@
+-- NOTA (2026-12-08): MIGRACIÓN HISTÓRICA. El módulo de caja y reposiciones fue retirado; ver 2026-12-08-retiro-caja-y-reposiciones.sql.
+-- No ejecutar en bases nuevas. Se conserva solo para reconstruir bases antiguas y poder restaurar el respaldo.
 -- =====================================================================================================================
 -- Caja del asesor y reposiciones de efectivo (solicitud -> aprobación con Hermes -> envío -> recepción -> conciliación).
 --

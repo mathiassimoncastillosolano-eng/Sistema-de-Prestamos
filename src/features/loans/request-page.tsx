@@ -8,7 +8,6 @@ import { z } from 'zod';
 import { InfoFact, InfoPanel } from '@/components/data-display/info-fact';
 import { PageHeader } from '@/components/layout/page-header';
 import { Avatar } from '@/components/ui/avatar';
-import { puedeDesembolsar } from '@/features/caja/caja-utils';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
@@ -17,12 +16,12 @@ import { Field } from '@/components/ui/field';
 import { FormSection } from '@/components/ui/form-section';
 import { Input, Textarea } from '@/components/ui/input';
 import { NumericInput } from '@/components/ui/numeric-input';
+import { DatePicker } from '@/components/ui/date-picker';
 import { Modal } from '@/components/ui/modal';
 import { Stepper } from '@/components/ui/stepper';
 import { toast } from '@/components/ui/toast';
 import { useUsuario } from '@/hooks/use-auth';
 import { useCapacidad } from '@/hooks/use-capacidad';
-import { useCaja } from '@/hooks/use-caja';
 import { fecha } from '@/lib/dates';
 import { money } from '@/lib/format';
 import { DUR, EASE } from '@/lib/motion';
@@ -30,9 +29,8 @@ import { cn, normalizar } from '@/lib/utils';
 import { codigoPrestamo } from './loan-utils';
 import { StatusBadge } from '@/components/data-display/status-badge';
 import { listarClientes, puedeSolicitarPrestamo, type ClienteListado } from '@/services/clientes-api';
-import { detalleLimite, detalleSaldoCaja, prestamosApi, PrestamoApiError, type CondicionesApi } from '@/services/prestamos-api';
+import { detalleLimite, prestamosApi, PrestamoApiError, type CondicionesApi } from '@/services/prestamos-api';
 import { CapacidadCliente } from './capacidad-cliente';
-import { CajaResumen } from '@/features/caja/caja-resumen-card';
 import { ClienteCard } from './client-card';
 import { ContractViewerModal } from './contract-viewer';
 import { useContratoBorrador } from './use-contrato-borrador';
@@ -48,19 +46,20 @@ const MAX_CAPITAL_ENTRADA = 999999; // 6 cifras
 const MAX_PLAZO_ENTRADA = 999;      // 3 cifras
 const MAX_OBSERVACIONES = 250;
 
-/**
- * El máximo es la capacidad disponible del cliente elegido; mientras no se conoce, solo rige el límite general.
- * Aparte, el monto tampoco puede pasar del efectivo que el asesor tiene en su caja (se valida después: si fallan las
- * dos, se muestra primero el aviso del cliente).
- */
-const crearEsquema = (c: CondicionesApi | null, disponible: number | null, efectivoCaja: number | null) => z.object({
+/** El máximo es la capacidad disponible del cliente elegido; mientras no se conoce, solo rige el límite general. */
+const crearEsquema = (c: CondicionesApi | null, disponible: number | null) => z.object({
   clienteId: z.string().min(1, 'Selecciona un cliente.'),
   capital: z
     .number({ error: 'Ingresa un monto válido.' })
     .min(c?.capitalMinimo ?? 0.01, `El monto mínimo es ${money(c?.capitalMinimo ?? 0.01)}.`)
     .max(disponible ?? c?.limiteEndeudamiento ?? MAX_CAPITAL_ENTRADA, mensajeMaximo(c, disponible))
-    .refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6, 'El monto admite como máximo 2 decimales.')
-    .refine((v) => efectivoCaja === null || v <= efectivoCaja, `El monto supera el efectivo de tu caja (${money(efectivoCaja ?? 0)}). Solicita una reposición a gerencia.`),
+    .refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6, 'El monto admite como máximo 2 decimales.'),
+  fechaPrestamo: z
+    .string()
+    .min(1, 'Indica la fecha del préstamo.')
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'La fecha no es válida.')
+    .refine((v) => !c || v >= c.fechaMinima, `La fecha no puede ser anterior al ${c ? fecha(c.fechaMinima) : ''}.`)
+    .refine((v) => !c || v <= c.fechaMaxima, `La fecha no puede ser posterior al ${c ? fecha(c.fechaMaxima) : ''}.`),
   plazo: z
     .number({ error: 'Ingresa el plazo en meses.' })
     .int('El plazo debe ser un número entero de meses.')
@@ -117,11 +116,11 @@ export default function RequestPage() {
   const preseleccionado = useRef(false);
 
   // El esquema cambia con las condiciones y con la capacidad del cliente elegido: cada validación usa el último.
-  const esquemaActual = useRef(crearEsquema(null, null, null));
+  const esquemaActual = useRef(crearEsquema(null, null));
 
   const form = useForm<SolicitudForm>({
     resolver: (v, ctx, opciones) => zodResolver(esquemaActual.current)(v, ctx, opciones),
-    defaultValues: { clienteId: '', capital: 0, plazo: 0, observaciones: '' },
+    defaultValues: { clienteId: '', capital: 0, plazo: 0, fechaPrestamo: '', observaciones: '' },
     mode: 'all'
   });
   const { register, control, setValue, trigger, watch, formState: { errors, isDirty } } = form;
@@ -142,9 +141,10 @@ export default function RequestPage() {
     let vigente = true;
     setErrorCond(null);
     prestamosApi.condiciones()
-      .then((c) => { if (vigente) setCond(c); })
+      .then((c) => { if (vigente) { setCond(c); if (!form.getValues('fechaPrestamo')) setValue('fechaPrestamo', c.fechaActual); } })
       .catch((e: unknown) => { if (vigente) setErrorCond(e instanceof Error ? e.message : 'No se pudieron cargar las condiciones del préstamo.'); });
     return () => { vigente = false; };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [intentoCond]);
 
   /* /solicitud/:clienteId → preselecciona ese cliente y salta a las condiciones. */
@@ -165,15 +165,9 @@ export default function RequestPage() {
   const disponible = capacidad?.disponible ?? null;
   const sinCapacidad = !!cond && disponible !== null && disponible < cond.capitalMinimo;
 
-  // Caja del asesor: se vuelve a pedir en cada paso para ver lo que otro registro o una recepción hayan cambiado.
-  const { caja, error: errorCaja, recargar: recargarCaja } = useCaja(paso);
-  const efectivoCaja = caja?.saldo ?? null;
-  // Sin efectivo para el préstamo mínimo (o con la caja cerrada) no existe ningún desembolso posible.
-  const asesorSinCupo = !!caja && !puedeDesembolsar(caja, cond?.capitalMinimo ?? 0.01);
-  // Lo máximo que se puede pedir: lo que permita el cliente y el efectivo de la caja, lo menor.
-  const maximo = disponible === null ? null : efectivoCaja === null ? disponible : Math.min(disponible, efectivoCaja);
+  const maximo = disponible;
 
-  const esquema = useMemo(() => crearEsquema(cond, disponible, efectivoCaja), [cond, disponible, efectivoCaja]);
+  const esquema = useMemo(() => crearEsquema(cond, disponible), [cond, disponible]);
   esquemaActual.current = esquema;
 
   // Al cambiar de cliente (o al llegar su capacidad) el monto ya escrito se vuelve a validar con el nuevo máximo.
@@ -192,16 +186,16 @@ export default function RequestPage() {
   const plazoNum = Number.isFinite(valores.plazo) ? valores.plazo : 0;
   // Sin la capacidad del cliente actual no hay simulación ni registro: nunca se usa un valor viejo o inventado.
   const condicionesValidas = !!cond && !!capacidad && esquema.safeParse(valores).success;
-  const { sim, estado: estadoSim, error: errorSim, recalcular } = useSimulacion(capitalNum, plazoNum, condicionesValidas);
-  const simVigente = estadoSim === 'lista' && !!sim && sim.capital === capitalNum && sim.plazoMeses === plazoNum;
-  const desembolso = sim?.fechaDesembolso ?? cond?.fechaDesembolso ?? '';
-  const primerVencimiento = sim?.fechaPrimerVencimiento ?? cond?.fechaPrimerVencimiento ?? '';
+  const { sim, estado: estadoSim, error: errorSim, recalcular } = useSimulacion(capitalNum, plazoNum, valores.fechaPrestamo, condicionesValidas);
+  const simVigente = estadoSim === 'lista' && !!sim && sim.capital === capitalNum && sim.plazoMeses === plazoNum && sim.fechaDesembolso === valores.fechaPrestamo;
+  const desembolso = valores.fechaPrestamo;
+  const primerVencimiento = sim?.fechaPrimerVencimiento ?? '';
   const extras = { asesor: usuario.nombre, agencia: usuario.agencia?.nombre };
   const filasSim = useMemo(() => (sim ? aFilas(sim.cuotas) : []), [sim]);
 
   // Borrador del contrato: solo en la confirmación y solo con el cronograma vigente; se regenera si cambia algo revisado.
   const solicitudContrato = paso === 3 && simVigente && sim && valores.clienteId && !clienteBloqueado
-    ? { clienteId: valores.clienteId, capital: capitalNum, plazoMeses: plazoNum, observaciones: valores.observaciones.trim() || undefined, fechaDesembolsoEsperada: sim.fechaDesembolso, totalContractualEsperado: sim.totalContractual }
+    ? { clienteId: valores.clienteId, capital: capitalNum, plazoMeses: plazoNum, observaciones: valores.observaciones.trim() || undefined, fechaPrestamo: valores.fechaPrestamo, totalContractualEsperado: sim.totalContractual }
     : null;
   const borrador = useContratoBorrador(solicitudContrato);
   const borradorListo = !!borrador.contrato;
@@ -216,15 +210,13 @@ export default function RequestPage() {
   };
 
   const siguiente = async () => {
-    if (asesorSinCupo) return;
     if (paso === 1) { if (!clienteBloqueado && await trigger('clienteId')) setPaso(2); return; }
-    if (paso === 2) { if (await trigger(['capital', 'plazo', 'observaciones'])) { setErrorServidor(null); setPaso(3); } }
+    if (paso === 2) { if (await trigger(['capital', 'plazo', 'fechaPrestamo', 'observaciones'])) { setErrorServidor(null); setPaso(3); } }
   };
 
   const enviar = async () => {
     if (enviando.current) return; // evita envíos duplicados
     if (clienteBloqueado) { setConfirmar(false); setPaso(1); return; }
-    if (asesorSinCupo) { setConfirmar(false); return; }
     if (!simVigente || !sim || !capacidad || !borradorListo || !esquema.safeParse(valores).success) { setConfirmar(false); if (!condicionesValidas) { setPaso(2); void trigger(); } return; }
     enviando.current = true;
     setGuardando(true);
@@ -235,8 +227,9 @@ export default function RequestPage() {
         capital: valores.capital,
         plazoMeses: valores.plazo,
         observaciones: valores.observaciones.trim() || undefined,
-        // Lo que el asesor revisó: si el servidor calcula otra cosa (p. ej. cambió el día), rechaza y se vuelve a revisar.
-        fechaDesembolsoEsperada: sim.fechaDesembolso,
+        // La fecha elegida viaja tal cual: el servidor no la reemplaza por «hoy».
+        fechaPrestamo: valores.fechaPrestamo,
+        // Lo que el asesor revisó: si el servidor calcula otro total, rechaza y se vuelve a revisar.
         totalContractualEsperado: sim.totalContractual
       });
       toast.success(`Préstamo ${codigoPrestamo(p.numero)} registrado con su cronograma`);
@@ -249,13 +242,11 @@ export default function RequestPage() {
       setErrorServidor(err);
       if (err.codigo === 'CONDICIONES_DESACTUALIZADAS') recalcular(); // vuelve a mostrar el cronograma vigente para revisarlo
       if (err.codigo === 'LIMITE_EXCEDIDO') recargarCapacidad(); // la deuda cambió: se muestra la capacidad actual
-      if (err.codigo === 'SALDO_CAJA_INSUFICIENTE' || err.codigo === 'CAJA_CERRADA') recargarCaja(); // el efectivo cambió: se muestra el actual
     }
   };
 
   const cancelar = () => (isDirty || paso > 1 ? setDescartar(true) : navigate('/prestamos'));
   const limite = detalleLimite(errorServidor);
-  const saldoCaja = detalleSaldoCaja(errorServidor);
 
   /** Acciones del flujo. En la confirmación quedan fijas al borde inferior para no perderlas con un cronograma largo. */
   const acciones = (
@@ -267,16 +258,15 @@ export default function RequestPage() {
       <div className="flex flex-col-reverse gap-2 sm:flex-row">
         {paso > 1 && <Button onClick={() => setPaso(paso - 1)}>Atrás</Button>}
         {paso < 3
-          ? <Button variant="primary" onClick={siguiente} disabled={asesorSinCupo || (paso === 1 && (!valores.clienteId || clienteBloqueado)) || (paso === 2 && (!simVigente || clienteBloqueado))}>Continuar</Button>
-          : <Button variant="primary" onClick={() => setConfirmar(true)} disabled={!simVigente || !borradorListo || !valores.clienteId || clienteBloqueado || asesorSinCupo || guardando}><Send className="size-4" />Registrar préstamo</Button>}
+          ? <Button variant="primary" onClick={siguiente} disabled={(paso === 1 && (!valores.clienteId || clienteBloqueado)) || (paso === 2 && (!simVigente || clienteBloqueado))}>Continuar</Button>
+          : <Button variant="primary" onClick={() => setConfirmar(true)} disabled={!simVigente || !borradorListo || !valores.clienteId || clienteBloqueado || guardando}><Send className="size-4" />Registrar préstamo</Button>}
       </div>
     </div>
   );
 
   return (
     <>
-      <PageHeader title="Registrar préstamo" description="Elige al cliente, define el monto y el plazo, y registra el préstamo con su cronograma. El sistema valida el límite de endeudamiento por cliente y el efectivo disponible en tu caja." />
-      <CajaResumen caja={caja} error={errorCaja} onReintentar={recargarCaja} compacta />
+      <PageHeader title="Registrar préstamo" description="Elige al cliente, define el monto y el plazo, y registra el préstamo con su cronograma. El sistema valida el límite de endeudamiento por cliente. La fecha del préstamo la eliges tú: puede ser pasada, de hoy o futura." />
       <div className="mb-6"><Stepper pasos={PASOS} actual={paso} onIr={(n) => { if (n < paso) setPaso(n); }} /></div>
 
       <div className={cn('grid gap-5', paso === 2 && 'xl:grid-cols-[minmax(0,1fr)_21.5rem] xl:items-start')}>
@@ -362,7 +352,7 @@ export default function RequestPage() {
                     <div className="mt-5 space-y-5">
                       <FormSection title="Importe y plazo">
                         <Controller name="capital" control={control} render={({ field }) => (
-                          <Field label="Monto solicitado" error={errors.capital?.message} hint={maximo === null ? `Mínimo ${money(cond.capitalMinimo)}. Consultando el máximo disponible…` : `Máximo disponible: ${money(maximo)}${maximo !== disponible ? ' (el efectivo de tu caja)' : ''} · Mínimo ${money(cond.capitalMinimo)}`}>
+                          <Field label="Monto solicitado" error={errors.capital?.message} hint={maximo === null ? `Mínimo ${money(cond.capitalMinimo)}. Consultando el máximo disponible…` : `Máximo disponible: ${money(maximo)} · Mínimo ${money(cond.capitalMinimo)}`}>
                             <NumericInput name={field.name} ref={field.ref} value={field.value} onValueChange={(v) => field.onChange(typeof v === 'number' && v > MAX_CAPITAL_ENTRADA ? MAX_CAPITAL_ENTRADA : v)} onBlur={field.onBlur} decimals={2} maxIntegerDigits={6} prefix="S/" placeholder="0.00" />
                           </Field>
                         )} />
@@ -373,11 +363,23 @@ export default function RequestPage() {
                         )} />
                       </FormSection>
                       <FormSection title="Fechas">
+                        <Controller name="fechaPrestamo" control={control} render={({ field }) => (
+                          <Field label="Fecha del préstamo" error={errors.fechaPrestamo?.message}
+                            hint="Obligatoria. Puede ser pasada, de hoy o futura; es la que usan el cronograma, el contrato y todos los documentos.">
+                            <DatePicker id={field.name} value={field.value} onChange={(v) => field.onChange(v)} min={cond.fechaMinima} max={cond.fechaMaxima}
+                              hoy={cond.fechaActual} invalido={!!errors.fechaPrestamo} placeholder="Elegir fecha del préstamo" />
+                          </Field>
+                        )} />
                         <div className="sm:col-span-2">
                           <InfoPanel aria-label="Fechas del préstamo">
-                            <InfoFact icon={CalendarDays} label="Fecha de desembolso" value={fecha(desembolso)} helper="Fecha actual · Lima, Perú" />
-                            <InfoFact icon={CalendarClock} label="Primera cuota" value={fecha(primerVencimiento)} helper="El desembolso cuenta como día 1" />
+                            <InfoFact icon={CalendarDays} label="Fecha del préstamo" value={valores.fechaPrestamo ? fecha(valores.fechaPrestamo) : '—'} helper={valores.fechaPrestamo > cond.fechaActual ? 'Fecha futura · aún no genera mora' : valores.fechaPrestamo < cond.fechaActual ? 'Fecha pasada · se evalúa con la fecha de hoy (Lima)' : 'Hoy · Lima, Perú'} />
+                            <InfoFact icon={CalendarClock} label="Primera cuota" value={primerVencimiento ? fecha(primerVencimiento) : '—'} helper="Fecha del préstamo + 29 días (la fecha cuenta como día 1)" />
                           </InfoPanel>
+                          {valores.fechaPrestamo && valores.fechaPrestamo < cond.fechaActual && (
+                            <p role="note" className="mt-2 rounded-control bg-warning-soft p-3 text-sm text-warning-ink">
+                              Con esta fecha pasada, las cuotas que ya vencieron aparecerán como atrasadas y generarán mora desde el día siguiente al vencimiento.
+                            </p>
+                          )}
                         </div>
                       </FormSection>
                       <FormSection title="Condiciones y responsable">
@@ -406,7 +408,7 @@ export default function RequestPage() {
 
                     {errorServidor && (
                       <div role="alert" className="mt-4 rounded-control bg-danger-soft p-3 text-sm text-danger-ink">
-                        <p className="font-medium">{errorServidor.codigo === 'LIMITE_EXCEDIDO' ? 'Se supera el límite de endeudamiento' : errorServidor.codigo === 'SALDO_CAJA_INSUFICIENTE' ? 'Tu caja no tiene efectivo suficiente' : errorServidor.codigo === 'CAJA_CERRADA' ? 'Tu caja está cerrada' : errorServidor.codigo === 'CONDICIONES_DESACTUALIZADAS' ? 'Las condiciones cambiaron' : errorServidor.codigo === 'CLIENTE_NO_APTO' ? 'El cliente no puede solicitar nuevos préstamos' : 'No se pudo registrar el préstamo'}</p>
+                        <p className="font-medium">{errorServidor.codigo === 'LIMITE_EXCEDIDO' ? 'Se supera el límite de endeudamiento' : errorServidor.codigo === 'FECHA_PRESTAMO_INVALIDA' ? 'La fecha del préstamo no es válida' : errorServidor.codigo === 'CONDICIONES_DESACTUALIZADAS' ? 'Las condiciones cambiaron' : errorServidor.codigo === 'CLIENTE_NO_APTO' ? 'El cliente no puede solicitar nuevos préstamos' : 'No se pudo registrar el préstamo'}</p>
                         {limite ? (
                           <dl className="num mt-2 grid max-w-xs grid-cols-[1fr_auto] gap-x-4 gap-y-1">
                             <dt>Acumulado actual</dt><dd className="text-right font-semibold">{money(limite.acumulado)}</dd>
@@ -414,17 +416,11 @@ export default function RequestPage() {
                             <dt>Excedente</dt><dd className="text-right font-semibold">{money(limite.excedente)}</dd>
                             {limite.disponible !== undefined && <><dt>Capacidad disponible</dt><dd className="text-right font-semibold">{money(limite.disponible)}</dd></>}
                           </dl>
-                        ) : saldoCaja ? (
-                          <dl className="num mt-2 grid max-w-xs grid-cols-[1fr_auto] gap-x-4 gap-y-1">
-                            <dt>Efectivo en tu caja</dt><dd className="text-right font-semibold">{money(saldoCaja.saldo)}</dd>
-                            <dt>Monto del préstamo</dt><dd className="text-right font-semibold">{money(saldoCaja.solicitado)}</dd>
-                            <dt>Te faltan</dt><dd className="text-right font-semibold">{money(saldoCaja.falta)}</dd>
-                          </dl>
                         ) : (
                           <p className="mt-1">{errorServidor.message}</p>
                         )}
                         <p className="mt-2 text-[0.8125rem]">
-                          {saldoCaja ? 'El préstamo no se registró. Reduce el monto o solicita una reposición de caja a gerencia.' : limite ? 'Reduce el monto en el paso anterior para continuar.' : errorServidor.codigo === 'CONDICIONES_DESACTUALIZADAS' ? 'Revisa el cronograma actualizado y confirma de nuevo.' : 'Revisa los datos o inténtalo nuevamente.'}
+                          {limite ? 'Reduce el monto en el paso anterior para continuar.' : errorServidor.codigo === 'CONDICIONES_DESACTUALIZADAS' ? 'Revisa el cronograma actualizado y confirma de nuevo.' : 'Revisa los datos o inténtalo nuevamente.'}
                         </p>
                       </div>
                     )}
@@ -446,7 +442,7 @@ export default function RequestPage() {
                             <Dato k="Moneda" v={cond?.moneda === 'PEN' ? 'Soles (PEN)' : (cond?.moneda ?? '—')} />
                             <Dato k="Frecuencia de cuotas" v="Cada 30 días" />
                             <Dato k="Asesor responsable" v={usuario.nombre} />
-                            <Dato k="Fecha de desembolso" v={desembolso ? fecha(desembolso) : '—'} />
+                            <Dato k="Fecha del préstamo" v={desembolso ? fecha(desembolso) : '—'} />
                             <Dato k="Primera fecha de vencimiento" v={primerVencimiento ? fecha(primerVencimiento) : '—'} />
                             {valores.observaciones.trim() && <Dato k="Observaciones" v={valores.observaciones.trim()} />}
                           </dl>

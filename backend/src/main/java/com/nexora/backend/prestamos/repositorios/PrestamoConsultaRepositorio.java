@@ -1,6 +1,7 @@
 package com.nexora.backend.prestamos.repositorios;
 
 import com.nexora.backend.prestamos.dominio.EvaluadorCartera.CuotaGuardada;
+import com.nexora.backend.pagos.dominio.CalculadoraMora.Abono;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -60,13 +61,21 @@ public class PrestamoConsultaRepositorio {
             LocalDate fechaDesembolso,
             String estado,
             String observaciones,
-            /** yyyy-MM-dd HH:mm en America/Lima. */
-            String registradoEn) { }
+            /** yyyy-MM-dd HH:mm en America/Lima: fecha y hora REALES del registro (no la fecha del préstamo). */
+            String registradoEn,
+            UUID agenciaId,
+            /** clientes.estado (ACTIVO | MOROSO | EXTRAJUDICIAL), tal como está guardado. */
+            String clienteEstado) { }
 
     /** Integrante del grupo crediticio de un cliente (él mismo incluido). */
     public record IntegranteGrupo(UUID id, String nombre, String tipoDocumento, String numeroDocumento, UUID agenciaId) { }
 
     public record CuotaDePrestamo(UUID prestamoId, CuotaGuardada cuota) { }
+
+    /** Un abono confirmado (pago_aplicaciones) con la cuota a la que se aplicó. */
+    public record AbonoDeCuota(UUID prestamoId, int cuotaNumero, Abono abono) { }
+
+    public record AgenciaFila(UUID id, String nombre) { }
 
     /** Quiénes suman su deuda con la del cliente: ver GrupoCrediticioSql. Vacío si el cliente no existe. */
     public List<IntegranteGrupo> integrantesDelGrupo(UUID clienteId) {
@@ -81,7 +90,8 @@ public class PrestamoConsultaRepositorio {
                        c.numero as cliente_codigo, c.telefono as cliente_telefono,
                        a.nombre as agencia, %s as asesor, p.asesor_id, p.capital, p.plazo_meses, p.tea,
                        p.fecha_desembolso, p.estado, p.observaciones,
-                       to_char(p.creado_en at time zone 'America/Lima', 'YYYY-MM-DD HH24:MI') as registrado
+                       to_char(p.creado_en at time zone 'America/Lima', 'YYYY-MM-DD HH24:MI') as registrado,
+                       p.agencia_id, c.estado as cliente_estado
                 from public.prestamos p
                 join public.clientes c on c.id = p.cliente_id
                 join public.agencias a on a.id = p.agencia_id
@@ -95,7 +105,8 @@ public class PrestamoConsultaRepositorio {
                 rs.getObject("cliente_codigo", Long.class), rs.getString("cliente_telefono"), rs.getString("agencia"),
                 rs.getString("asesor"), uuid(rs, "asesor_id"), rs.getBigDecimal("capital"), rs.getInt("plazo_meses"),
                 rs.getBigDecimal("tea"), rs.getObject("fecha_desembolso", LocalDate.class), rs.getString("estado"),
-                rs.getString("observaciones"), rs.getString("registrado")), filtro.argumentos());
+                rs.getString("observaciones"), rs.getString("registrado"), uuid(rs, "agencia_id"),
+                rs.getString("cliente_estado")), filtro.argumentos());
     }
 
     public List<CuotaDePrestamo> cuotas(Filtro filtro) {
@@ -111,6 +122,30 @@ public class PrestamoConsultaRepositorio {
                 rs.getInt("numero"), rs.getObject("fecha_vencimiento", LocalDate.class),
                 rs.getBigDecimal("capital"), rs.getBigDecimal("interes"), rs.getBigDecimal("importe_cuota"),
                 rs.getBigDecimal("saldo"), rs.getString("estado"))), filtro.argumentos());
+    }
+
+    /**
+     * Abonos confirmados de los préstamos del filtro, en el orden en que se aplicaron (fecha efectiva y número de pago).
+     * Es lo único que, junto con el cronograma, define saldos y mora.
+     */
+    public List<AbonoDeCuota> abonos(Filtro filtro) {
+        String sql = """
+                select pa.prestamo_id, pa.cuota_numero, pa.fecha_efectiva, pa.a_mora, pa.a_cuota
+                from public.pago_aplicaciones pa
+                join public.pagos pg on pg.id = pa.pago_id
+                join public.prestamos p on p.id = pa.prestamo_id
+                where %s
+                order by pa.prestamo_id, pa.cuota_numero, pa.fecha_efectiva, pg.numero
+                """.formatted(filtro.condicion());
+        return jdbc.query(sql, (rs, i) -> new AbonoDeCuota(uuid(rs, "prestamo_id"), rs.getInt("cuota_numero"),
+                new Abono(rs.getObject("fecha_efectiva", LocalDate.class), rs.getBigDecimal("a_mora"),
+                        rs.getBigDecimal("a_cuota"))), filtro.argumentos());
+    }
+
+    /** Agencias activas, para el filtro de sucursal de la cartera. */
+    public List<AgenciaFila> agenciasActivas() {
+        return jdbc.query("select id, nombre from public.agencias where activa order by nombre",
+                (rs, i) -> new AgenciaFila(uuid(rs, "id"), rs.getString("nombre")));
     }
 
     private static UUID uuid(ResultSet rs, String columna) throws SQLException {

@@ -174,13 +174,43 @@ Se conservan los 15 clientes y 16 préstamos originales (mismos ID e importes). 
 
 Resolver la discrepancia de la TEA; módulo real de registro y conciliación de pagos (cuando exista, podrá volver a mostrarse un estado por cuota; el resumen por préstamo, el dashboard y las notificaciones aún derivan «vencidas» solo de las fechas); backend real (sustituir `services/store.ts` y `actions.ts` por llamadas a API, y autenticación/autorización de servidor); el chunk de gráficos pesa ~400 kB (115 kB gzip) y se carga solo en el dashboard; añadir pruebas E2E al repositorio (Playwright).
 
-## Caja y reposiciones (2026-10-26)
+## Cobranza simulada, fecha del préstamo y retiro de caja (2026-12-08)
 
-Módulo "Solicitud, aprobación, reposición y conciliación de caja". La caja del asesor (tope S/ 50,000) **reemplaza** al límite diario de colocación; el saldo se arrastra entre días.
+Sistema **interno de uso exclusivo del personal** (sin portal de clientes, sin pasarela, sin dinero real, sin OCR ni OpenAI). Los cobros son **simulados** —así se marca en pantalla, registros y comprobantes— pero los saldos de los préstamos **sí se persisten** de verdad.
 
-- Asesor: **Caja y reposiciones** (saldo, solicitar, recibir, reportar incidencias). Gerencia: **Gestión de reposiciones** y **Supervisión de cajas**.
-- Importes siempre separados: solicitado, autorizado, enviado, recibido, conciliado.
-- Aprobar exige un código Hermes de 8 dígitos verificado en backend (huella HMAC, un solo uso, máx. 5 intentos). **Hermes es simulado de forma permanente** (`HermesSimulado`, activo por defecto): acepta cualquier código de 8 dígitos; `00000000` = inválido y `99999999` = vencido. `HERMES_SIMULADO=false` rechaza toda aprobación.
-- Migración **preparada, no aplicada**: `backend/sql/2026-10-26-caja-y-reposiciones.sql`. Detalle, rollback y matriz de pruebas en `INFORME-CAJA-REPOSICIONES.md`.
-- Pruebas: `./mvnw test` (con `PRUEBA_PG_URL`, `PRUEBA_PG_USER` para las de PostgreSQL), `npm test`, y `psql -f backend/sql/pruebas/caja-integridad.sql` sobre una base limpia.
-- Las notificaciones son por sondeo (60 s), no en tiempo real.
+### Qué cambió
+- **Caja y reposiciones: eliminadas por completo** (pantallas, rutas, servicios, repositorios, reglas, pruebas y objetos exclusivos de la base). Registrar un préstamo ya no consulta saldo, no bloquea ni genera reposiciones. Siguen vigentes las reglas independientes: límite de endeudamiento, capital mínimo, tasa y plazos.
+- **Fecha del préstamo seleccionable y obligatoria** (pasada, presente o futura). Se usa igual en simulación, cronograma, borrador y contrato, registro, detalle y documentos; el backend no la reemplaza por «hoy». `fecha_desembolso` guarda la fecha elegida y `creado_en` la marca real del sistema. La cuota *k* vence en *fecha + 30·k − 1* días. Un préstamo de hace 4 meses se evalúa contra la fecha de hoy en Lima (cuotas vencidas y mora); uno futuro no genera mora.
+- **Cartera con filtros visibles**: por defecto la sucursal del asesor, todos sus asesores, «Solo mis préstamos» apagado, período editable y la opción «Todos los préstamos». Muestra vigentes con vencimiento en el mes más **todos** los morosos; la línea de estado dice «N de M» para que no haya filtros ocultos. Cualquier trabajador **consulta** otras sucursales; **solo el asesor de la sucursal del préstamo puede operar** (cobrar, voucher, registrar); gerencia consulta sin modificar.
+- **Señales** (semana lunes–domingo, America/Lima): negro = cuota pagada por completo; rojo = vencida con saldo; amarillo = vence hoy; verde = vence esta semana; neutro = el resto. La prioridad del préstamo es negro > rojo > amarillo > verde > neutro. Un abono parcial no vuelve negra la cuota. Cada señal lleva icono y texto (nunca solo color). El estado judicial es una etiqueta aparte: solo existe «Extrajudicial» (regla de 1 año ya existente) o «Sin proceso»; **nunca se inventa «Judicial»**.
+- **Cobro** (`/prestamos/:id/cobro`): cuota completa, abono parcial o varias cuotas; efectivo + Yape + transferencia en cualquier orden; en efectivo se separa lo aplicado, lo recibido y el vuelto (aplicar 75, recibir 100, vuelto 25; los 100 no amortizan). Yape/transferencia simulados: QR de demostración sin destino real, referencia ficticia `SIM-…`, estados en espera / confirmado / fallido / cancelado. Lo que está en espera **no** se aplica; un cobro con componentes ya confirmados se retoma tras recargar. Doble clic, reintentos y cobros concurrentes se protegen con clave de idempotencia, bloqueo de la fila del préstamo y unicidad de referencias.
+- **Pago con voucher** (`/prestamos/voucher`): archivo real (PNG/JPG/PDF ≤ 5 MB, validado por firma de bytes, guardado y enlazado), lectura **simulada y determinista** (no es OCR), revisión y corrección por el asesor y recién con «Confirmar pago» se registra. Se valida titular≈cliente, destinatario=agencia, moneda, número de operación y archivo/operación duplicados; un caso incompleto o inconsistente bloquea con el motivo. Se distingue la **fecha efectiva** (declarada por el asesor) de la **fecha de registro**: un voucher presentado al día siguiente de un cierre no genera atraso adicional. Sin calendario de feriados ni prórrogas automáticas.
+- **Comprobante** PDF por cada pago confirmado: número único (`CP-000001`…), emisor, cliente, préstamo y cuotas, sucursal y trabajador, fecha efectiva y de registro, medios, referencias simuladas, aplicación mora→cuota por cuota, total aplicado, vuelto, saldo y marca «operación simulada». Se guarda como JSON inmutable con huella SHA-256 y el PDF se reconstruye desde él: la reimpresión conserva número y datos. No es boleta, factura ni documento SUNAT. Si falla el PDF, el pago queda y se puede volver a generar.
+
+### Regla de mora (académica/simulada; no validada para cobranza real)
+- 1 % diario simple sobre el **saldo pendiente de cada cuota vencida** (capital + interés contractual); la mora acumulada **no** forma parte de la base. Empieza el día siguiente al vencimiento.
+- Un pago cubre **primero la mora devengada** y luego la cuota. Si reduce el saldo de la cuota, **no se generan nuevos cargos de esa cuota hasta fin del mes calendario**; se reactiva el día 1 del mes siguiente. La pausa no borra la mora ya devengada y no afecta a otras cuotas. Un pago solo de mora no pausa. Pagar cuota y mora completas la deja pagada.
+- Ejemplo obligatorio (probado): cuota 200, mora 10, pago 100 → 10 a mora, 90 a cuota, saldo 110, pausa el resto del mes; el mes siguiente genera 1.10 diarios.
+- **Redondeo:** cargo del día = `round HALF_UP a 2 decimales` de 1 % × saldo de la cuota al cierre de ese día. Para el corte se usa la fecha efectiva del pago (el día del pago no genera cargo sobre lo pagado). Todo se **recalcula desde obligaciones, pagos y periodos de pausa**; no se re-suman cargos al abrir una pantalla.
+
+### Migraciones y estado real
+| Archivo | Qué hace | Estado |
+|---|---|---|
+| `backend/sql/respaldo/respaldar-caja.sh` + `RESTAURAR-CAJA.md` | Respaldo recuperable de caja/reposiciones y procedimiento de restauración | Probado en una base local de prueba |
+| `backend/sql/2026-12-08-retiro-caja-y-reposiciones.sql` | Retira los objetos exclusivos de caja en una transacción, en orden, **sin CASCADE**, copiándolos antes al esquema `respaldo_caja_20261208` | Probado en una base local de prueba; **NO aplicado a la base real** |
+| `backend/sql/2026-12-08-pagos-vouchers-y-comprobantes.sql` | Crea cobros, componentes, pagos, medios, aplicaciones, vouchers y comprobantes (solo-inserción, RLS) | Probado en una base local de prueba; **NO aplicado a la base real** |
+| `backend/sql/2026-10-26-caja-y-reposiciones.sql` | Migración **histórica** que creó la caja; se conserva solo para reconstruir bases antiguas. No ejecutar en bases nuevas | Histórica |
+
+Orden para una base real: 1) `respaldar-caja.sh`; 2) revisar el respaldo; 3) retiro de caja; 4) pagos/vouchers/comprobantes. Rollback: ver `RESTAURAR-CAJA.md`.
+
+### Pruebas
+- Frontend: `npm test` (Vitest), `npx tsc -b`, `npm run build`. Cubren fecha/simulación, filtros de cartera, señales con texto, cobro (efectivo con vuelto, Yape pendiente bloquea, doble clic), voucher (adjuntar no registra; confirmar sí; rechazo conserva datos) y PDF del comprobante.
+- Backend: `./mvnw test` (con `PRUEBA_PG_URL`/`PRUEBA_PG_USER` para las de PostgreSQL). Dominio de mora/aplicación/validador/comprobante verificado con 29 pruebas JUnit.
+- **Limitación honesta:** en el entorno de desarrollo no se pudo descargar Maven Central, por lo que la **capa Spring (servicios, repositorios, controladores y sus pruebas) no se compiló aquí**. Ejecuta `./mvnw test` antes de desplegar.
+
+### Limitaciones y decisiones pendientes
+- No existe en la base un dato de proceso judicial: solo se distingue Extrajudicial / Sin proceso.
+- Se **rechaza** un pago con fecha efectiva anterior a otro ya aplicado a las mismas cuotas (evita reescribir la historia); si se necesita, hay que definir un procedimiento de reproceso.
+- El Dashboard sigue leyendo `cuotas.estado` y no refleja abonos parciales.
+- La extracción del voucher es simulada y determinista, no una lectura real; los datos no están verificados.
+- Las notificaciones y la cartera no son en tiempo real.

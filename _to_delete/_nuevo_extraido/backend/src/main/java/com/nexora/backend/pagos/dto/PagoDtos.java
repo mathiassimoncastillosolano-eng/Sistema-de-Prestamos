@@ -1,0 +1,156 @@
+package com.nexora.backend.pagos.dto;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
+
+/** Contratos JSON de pagos, cobros combinados, vouchers y comprobantes. Todo es SIMULADO en esta etapa. */
+public final class PagoDtos {
+
+    private PagoDtos() {
+    }
+
+    // ------------------------------------------------------------------------------------------------ deuda y vista previa
+
+    /** Deuda de una cuota a la fecha efectiva (mora devengada al cierre del día anterior + importe pendiente). */
+    public record CuotaDeuda(
+            int numero,
+            LocalDate vencimiento,
+            BigDecimal importeCuota,
+            BigDecimal saldoCuota,
+            BigDecimal moraPendiente,
+            BigDecimal totalPendiente,
+            boolean pagada,
+            /** Último día sin nuevos cargos de mora por un abono previo que redujo la cuota, o null. */
+            LocalDate pausaMoraHasta) { }
+
+    public record AplicacionVista(
+            int cuota,
+            LocalDate vencimiento,
+            BigDecimal moraPendienteAntes,
+            BigDecimal saldoCuotaAntes,
+            BigDecimal aMora,
+            BigDecimal aCuota,
+            BigDecimal moraPendienteDespues,
+            BigDecimal saldoCuotaDespues,
+            LocalDate pausaMoraHasta) { }
+
+    public record SolicitudVista(Integer hastaCuota, BigDecimal importe, LocalDate fechaEfectiva) { }
+
+    public record VistaPrevia(
+            LocalDate fechaEfectiva,
+            /** Primera cuota con deuda (0 si todo está pagado). */
+            int primeraCuotaConDeuda,
+            /** Última cuota incluida en el abono. */
+            int hastaCuota,
+            BigDecimal deudaTotal,
+            BigDecimal deudaHastaCuota,
+            BigDecimal importe,
+            List<CuotaDeuda> cuotas,
+            List<AplicacionVista> aplicaciones,
+            BigDecimal totalMora,
+            BigDecimal totalCuota,
+            BigDecimal deudaDespues) { }
+
+    // ------------------------------------------------------------------------------------------------ cobro combinado
+
+    public record ComponenteRespuesta(
+            UUID id,
+            String medio,
+            BigDecimal importe,
+            /** Referencia FICTICIA generada por el sistema; no corresponde a ninguna cuenta ni operación real. */
+            String referencia,
+            /** EN_ESPERA | CONFIRMADO | CANCELADO | FALLIDO */
+            String estado,
+            String creadoEn,
+            String resueltoEn,
+            /** Texto del QR de demostración (sin destino real de cobro). Solo para Yape en espera. */
+            String qrDemostracion) { }
+
+    public record CobroRespuesta(
+            UUID id,
+            UUID prestamoId,
+            /** ABIERTO | CONFIRMADO | CANCELADO */
+            String estado,
+            UUID pagoId,
+            List<ComponenteRespuesta> componentes,
+            BigDecimal totalConfirmado,
+            BigDecimal totalEnEspera,
+            boolean simulado,
+            String aviso) { }
+
+    public record SolicitudComponente(String medio, BigDecimal importe) { }
+
+    /**
+     * Confirma el cobro: lo digital sale de los componentes YA confirmados; el efectivo se declara aquí. {@code claveIdempotencia}
+     * viaja en cada reintento del mismo cobro (doble clic, recarga): se registra una sola vez.
+     */
+    public record SolicitudConfirmarCobro(
+            String claveIdempotencia,
+            Integer hastaCuota,
+            BigDecimal importe,
+            BigDecimal efectivoAplicado,
+            BigDecimal efectivoEntregado,
+            String observaciones) { }
+
+    public record PagoRegistrado(UUID pagoId, long numero, String comprobante, boolean repetido, LocalDate fechaEfectiva,
+                                 BigDecimal importeAplicado, BigDecimal saldoPendiente) { }
+
+    public record PagoListado(
+            UUID id,
+            String numero,
+            String origen,
+            LocalDate fechaEfectiva,
+            String registradoEn,
+            BigDecimal importeAplicado,
+            BigDecimal importeMora,
+            BigDecimal importeCuota,
+            BigDecimal vuelto,
+            String registradoPor,
+            List<String> medios) { }
+
+    public record ComprobanteRespuesta(
+            UUID id,
+            String numero,
+            UUID pagoId,
+            UUID prestamoId,
+            String plantilla,
+            String huella,
+            String generadoEn,
+            /** JSON guardado e inmutable: el PDF se dibuja siempre desde aquí. */
+            String datos) { }
+
+    // ------------------------------------------------------------------------------------------------ voucher
+
+    public record VoucherRespuesta(
+            UUID id,
+            UUID prestamoId,
+            String archivoNombre,
+            String contentType,
+            long tamanoBytes,
+            String subidoEn,
+            /** SUBIDO | CONFIRMADO | DESCARTADO */
+            String estado,
+            UUID pagoId,
+            /** Lectura SIMULADA propuesta (JSON). No es OCR ni verificación. */
+            String extraccion,
+            /** Lo que el asesor confirmó (JSON) o null. */
+            String datosConfirmados,
+            boolean simulado) { }
+
+    public record SolicitudConfirmarVoucher(
+            String titularOrigen,
+            String destinatario,
+            /** yyyy-MM-ddTHH:mm (hora de Lima). */
+            String fechaHoraOperacion,
+            LocalDate fechaEfectiva,
+            BigDecimal monto,
+            String moneda,
+            String numeroOperacion,
+            String medioPago,
+            Integer hastaCuota,
+            String claveIdempotencia) { }
+
+    public record Motivo(String campo, String mensaje) { }
+}

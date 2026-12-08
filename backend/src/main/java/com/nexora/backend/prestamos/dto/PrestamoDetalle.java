@@ -34,7 +34,18 @@ public record PrestamoDetalle(
         LocalDate proximoVencimiento,
         int cuotasVencidas,
         List<CuotaDetalle> cuotas,
-        List<EventoHistorial> historial) {
+        List<EventoHistorial> historial,
+        UUID agenciaId,
+        /** Fecha y hora REALES del registro (yyyy-MM-dd HH:mm, America/Lima); distinta de la fecha del préstamo. */
+        String registradoEn,
+        BigDecimal moraPendiente,
+        BigDecimal deudaTotal,
+        String senal,
+        String estadoCliente,
+        String situacionJudicial,
+        boolean puedeOperar,
+        /** Fecha de negocio (America/Lima) con la que se evaluó todo. */
+        LocalDate fechaCorte) {
 
     public record CuotaDetalle(
             int numero,
@@ -48,7 +59,16 @@ public record PrestamoDetalle(
             String estado,
             /** Importe de la cuota que aún no figura como pagado. */
             BigDecimal importePendiente,
-            long diasAtraso) { }
+            long diasAtraso,
+            BigDecimal pagadoCuota,
+            BigDecimal moraDevengada,
+            BigDecimal moraPagada,
+            BigDecimal moraPendiente,
+            /** Cuota + mora que se debe hoy. */
+            BigDecimal totalPendiente,
+            /** Último día (inclusive) sin nuevos cargos de mora por un abono que redujo la cuota, o null. */
+            LocalDate pausaMoraHasta,
+            String senal) { }
 
     /** {@code fechaHora} = yyyy-MM-dd HH:mm en America/Lima. */
     public record EventoHistorial(String fechaHora, String tipo, String descripcion, String usuario) { }

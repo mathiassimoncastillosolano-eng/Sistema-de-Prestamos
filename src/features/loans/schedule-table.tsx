@@ -1,5 +1,6 @@
 import { useEffect, useState, type KeyboardEvent } from 'react';
 import { StatusBadge } from '@/components/data-display/status-badge';
+import { SenalBadge } from './senal';
 import { useMediaQuery } from '@/hooks/use-media-query';
 import { fecha } from '@/lib/dates';
 import { money } from '@/lib/format';
@@ -37,6 +38,8 @@ const teclaFila = (accion: () => void) => (e: KeyboardEvent) => {
  */
 export function ScheduleTable({ filas, totales, onSelect, conEstado = false, etiqueta = 'Cronograma de cuotas', paginada = true, className }: Props) {
   const escritorio = useMediaQuery('(min-width: 768px)');
+  const conMora = conEstado && filas.some((f) => f.moraPendiente !== undefined);
+  const estadoDe = (c: FilaCronograma) => (c.senal ? <SenalBadge senal={c.senal} tipo="cuota" /> : c.estado ? <StatusBadge estado={c.estado} /> : null);
   const [pagina, setPagina] = useState(1);
   const [tamano, setTamano] = useState(TAMANO_PAGINA_INICIAL);
   // Un cronograma distinto (otro préstamo o nuevas condiciones) vuelve siempre a la primera página.
@@ -57,13 +60,14 @@ export function ScheduleTable({ filas, totales, onSelect, conEstado = false, eti
             <>
               <div className="flex items-center justify-between gap-3">
                 <p className="text-sm font-medium text-ink">Cuota {c.numero} · {fecha(c.fechaVencimiento)}</p>
-                {conEstado && c.estado && <StatusBadge estado={c.estado} className="shrink-0" />}
+                {conEstado && estadoDe(c)}
               </div>
               <dl className="grid grid-cols-3 gap-2 text-xs">
                 <div><dt className="text-ink-muted">Capital</dt><dd className="num text-sm text-ink">{money(c.capital)}</dd></div>
                 <div><dt className="text-ink-muted">Interés</dt><dd className="num text-sm text-ink">{money(c.interes)}</dd></div>
                 <div><dt className="text-ink-muted">Cuota</dt><dd className="num text-sm font-semibold text-ink">{money(c.importeCuota)}</dd></div>
               </dl>
+              {conMora && <p className="num text-xs text-ink-muted">Pagado {money(c.pagadoCuota ?? 0)} · mora {money(c.moraPendiente ?? 0)} · <b className="font-semibold text-ink">debe {money(c.totalPendiente ?? 0)}</b></p>}
               <p className="num text-xs text-ink-muted">Saldo de capital {money(c.saldo)}</p>
             </>
           );
@@ -94,6 +98,7 @@ export function ScheduleTable({ filas, totales, onSelect, conEstado = false, eti
         <tr>
           <th scope="col" className={celda}>N.º</th><th scope="col" className={celda}>Vence</th>
           {[['Capital', 'Capital de la cuota'], ['Interés', 'Interés de la cuota'], ['Cuota', 'Importe de la cuota'], ['Saldo cap.', 'Saldo de capital tras esta cuota']].map(([h, t]) => <th key={h} scope="col" title={t} className={cn(celda, 'text-right')}>{h}</th>)}
+          {conMora && [['Pagado', 'Pagado a la cuota'], ['Mora', 'Mora devengada pendiente'], ['Debe', 'Cuota pendiente + mora']].map(([h, t]) => <th key={h} scope="col" title={t} className={cn(celda, 'text-right')}>{h}</th>)}
           {conEstado && <th scope="col" className={celda}>Estado</th>}
         </tr>
       </thead>
@@ -115,7 +120,12 @@ export function ScheduleTable({ filas, totales, onSelect, conEstado = false, eti
               <td className={cn(celda, 'num text-right')}>{money(c.interes)}</td>
               <td className={cn(celda, 'num text-right font-semibold text-ink')}>{money(c.importeCuota)}</td>
               <td className={cn(celda, 'num text-right text-ink-muted')}>{money(c.saldo)}</td>
-              {conEstado && <td className={celda}>{c.estado ? <StatusBadge estado={c.estado} /> : null}</td>}
+              {conMora && <>
+                <td className={cn(celda, 'num text-right')}>{money(c.pagadoCuota ?? 0)}</td>
+                <td className={cn(celda, 'num text-right', (c.moraPendiente ?? 0) > 0 && 'font-medium text-danger-ink')}>{money(c.moraPendiente ?? 0)}</td>
+                <td className={cn(celda, 'num text-right font-semibold text-ink')}>{money(c.totalPendiente ?? 0)}</td>
+              </>}
+              {conEstado && <td className={celda}>{estadoDe(c)}</td>}
             </tr>
           );
         })}
@@ -126,7 +136,7 @@ export function ScheduleTable({ filas, totales, onSelect, conEstado = false, eti
           <td className={cn(celda, 'text-right')}>{money(totales.capital)}</td>
           <td className={cn(celda, 'text-right')}>{money(totales.intereses)}</td>
           <td className={cn(celda, 'text-right')}>{money(totales.total)}</td>
-          <td colSpan={conEstado ? 2 : 1} />
+          <td colSpan={(conEstado ? 2 : 1) + (conMora ? 3 : 0)} />
         </tr>
       </tfoot>
     </table>

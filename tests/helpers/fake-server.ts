@@ -39,18 +39,6 @@ export function crearServidor(cuentas: CuentaFalsa[]) {
   let retenerCapacidad: Promise<void> | null = null;
   const perfiles = new Map<string, Record<string, unknown> | 'error'>();
   let contratoFalla = false;
-  /** Capital que el asesor ya colocó hoy (GET /api/prestamos/limite-diario). Cada registro aceptado lo aumenta. */
-  // Caja del asesor (como el backend: arranca con S/ 50,000; cada desembolso la baja; nunca queda negativa).
-  let saldoCaja = 50000;
-  let cajaEstado: 'ABIERTA' | 'CERRADA' = 'ABIERTA';
-  const cajaResumen = () => ({
-    cajaId: 'caja-1', asesorId: 'p1', asesor: 'Valeria Quintana', agenciaId: 'a1', agencia: 'Sur Prueba', estado: cajaEstado,
-    limite: 50000, saldo: saldoCaja, saldoInicial: 50000,
-    capacidadHastaLimite: Math.round((50000 - saldoCaja) * 100) / 100, autorizadoPendienteRecepcion: 0,
-    capacidadLibre: Math.round((50000 - saldoCaja) * 100) / 100, saldoProyectado: saldoCaja,
-    reposicionAbierta: null, ultimaRecepcion: null, incidenciasAbiertas: 0, abiertaEn: '2026-10-01T15:00:00Z', ahora: '2026-10-18T15:00:00Z'
-  });
-
   const handler = vi.fn(async (entrada: RequestInfo | URL, init?: RequestInit) => {
     const ruta = String(entrada);
     const metodo = (init?.method ?? 'GET').toUpperCase();
@@ -136,10 +124,6 @@ export function crearServidor(cuentas: CuentaFalsa[]) {
         prestamos: []
       });
     }
-    if (ruta === '/api/caja' && metodo === 'GET') return sesionDe ? json(200, cajaResumen()) : json(401);
-    if (ruta === '/api/caja/pendientes' && metodo === 'GET') {
-      return sesionDe ? json(200, { solicitudesPorRevisar: 0, recepcionesPorRegistrar: 0, observadas: 0, porConciliar: 0, incidenciasAbiertas: 0, enTransito: 0, ahora: '2026-10-18T15:00:00Z' }) : json(401);
-    }
     if (ruta.startsWith('/api/prestamos?clienteId=') && metodo === 'GET') {
       return sesionDe ? json(200, []) : json(401);
     }
@@ -158,8 +142,8 @@ export function crearServidor(cuentas: CuentaFalsa[]) {
         if (idc === DETALLE.id) return json(200, armarContrato('DEFINITIVO', DETALLE.capital, DETALLE.plazoMeses));
         return json(404, { codigo: 'CONTRATO_NO_DISPONIBLE', mensaje: 'Este préstamo no tiene contrato guardado: se registró antes de que existiera esta función.' });
       }
-      if (ruta === '/api/prestamos/simulacion' && metodo === 'POST') return json(200, armarSimulacion(cuerpo.capital, cuerpo.plazoMeses));
-      if (ruta === '/api/prestamos' && metodo === 'GET') return json(200, LISTADO);
+      if (ruta === '/api/prestamos/simulacion' && metodo === 'POST') return json(200, armarSimulacion(cuerpo.capital, cuerpo.plazoMeses, cuerpo.fechaPrestamo));
+      if ((ruta === '/api/prestamos' || ruta.startsWith('/api/prestamos?')) && metodo === 'GET' && !ruta.includes('clienteId=')) return json(200, listadoCartera(new URL(ruta, 'http://localhost').searchParams));
       if (ruta === '/api/prestamos' && metodo === 'POST') {
         // Como el backend real: un cliente MOROSO o EXTRAJUDICIAL no recibe préstamos nuevos.
         const solicitante = clientes.find((c) => c.id === cuerpo.clienteId);
@@ -169,14 +153,8 @@ export function crearServidor(cuentas: CuentaFalsa[]) {
         if (desactualizado || cuerpo.totalContractualEsperado !== armarSimulacion(cuerpo.capital, cuerpo.plazoMeses).totalContractual) {
           return json(409, { codigo: 'CONDICIONES_DESACTUALIZADAS', mensaje: 'Las condiciones cambiaron desde la revisión.' });
         }
-        // Como el backend real: el desembolso sale del efectivo de la caja y no puede dejarla en negativo.
-        if (cajaEstado !== 'ABIERTA') return json(409, { codigo: 'CAJA_CERRADA', mensaje: 'Tu caja está cerrada.' });
-        if (cuerpo.capital > saldoCaja) {
-          return json(422, { codigo: 'SALDO_CAJA_INSUFICIENTE', mensaje: 'El préstamo no se registró: tu caja no tiene efectivo suficiente.',
-            detalle: { saldo: saldoCaja, solicitado: cuerpo.capital, falta: Math.round((cuerpo.capital - saldoCaja) * 100) / 100 } });
-        }
-        saldoCaja = Math.round((saldoCaja - cuerpo.capital) * 100) / 100;
-        return json(201, { ...DETALLE, capital: cuerpo.capital, plazoMeses: cuerpo.plazoMeses });
+        if (!cuerpo.fechaPrestamo) return json(400, { codigo: 'FECHA_PRESTAMO_REQUERIDA', mensaje: 'Indica la fecha del préstamo.' });
+        return json(201, { ...DETALLE, capital: cuerpo.capital, plazoMeses: cuerpo.plazoMeses, fechaDesembolso: cuerpo.fechaPrestamo });
       }
       const id = ruta.slice('/api/prestamos/'.length);
       if (metodo === 'GET') return id === DETALLE.id ? json(200, DETALLE) : json(404, { codigo: 'PRESTAMO_NO_ENCONTRADO', mensaje: 'x' });
@@ -206,12 +184,6 @@ export function crearServidor(cuentas: CuentaFalsa[]) {
     fijarPerfil: (clienteId: string, perfil: Record<string, unknown> | 'error') => { perfiles.set(clienteId, perfil); },
     /** El borrador del contrato responde 500 (para probar el reintento y el bloqueo del registro). */
     fallarContrato: (v: boolean) => { contratoFalla = v; },
-    /** Fija el efectivo que tiene la caja del asesor (0–50,000). */
-    fijarSaldoCaja: (monto: number) => { saldoCaja = monto; },
-    /** Abre o cierra la caja del asesor. */
-    fijarEstadoCaja: (estado: 'ABIERTA' | 'CERRADA') => { cajaEstado = estado; },
-    /** Efectivo actual de la caja (para comprobar que un registro la descontó). */
-    saldoCajaActual: () => saldoCaja,
     /** Deja la consulta de capacidad esperando hasta llamar a la función devuelta. */
     retenerCapacidad: () => { let soltar!: () => void; retenerCapacidad = new Promise<void>((r) => { soltar = r; }); return () => { retenerCapacidad = null; soltar(); }; },
     retenerMe: () => { let soltar!: () => void; retenerMe = new Promise<void>((r) => { soltar = r; }); return () => { retenerMe = null; soltar(); }; }
@@ -262,7 +234,7 @@ const HOY_PRUEBA = '2026-10-18';
 
 export const CONDICIONES = {
   moneda: 'PEN', tea: 0.3, capitalMinimo: 1000, limiteEndeudamiento: 10000, plazoMinimoMeses: 1, plazoMaximoMeses: 60,
-  zonaHoraria: 'America/Lima', fechaDesembolso: HOY_PRUEBA, fechaPrimerVencimiento: vencimiento(HOY_PRUEBA, 1)
+  zonaHoraria: 'America/Lima', fechaActual: HOY_PRUEBA, fechaMinima: '2000-01-01', fechaMaxima: '2100-12-31', fechaPrimerVencimiento: vencimiento(HOY_PRUEBA, 1)
 };
 
 /** Cronograma de cuotas iguales: capital e interés repartidos a partes iguales (suficiente para probar la interfaz). */
@@ -288,11 +260,25 @@ export const DETALLE = {
   fechaDesembolso: '2026-08-20', fechaPrimerVencimiento: '2026-09-18', fechaUltimoVencimiento: '2026-10-18',
   estado: 'En mora', observaciones: null, cuotaMensual: sim2.cuotaMensual, totalIntereses: sim2.totalIntereses, totalContractual: sim2.totalContractual,
   capitalPendiente: 1000, totalPendiente: sim2.totalContractual, proximoVencimiento: '2026-10-18', cuotasVencidas: 1,
-  cuotas: sim2.cuotas.map((c, i) => ({ ...c, estado: i === 0 ? 'VENCIDA' : 'PENDIENTE', importePendiente: c.importeCuota, diasAtraso: i === 0 ? 30 : 0 })),
+  cuotas: sim2.cuotas.map((c, i) => ({ ...c, estado: i === 0 ? 'VENCIDA' : 'PENDIENTE', importePendiente: c.importeCuota, diasAtraso: i === 0 ? 30 : 0, pagadoCuota: 0, moraDevengada: i === 0 ? 9.5 : 0, moraPagada: 0, moraPendiente: i === 0 ? 9.5 : 0, totalPendiente: c.importeCuota + (i === 0 ? 9.5 : 0), pausaMoraHasta: null, senal: i === 0 ? 'ROJO' : 'NEUTRO' })),
+  agenciaId: 'a1', registradoEn: '2026-08-20 10:15', moraPendiente: 9.5, deudaTotal: sim2.totalContractual + 9.5, senal: 'ROJO', estadoCliente: 'MOROSO', situacionJudicial: 'SIN_PROCESO', puedeOperar: true, fechaCorte: '2026-10-18',
   historial: [{ fechaHora: '2026-08-20 10:15', tipo: 'Alta de préstamo', descripcion: 'Préstamo registrado con su cronograma', usuario: 'Valeria Quintana' }]
 };
 
+const extraListado = { agenciaId: 'a1', moraPendiente: 0, senal: 'NEUTRO', estadoCliente: 'ACTIVO', situacionJudicial: 'SIN_PROCESO', venceEnPeriodo: true, puedeOperar: true };
 export const LISTADO = [
-  { id: DETALLE.id, numero: 1001, clienteId: DETALLE.clienteId, clienteNombre: 'Cliente de prueba', clienteTipoDocumento: 'DNI', clienteNumeroDocumento: '99999991', agenciaNombre: 'Sur Prueba', asesorNombre: 'Valeria Quintana', propio: true, capital: 1000, plazoMeses: 2, fechaDesembolso: '2026-08-20', estado: 'En mora', totalContractual: sim2.totalContractual, capitalPendiente: 1000, totalPendiente: sim2.totalContractual, proximoVencimiento: '2026-10-18', cuotasVencidas: 1 },
-  { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', numero: 1002, clienteId: 'c2', clienteNombre: 'Otra Persona Prueba', clienteTipoDocumento: 'DNI', clienteNumeroDocumento: '88888882', agenciaNombre: 'Sur Prueba', asesorNombre: 'Colega Prueba', propio: false, capital: 2000, plazoMeses: 4, fechaDesembolso: '2026-10-01', estado: 'Vigente', totalContractual: 2200, capitalPendiente: 2000, totalPendiente: 2200, proximoVencimiento: '2026-10-30', cuotasVencidas: 0 }
+  { id: DETALLE.id, numero: 1001, clienteId: DETALLE.clienteId, clienteNombre: 'Cliente de prueba', clienteTipoDocumento: 'DNI', clienteNumeroDocumento: '99999991', agenciaNombre: 'Sur Prueba', asesorNombre: 'Valeria Quintana', propio: true, capital: 1000, plazoMeses: 2, fechaDesembolso: '2026-08-20', estado: 'En mora', totalContractual: sim2.totalContractual, capitalPendiente: 1000, totalPendiente: sim2.totalContractual, proximoVencimiento: '2026-10-18', cuotasVencidas: 1, ...extraListado, moraPendiente: 9.5, deudaTotal: sim2.totalContractual + 9.5, senal: 'ROJO' },
+  { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', numero: 1002, clienteId: 'c2', clienteNombre: 'Otra Persona Prueba', clienteTipoDocumento: 'DNI', clienteNumeroDocumento: '88888882', agenciaNombre: 'Sur Prueba', asesorNombre: 'Colega Prueba', propio: false, capital: 2000, plazoMeses: 4, fechaDesembolso: '2026-10-01', estado: 'Vigente', totalContractual: 2200, capitalPendiente: 2000, totalPendiente: 2200, proximoVencimiento: '2026-10-30', cuotasVencidas: 0, ...extraListado, deudaTotal: 2200 }
 ];
+
+/** Respuesta de GET /api/prestamos (cartera): aplica soloMios y alcance como lo haría el servidor. */
+export function listadoCartera(q: URLSearchParams) {
+  const solo = q.get('soloMios') === 'true';
+  const alcance = (q.get('alcance') ?? 'CARTERA') as 'CARTERA' | 'TODOS';
+  const filas = LISTADO.filter((p) => !solo || p.propio);
+  return {
+    agenciaId: 'a1', agenciaNombre: 'Sur Prueba', periodo: q.get('periodo') ?? '2026-10', alcance, soloMios: solo, fechaCorte: HOY_PRUEBA,
+    semanaDesde: '2026-10-12', semanaHasta: '2026-10-18', totalSucursal: LISTADO.length, mostrados: filas.length, puedeOperar: true,
+    agencias: [{ id: 'a1', nombre: 'Sur Prueba', propia: true }, { id: 'a2', nombre: 'Norte Prueba', propia: false }], prestamos: filas
+  };
+}

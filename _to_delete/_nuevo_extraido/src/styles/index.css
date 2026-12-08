@@ -1,0 +1,300 @@
+@import 'tailwindcss';
+
+/* El modo oscuro se activa con [data-theme="dark"] en <html> (ver index.html y use-theme). */
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+/* =========================================================
+   TOKENS DE DISEÑO — única fuente de verdad visual (identidad Préstamos Castillo).
+   Paleta de marca: Azul marino profundo #0B1830 · Azul corporativo #12395B · Turquesa #00BFAE · Turquesa suave #DDF7F3 · Turquesa claro #51D6C5.
+   Referencia de interfaz clara: fondo #F4F7FB · superficies #FFFFFF · bordes #DCE5EF · texto #132B46 · texto secundario #60738D
+   (el secundario se oscurece un punto, #5B6E88, para mantener contraste AA también sobre superficies tintadas).
+   Los tonos "-ink" (texto) y el turquesa de interfaz (--teal) están ajustados para contraste AA sobre su fondo:
+   el turquesa puro #00BFAE no alcanza 4.5:1 como texto sobre blanco, por eso se usa solo en fondos oscuros,
+   logo y acentos decorativos; en claro, el texto turquesa usa --teal-ink.
+   ========================================================= */
+:root,
+.login-scope {
+  color-scheme: light;
+
+  /* Superficies */
+  --canvas: #f4f7fb;
+  --surface: #ffffff;
+  --surface-2: #eef3f9;
+  --tint: #eaf0f7;
+  --tint-ink: #334a63;
+
+  /* Texto y bordes */
+  --ink: #132b46;
+  --ink-muted: #5b6e88;
+  --ink-subtle: #7a889b;
+  --line: #dce5ef;
+  --line-strong: #c4d0de;
+
+  /* Acción principal */
+  --brand: #12395b;
+  --brand-hover: #0d2e4a;
+  --brand-ink: #ffffff;
+
+  /* Acentos de marca */
+  --teal: #00a396;
+  --teal-ink: #007a70;
+  --teal-soft: #ddf7f3;
+  --navy-soft: #e6edf6;
+  --navy-ink: #12365a;
+  /* Texto sobre superficies turquesa (relleno): azul noche, no blanco */
+  --on-teal: #0b172a;
+
+  /* Semánticos (significado idéntico en todas las pantallas) */
+  --success: #2f8a55;
+  --success-ink: #1e6b3e;
+  --success-soft: #e5f3ea;
+  --warning: #d9a23b;
+  --warning-ink: #8f5b0a;
+  --warning-soft: #fbf0d9;
+  --danger: #d92d20;
+  --danger-ink: #b42318;
+  --danger-soft: #fdecea;
+  --info: #3b6fc4;
+  --info-ink: #2455a4;
+  --info-soft: #e6eefa;
+  --neutral: #8795a8;
+  --neutral-ink: #475467;
+  --neutral-soft: #edf0f4;
+
+  /* Navegación lateral */
+  --side: #0b1830;
+  --side-ink: #d6e0ec;
+  --side-muted: #8ea3bb;
+  --side-accent: #51d6c5;
+  --side-hover: rgb(255 255 255 / 0.06);
+  --side-active: rgb(0 191 174 / 0.14);
+  --side-line: rgb(255 255 255 / 0.09);
+
+  /* Gráficos */
+  --chart-1: #00a396;
+  --chart-2: #12365a;
+  --chart-3: #4f7cac;
+  --chart-4: #9aabbd;
+  --chart-5: #d92d20;
+  --chart-grid: #e6ebf2;
+
+  --ring: #0a8f84;
+  --overlay: #0b172a;
+  --sh-card: 0 1px 2px rgb(11 24 48 / 0.05);
+
+  /* Espaciado y tipografía reutilizables (ritmo de las pantallas de negocio) */
+  --space-section: 1.25rem;
+  --space-gutter: 1rem;
+  --text-label: 0.6875rem;
+  --text-hint: 0.8125rem;
+  --tracking-label: 0.08em;
+  --table-pad-x: 0.75rem;
+  --table-pad-y: 0.625rem;
+
+  --sh-pop: 0 14px 36px -10px rgb(11 23 42 / 0.28), 0 2px 8px rgb(11 23 42 / 0.08);
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  --canvas: #071120;
+  --surface: #0c1a2e;
+  --surface-2: #112239;
+  --tint: #14263d;
+  --tint-ink: #b9c9dc;
+
+  --ink: #e8eef6;
+  --ink-muted: #9db0c6;
+  --ink-subtle: #70859d;
+  --line: #1e3550;
+  --line-strong: #2f4c6c;
+
+  /* En oscuro la acción principal es turquesa con texto azul noche (contraste > 8:1) */
+  --brand: #00bfae;
+  --brand-hover: #2dd0c0;
+  --brand-ink: #0b172a;
+
+  --teal: #2fcfc0;
+  --teal-ink: #51d6c5;
+  --teal-soft: rgb(0 191 174 / 0.15);
+  --navy-soft: rgb(111 155 234 / 0.14);
+  --navy-ink: #a9c4ea;
+  --on-teal: #0b172a;
+
+  --success: #4fc07f;
+  --success-ink: #66d393;
+  --success-soft: rgb(79 192 127 / 0.13);
+  --warning: #f2be63;
+  --warning-ink: #f4c874;
+  --warning-soft: rgb(242 190 99 / 0.13);
+  --danger: #f0746a;
+  --danger-ink: #ff8f83;
+  --danger-soft: rgb(240 116 106 / 0.14);
+  --info: #6f9bea;
+  --info-ink: #93b8f5;
+  --info-soft: rgb(111 155 234 / 0.15);
+  --neutral: #8397ad;
+  --neutral-ink: #b0bece;
+  --neutral-soft: rgb(131 151 173 / 0.14);
+
+  --side: #081224;
+  --side-ink: #d6e0ec;
+  --side-muted: #7f95ab;
+  --side-accent: #51d6c5;
+  --side-hover: rgb(255 255 255 / 0.05);
+  --side-active: rgb(0 191 174 / 0.16);
+  --side-line: rgb(255 255 255 / 0.08);
+
+  --chart-1: #2fcfc0;
+  --chart-2: #8fb4d9;
+  --chart-3: #6f9bea;
+  --chart-4: #4e657c;
+  --chart-5: #f0746a;
+  --chart-grid: #1a2f47;
+
+  --ring: #51d6c5;
+  --overlay: #040a14;
+  --sh-card: 0 1px 2px rgb(0 0 0 / 0.35);
+  --sh-pop: 0 18px 44px -10px rgb(0 0 0 / 0.6), 0 2px 8px rgb(0 0 0 / 0.35);
+}
+
+@theme inline {
+  --font-sans: 'Inter Variable', 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-tint: var(--tint);
+  --color-tint-ink: var(--tint-ink);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-ink-subtle: var(--ink-subtle);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-brand: var(--brand);
+  --color-brand-hover: var(--brand-hover);
+  --color-brand-ink: var(--brand-ink);
+  --color-teal: var(--teal);
+  --color-teal-ink: var(--teal-ink);
+  --color-teal-soft: var(--teal-soft);
+  --color-navy-soft: var(--navy-soft);
+  --color-navy-ink: var(--navy-ink);
+  --color-on-teal: var(--on-teal);
+  --color-overlay: var(--overlay);
+  --color-success: var(--success);
+  --color-success-ink: var(--success-ink);
+  --color-success-soft: var(--success-soft);
+  --color-warning: var(--warning);
+  --color-warning-ink: var(--warning-ink);
+  --color-warning-soft: var(--warning-soft);
+  --color-danger: var(--danger);
+  --color-danger-ink: var(--danger-ink);
+  --color-danger-soft: var(--danger-soft);
+  --color-info: var(--info);
+  --color-info-ink: var(--info-ink);
+  --color-info-soft: var(--info-soft);
+  --color-neutral: var(--neutral);
+  --color-neutral-ink: var(--neutral-ink);
+  --color-neutral-soft: var(--neutral-soft);
+  --color-side: var(--side);
+  --color-side-ink: var(--side-ink);
+  --color-side-muted: var(--side-muted);
+  --color-side-accent: var(--side-accent);
+  --color-side-hover: var(--side-hover);
+  --color-side-active: var(--side-active);
+  --color-side-line: var(--side-line);
+
+  /* Jerarquía de radios: controles < tarjetas < paneles destacados */
+  --radius-control: 0.625rem;
+  --radius-card: 0.875rem;
+  --radius-panel: 1.125rem;
+
+  --shadow-card: var(--sh-card);
+  --shadow-pop: var(--sh-pop);
+
+  --animate-pop: pop 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
+  --animate-fade: fade 0.16s ease-out;
+  --animate-shimmer: shimmer 1.4s ease-in-out infinite;
+
+  @keyframes pop {
+    from { opacity: 0; transform: translateY(-3px) scale(0.97); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  @keyframes fade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes shimmer {
+    0%, 100% { opacity: 0.55; }
+    50% { opacity: 1; }
+  }
+}
+
+/* ---------- Base ---------- */
+@layer base {
+  html {
+    background-color: var(--canvas);
+    -webkit-text-size-adjust: 100%;
+    scroll-padding-top: 5rem;
+  }
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background-color: var(--canvas);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 0.9375rem;
+    line-height: 1.5;
+    font-feature-settings: 'cv11', 'ss03';
+    -webkit-font-smoothing: antialiased;
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+  }
+  h1, h2, h3, h4 { letter-spacing: -0.015em; text-wrap: balance; }
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: 4px; }
+  ::selection { background: color-mix(in srgb, var(--teal) 28%, transparent); }
+  ::placeholder { color: var(--ink-subtle); }
+  button, [role='button'], summary, select, input[type='checkbox'], input[type='radio'] { cursor: pointer; }
+  button:disabled, select:disabled { cursor: not-allowed; }
+  /* Cifras tabulares en cualquier importe */
+  .num { font-variant-numeric: tabular-nums; font-feature-settings: 'tnum', 'cv11', 'ss03'; }
+  /* Sin flechas nativas de incremento: los campos numéricos usan NumericInput o teclado */
+  input[type='number'] { appearance: textfield; -moz-appearance: textfield; }
+  input[type='number']::-webkit-inner-spin-button, input[type='number']::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+}
+
+/* ---------- Inicio de sesión ----------
+   El logo oficial lleva texto azul marino: se muestra directamente sobre el fondo, sin tarjeta, por lo que la pantalla de acceso
+   usa siempre los tokens claros (.login-scope comparte el bloque :root), también cuando el resto de la app está en tema oscuro.
+   Fondo: canvas claro con tintes muy suaves de turquesa y azul corporativo. */
+.login-scope {
+  background:
+    radial-gradient(60rem 32rem at 85% -10%, rgb(0 191 174 / 0.1), transparent 60%),
+    radial-gradient(52rem 30rem at -10% 110%, rgb(18 57 91 / 0.08), transparent 60%),
+    var(--canvas);
+}
+
+/* ---------- Impresión del cronograma ---------- */
+.print-only { display: none; }
+@media print {
+  @page { margin: 14mm; }
+  html, body { background: #fff !important; color: #000 !important; }
+  .no-print { display: none !important; }
+  .print-only { display: block !important; }
+  [data-app-shell] { padding: 0 !important; }
+  main { padding: 0 !important; }
+  .print-card { border: 0 !important; box-shadow: none !important; background: #fff !important; }
+  table { font-size: 11px; }
+  tr { break-inside: avoid; }
+  a { color: inherit !important; text-decoration: none !important; }
+}
+
+/* ---------- Movimiento reducido: las animaciones nunca son imprescindibles ---------- */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

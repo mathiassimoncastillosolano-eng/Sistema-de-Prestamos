@@ -1,0 +1,133 @@
+package com.nexora.backend.pagos.dominio;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.YearMonth;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+
+/**
+ * Mora de UNA cuota. Lógica pura, determinista y sin base de datos: el resultado depende solo de la cuota (vencimiento e
+ * importe), de los abonos confirmados (con su fecha EFECTIVA) y del día de corte. Reproducible siempre; no hay "acumulado
+ * que se va sumando" al consultar pantallas.
+ *
+ * <h3>Política (confirmada para las pruebas; ámbito académico y simulado, NO validada para cobros reales)</h3>
+ * <ul>
+ *   <li>Mora SIMPLE del 1 % diario sobre el importe PENDIENTE de la cuota (capital + interés contractual). La mora ya
+ *       devengada NO forma parte de la base (no hay interés sobre interés).</li>
+ *   <li>Empieza DESPUÉS del vencimiento: el primer día con cargo es vencimiento + 1.</li>
+ *   <li>El cargo de un día se devenga al CIERRE de ese día sobre el saldo con el que cierra (ya descontados los abonos
+ *       de ese mismo día). Por eso el día del pago no genera un cargo nuevo sobre el importe abonado, y una cuota pagada
+ *       completa el día en que vence (o antes) no genera mora alguna.</li>
+ *   <li>Un abono prioriza la mora acumulada y luego reduce la cuota. Si REDUCE la cuota (aCuota &gt; 0), pausa los nuevos
+ *       cargos de esa cuota desde la fecha efectiva hasta el último día de ese mes calendario (inclusive). La pausa no
+ *       borra la mora ya devengada. El primer día del mes siguiente se reactiva sobre el saldo pendiente.</li>
+ *   <li>Un abono que solo cubre mora NO reduce la cuota y por tanto NO pausa.</li>
+ *   <li>La pausa afecta solo a la cuota cuyo saldo se redujo.</li>
+ *   <li>Si la cuota queda en cero deja de generar mora.</li>
+ *   <li>Cargo diario = 1 % del saldo, redondeado a 2 decimales HALF_UP (ver {@link Dinero}).</li>
+ * </ul>
+ *
+ * <p>{@code corte} es el ÚLTIMO día cerrado que se incluye (inclusive). La mora "al día de hoy" se calcula con
+ * corte = hoy − 1, porque el cargo de hoy aún no se devengó; un pago con fecha efectiva D cubre la mora con corte = D − 1.
+ */
+public final class CalculadoraMora {
+
+    /** 1 % diario. */
+    public static final BigDecimal TASA_DIARIA = new BigDecimal("0.01");
+
+    private CalculadoraMora() {
+    }
+
+    /** Un abono confirmado sobre la cuota. {@code aMora + aCuota} es lo que se aplicó a ESTA cuota. */
+    public record Abono(LocalDate fechaEfectiva, BigDecimal aMora, BigDecimal aCuota) { }
+
+    /** Un día del libro de mora (para explicarla y para pruebas). */
+    public record Devengo(LocalDate fecha, BigDecimal baseSaldo, BigDecimal cargo, boolean pausado) { }
+
+    /** Situación de una cuota al corte. */
+    public record Situacion(
+            BigDecimal importeCuota,
+            BigDecimal pagadoCuota,
+            BigDecimal saldoCuota,
+            BigDecimal moraDevengada,
+            BigDecimal moraPagada,
+            BigDecimal moraPendiente,
+            /** Último día (inclusive) de la pausa que sigue vigente tras el corte, o null. */
+            LocalDate pausaHasta) {
+
+        public BigDecimal totalPendiente() {
+            return saldoCuota.add(moraPendiente);
+        }
+
+        public boolean saldada() {
+            return saldoCuota.signum() == 0 && moraPendiente.signum() == 0;
+        }
+    }
+
+    public static LocalDate finDeMes(LocalDate fecha) {
+        return YearMonth.from(fecha).atEndOfMonth();
+    }
+
+    /** ¿El abono redujo el saldo de la cuota? Solo entonces pausa. */
+    static boolean reduceCuota(Abono a) {
+        return a.aCuota().signum() > 0;
+    }
+
+    /** Libro diario de mora desde vencimiento + 1 hasta el corte inclusive. Vacío si el corte no pasa del vencimiento. */
+    public static List<Devengo> libro(BigDecimal importeCuota, LocalDate vencimiento, List<Abono> abonos, LocalDate corte) {
+        List<Abono> ordenados = new ArrayList<>(abonos);
+        ordenados.sort(Comparator.comparing(Abono::fechaEfectiva));
+        List<Devengo> dias = new ArrayList<>();
+        for (LocalDate dia = vencimiento.plusDays(1); !dia.isAfter(corte); dia = dia.plusDays(1)) {
+            BigDecimal saldo = importeCuota;
+            boolean pausado = false;
+            for (Abono a : ordenados) {
+                if (a.fechaEfectiva().isAfter(dia)) {
+                    break;
+                }
+                saldo = saldo.subtract(a.aCuota());
+                if (reduceCuota(a) && !dia.isAfter(finDeMes(a.fechaEfectiva()))) {
+                    pausado = true;
+                }
+            }
+            BigDecimal cargo = (saldo.signum() > 0 && !pausado)
+                    ? Dinero.redondear(saldo.multiply(TASA_DIARIA)) : Dinero.CERO;
+            dias.add(new Devengo(dia, saldo.max(BigDecimal.ZERO).setScale(2), cargo, pausado));
+        }
+        return dias;
+    }
+
+    public static Situacion situacion(BigDecimal importeCuota, LocalDate vencimiento, List<Abono> abonos, LocalDate corte) {
+        BigDecimal pagadoCuota = Dinero.CERO;
+        BigDecimal moraPagada = Dinero.CERO;
+        for (Abono a : abonos) {
+            pagadoCuota = pagadoCuota.add(a.aCuota());
+            moraPagada = moraPagada.add(a.aMora());
+        }
+        BigDecimal devengada = Dinero.CERO;
+        for (Devengo d : libro(importeCuota, vencimiento, abonos, corte)) {
+            devengada = devengada.add(d.cargo());
+        }
+        BigDecimal saldo = importeCuota.subtract(pagadoCuota);
+        BigDecimal pendiente = Dinero.max(devengada.subtract(moraPagada), Dinero.CERO);
+
+        LocalDate pausa = null;
+        if (saldo.signum() > 0) {
+            for (Abono a : abonos) {
+                if (reduceCuota(a)) {
+                    LocalDate fin = finDeMes(a.fechaEfectiva());
+                    if (pausa == null || fin.isAfter(pausa)) {
+                        pausa = fin;
+                    }
+                }
+            }
+            if (pausa != null && pausa.isBefore(corte.plusDays(1))) {
+                pausa = null; // ya terminó antes del próximo día de devengo
+            }
+        }
+        return new Situacion(importeCuota.setScale(2), pagadoCuota.setScale(2), saldo.setScale(2),
+                devengada.setScale(2), moraPagada.setScale(2), pendiente.setScale(2), pausa);
+    }
+}

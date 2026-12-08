@@ -4,11 +4,11 @@ import { PrestamoApiError, prestamosApi, type SimulacionApi } from '@/services/p
 export type EstadoSimulacion = 'inactiva' | 'cargando' | 'lista' | 'error';
 
 /**
- * Pide al servidor el cronograma que se guardaría hoy con ese capital y plazo (misma fórmula y misma fecha de Lima que el
+ * Pide al servidor el cronograma que se guardaría con la fecha elegida y ese capital y plazo (misma fórmula y misma fecha de Lima que el
  * registro). Espera un instante tras el último cambio y descarta respuestas de peticiones superadas: solo la última cuenta.
  * No registra nada. Con `habilitada` en false (datos inválidos) no consulta y limpia el resultado.
  */
-export function useSimulacion(capital: number, plazoMeses: number, habilitada: boolean, retardoMs = 350) {
+export function useSimulacion(capital: number, plazoMeses: number, fechaPrestamo: string, habilitada: boolean, retardoMs = 350) {
   const [sim, setSim] = useState<SimulacionApi | null>(null);
   const [estado, setEstado] = useState<EstadoSimulacion>('inactiva');
   const [error, setError] = useState<PrestamoApiError | null>(null);
@@ -26,7 +26,7 @@ export function useSimulacion(capital: number, plazoMeses: number, habilitada: b
     setEstado('cargando');
     setError(null);
     const temporizador = setTimeout(() => {
-      prestamosApi.simular({ capital, plazoMeses })
+      prestamosApi.simular({ capital, plazoMeses, fechaPrestamo })
         .then((r) => {
           if (id !== secuencia.current) return;
           setSim(r);
@@ -43,7 +43,7 @@ export function useSimulacion(capital: number, plazoMeses: number, habilitada: b
       clearTimeout(temporizador);
       secuencia.current++; // invalida la respuesta pendiente de esta ejecución
     };
-  }, [capital, plazoMeses, habilitada, recarga, retardoMs]);
+  }, [capital, plazoMeses, fechaPrestamo, habilitada, recarga, retardoMs]);
 
   const recalcular = useCallback(() => setRecarga((n) => n + 1), []);
   return { sim, estado, error, recalcular };

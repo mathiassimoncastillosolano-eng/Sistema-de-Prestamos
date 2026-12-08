@@ -43,17 +43,25 @@ interface DatePickerProps extends Omit<ComponentProps<'button'>, 'value' | 'onCh
   max?: string;
   conHora?: boolean;
   placeholder?: string;
+  /** «Hoy» de negocio («yyyy-MM-dd», America/Lima, del servidor). Si no se da, se usa el reloj del navegador. */
+  hoy?: string;
+  /** Texto de error: pinta el borde y se enlaza con aria-describedby. */
+  invalido?: boolean;
 }
 
-export function DatePicker({ className, value, onChange, min, max, conHora, placeholder = 'Elegir fecha', disabled, id, ...resto }: DatePickerProps) {
+export function DatePicker({ className, value, onChange, min, max, conHora, placeholder = 'Elegir fecha', disabled, id, hoy: hoyTexto, invalido, ...resto }: DatePickerProps) {
   const { fecha: elegida, hora, minuto } = useMemo(() => leer(value), [value]);
   const minD = useMemo(() => leer(min).fecha, [min]);
   const maxD = useMemo(() => leer(max).fecha, [max]);
-  const hoy = new Date();
+  const hoy = useMemo(() => leer(hoyTexto).fecha ?? new Date(), [hoyTexto]);
+  const [escrito, setEscrito] = useState('');
+  const [errorEscrito, setErrorEscrito] = useState(false);
   const [abierto, setAbierto] = useState(false);
   const [vista, setVista] = useState<Date>(elegida ?? hoy); // mes visible
   const [foco, setFoco] = useState<Date>(elegida ?? hoy); // día con foco de teclado
-  const [verMeses, setVerMeses] = useState(false);
+  const [modo, setModo] = useState<'dias' | 'meses' | 'anios'>('dias');
+  const verMeses = modo !== 'dias';
+  const [paginaAnios, setPaginaAnios] = useState(0);
   const rejilla = useRef<HTMLDivElement>(null);
   const pedirFoco = useRef(false);
 
@@ -65,7 +73,9 @@ export function DatePicker({ className, value, onChange, min, max, conHora, plac
       const base = elegida ?? hoy;
       setVista(base);
       setFoco(base);
-      setVerMeses(false);
+      setModo('dias');
+      setEscrito('');
+      setErrorEscrito(false);
       pedirFoco.current = true;
     }
   };
@@ -136,7 +146,8 @@ export function DatePicker({ className, value, onChange, min, max, conHora, plac
             disabled={disabled}
             aria-haspopup="dialog"
             aria-expanded={abierto}
-            className={cn(controlBase, 'flex h-11 items-center gap-2 pl-3 pr-9 text-left shadow-[0_1px_0_rgb(0_0_0/0.02)] sm:h-10', abierto && 'border-teal ring-[3px] ring-teal/25')}
+            aria-invalid={invalido || undefined}
+            className={cn(controlBase, invalido && 'border-danger', 'flex h-11 items-center gap-2 pl-3 pr-9 text-left shadow-[0_1px_0_rgb(0_0_0/0.02)] sm:h-10', abierto && 'border-teal ring-[3px] ring-teal/25')}
             {...resto}
           >
             <span className={cn('min-w-0 flex-1 truncate', !texto && 'text-ink-subtle')}>{texto || placeholder}</span>
@@ -153,46 +164,59 @@ export function DatePicker({ className, value, onChange, min, max, conHora, plac
             className="z-[70] w-[19rem] max-w-[calc(100vw-1.5rem)] animate-pop rounded-card border border-line bg-surface p-3 text-ink shadow-pop outline-none"
           >
             <div className="mb-2 flex items-center justify-between gap-1">
-              <button
-                type="button"
-                onClick={() => setVerMeses((v) => !v)}
-                className="rounded-control px-2 py-1 text-sm font-semibold capitalize transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-teal/25"
-                aria-live="polite"
-              >
-                {verMeses ? vista.getFullYear() : `${MESES[vista.getMonth()]} ${vista.getFullYear()}`}
-              </button>
+              <div className="flex items-center gap-0.5 text-sm font-semibold">
+                <button type="button" onClick={() => setModo(modo === 'meses' ? 'dias' : 'meses')} aria-pressed={modo === 'meses'}
+                  className="rounded-control px-2 py-1 capitalize transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-teal/25">
+                  {MESES[vista.getMonth()]}
+                </button>
+                <button type="button" onClick={() => { setPaginaAnios(0); setModo(modo === 'anios' ? 'dias' : 'anios'); }} aria-pressed={modo === 'anios'}
+                  className="num rounded-control px-2 py-1 transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-teal/25">
+                  {vista.getFullYear()}
+                </button>
+              </div>
               <div className="flex items-center gap-0.5">
-                <BotonNav etiqueta={verMeses ? 'Año anterior' : 'Mes anterior'} onClick={() => setVista(sumarMeses(vista, verMeses ? -12 : -1))}><ChevronLeft className="size-4" aria-hidden /></BotonNav>
-                <BotonNav etiqueta={verMeses ? 'Año siguiente' : 'Mes siguiente'} onClick={() => setVista(sumarMeses(vista, verMeses ? 12 : 1))}><ChevronRight className="size-4" aria-hidden /></BotonNav>
+                <BotonNav etiqueta={modo === 'anios' ? 'Años anteriores' : modo === 'meses' ? 'Año anterior' : 'Mes anterior'}
+                  onClick={() => (modo === 'anios' ? setPaginaAnios((n) => n - 1) : setVista(sumarMeses(vista, modo === 'meses' ? -12 : -1)))}><ChevronLeft className="size-4" aria-hidden /></BotonNav>
+                <BotonNav etiqueta={modo === 'anios' ? 'Años siguientes' : modo === 'meses' ? 'Año siguiente' : 'Mes siguiente'}
+                  onClick={() => (modo === 'anios' ? setPaginaAnios((n) => n + 1) : setVista(sumarMeses(vista, modo === 'meses' ? 12 : 1)))}><ChevronRight className="size-4" aria-hidden /></BotonNav>
               </div>
             </div>
 
-            {verMeses ? (
-              <div className="grid grid-cols-3 gap-1.5 py-1">
+            {modo === 'anios' && (
+              <div className="grid grid-cols-4 gap-1.5 py-1" role="group" aria-label="Elegir año">
+                {Array.from({ length: 12 }, (_, k) => vista.getFullYear() - 5 + k + paginaAnios * 12).map((anio) => (
+                  <button key={anio} type="button"
+                    onClick={() => { const v = sumarMeses(new Date(anio, vista.getMonth(), 1), 0); setVista(v); setFoco(new Date(anio, vista.getMonth(), Math.min(foco.getDate(), new Date(anio, vista.getMonth() + 1, 0).getDate()))); setModo('meses'); }}
+                    className={cn('num h-10 rounded-control text-sm font-medium transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-teal/25',
+                      anio === vista.getFullYear() && 'bg-teal-soft text-teal-ink', anio === hoy.getFullYear() && 'ring-1 ring-inset ring-teal/50')}>
+                    {anio}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {modo === 'meses' && (
+              <div className="grid grid-cols-3 gap-1.5 py-1" role="group" aria-label="Elegir mes">
                 {MESES_CORTOS.map((m, i) => {
                   const actual = i === vista.getMonth();
                   return (
-                    <button
-                      key={m}
-                      type="button"
+                    <button key={m} type="button"
                       onClick={() => {
                         const v = new Date(vista.getFullYear(), i, 1);
                         setVista(v);
                         setFoco(new Date(v.getFullYear(), v.getMonth(), Math.min(foco.getDate(), new Date(v.getFullYear(), i + 1, 0).getDate())));
-                        setVerMeses(false);
+                        setModo('dias');
                         pedirFoco.current = true;
                       }}
-                      className={cn(
-                        'h-10 rounded-control text-sm font-medium capitalize transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-teal/25',
-                        actual && 'bg-teal-soft text-teal-ink'
-                      )}
-                    >
+                      className={cn('h-10 rounded-control text-sm font-medium capitalize transition-colors hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-teal/25', actual && 'bg-teal-soft text-teal-ink')}>
                       {m}
                     </button>
                   );
                 })}
               </div>
-            ) : (
+            )}
+
+            {modo === 'dias' && (
               <>
                 <div className="mb-1 grid grid-cols-7 text-center text-xs font-medium uppercase text-ink-muted" aria-hidden>
                   {DIAS.map((d) => <span key={d} className="py-1">{d}</span>)}
@@ -205,16 +229,9 @@ export function DatePicker({ className, value, onChange, min, max, conHora, plac
                     const bloqueado = fueraDeRango(d);
                     const conFoco = mismoDia(d, foco);
                     return (
-                      <button
-                        key={aClave(d)}
-                        type="button"
-                        role="gridcell"
-                        data-foco={conFoco}
-                        tabIndex={conFoco ? 0 : -1}
-                        disabled={bloqueado}
-                        aria-selected={sel}
-                        aria-current={esHoy ? 'date' : undefined}
-                        aria-label={`${d.getDate()} de ${MESES[d.getMonth()]} de ${d.getFullYear()}`}
+                      <button key={aClave(d)} type="button" role="gridcell" data-foco={conFoco} tabIndex={conFoco ? 0 : -1} disabled={bloqueado}
+                        aria-selected={sel} aria-current={esHoy ? 'date' : undefined}
+                        aria-label={`${d.getDate()} de ${MESES[d.getMonth()]} de ${d.getFullYear()}${esHoy ? ', hoy' : ''}`}
                         onClick={() => elegir(d)}
                         className={cn(
                           'num mx-auto grid size-9 place-items-center rounded-full text-sm transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-teal/30',
@@ -222,15 +239,34 @@ export function DatePicker({ className, value, onChange, min, max, conHora, plac
                           !sel && !bloqueado && 'hover:bg-surface-2',
                           esHoy && !sel && 'font-semibold text-teal-ink ring-1 ring-inset ring-teal/50',
                           sel && 'bg-teal font-semibold text-on-teal shadow-sm',
-                          bloqueado && 'cursor-not-allowed text-ink-subtle/50 line-through decoration-transparent'
-                        )}
-                      >
+                          bloqueado && 'cursor-not-allowed text-ink-subtle/50'
+                        )}>
                         {d.getDate()}
                       </button>
                     );
                   })}
                 </div>
               </>
+            )}
+
+            {!conHora && (
+              <div className="mt-2 border-t border-line pt-2">
+                <label className="flex items-center gap-2 text-xs text-ink-muted">
+                  <span className="shrink-0">Escribir</span>
+                  <input type="text" inputMode="numeric" placeholder="dd/mm/aaaa" value={escrito} aria-invalid={errorEscrito || undefined}
+                    onChange={(e) => { setEscrito(e.target.value); setErrorEscrito(false); }}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'Enter') return;
+                      e.preventDefault();
+                      const m = /^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{4})$/.exec(escrito.trim());
+                      const d = m ? new Date(Number(m[3]), Number(m[2]) - 1, Number(m[1])) : null;
+                      if (!m || !d || d.getDate() !== Number(m[1]) || d.getMonth() !== Number(m[2]) - 1 || fueraDeRango(d)) { setErrorEscrito(true); return; }
+                      elegir(d);
+                    }}
+                    className={cn(controlBase, 'num h-8 flex-1 px-2 text-sm', errorEscrito && 'border-danger')} />
+                </label>
+                {errorEscrito && <p role="alert" className="mt-1 text-xs text-danger-ink">Fecha no válida o fuera del rango permitido.</p>}
+              </div>
             )}
 
             {conHora && (
@@ -265,7 +301,7 @@ export function DatePicker({ className, value, onChange, min, max, conHora, plac
                   type="button"
                   disabled={fueraDeRango(hoy)}
                   onClick={() => {
-                    const h = new Date();
+                    const h = new Date(hoy);
                     if (conHora) { emitir(h, h.getHours(), h.getMinutes()); setVista(h); setFoco(h); } else elegir(h);
                   }}
                   className="rounded-control px-2 py-1 font-semibold text-teal-ink transition-colors hover:bg-teal-soft disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-teal/25"

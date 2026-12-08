@@ -13,6 +13,10 @@ public final class ReglasPrestamo {
     /** TEA inicial de referencia: 30 % (escala 6, igual que la columna prestamos.tea). */
     public static final BigDecimal TEA = new BigDecimal("0.300000");
 
+    /** Límites de la fecha del préstamo seleccionable (pruebas con fechas pasadas y futuras; evita errores de tipeo absurdos). */
+    public static final java.time.LocalDate FECHA_MINIMA = java.time.LocalDate.of(2000, 1, 1);
+    public static final java.time.LocalDate FECHA_MAXIMA = java.time.LocalDate.of(2100, 12, 31);
+
     private ReglasPrestamo() {
     }
 }

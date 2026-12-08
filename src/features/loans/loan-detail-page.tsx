@@ -1,9 +1,8 @@
-import { FileDown, MessageSquareText, TriangleAlert } from 'lucide-react';
+import { Eye, FileDown, MessageSquareText, ReceiptText, Smartphone, TriangleAlert, Download } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { AnimatedNumber } from '@/components/data-display/animated-number';
 import { DefinitionList } from '@/components/data-display/definition-list';
-import { StatusBadge } from '@/components/data-display/status-badge';
 import { PageHeader } from '@/components/layout/page-header';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
@@ -14,6 +13,9 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from '@/components/ui/toast';
 import { fecha } from '@/lib/dates';
 import { money } from '@/lib/format';
+import { pagosApi, type PagoListadoApi } from '@/services/pagos-api';
+import { useDescargaComprobante } from '@/features/pagos/piezas';
+import { EtiquetaJudicial, SenalBadge } from './senal';
 import { PrestamoApiError, prestamosApi, type PrestamoDetalleApi } from '@/services/prestamos-api';
 import { CuotaDialog } from './cuota-dialog';
 import { BotonesContrato, VisorContratoPrestamo } from './loan-actions';
@@ -64,6 +66,17 @@ export default function LoanDetailPage() {
   const [mensaje, setMensaje] = useState(false);
   const { generando, descargar } = useDescargaPdf();
   const acciones = useAccionesPrestamo();
+  const [pagos, setPagos] = useState<PagoListadoApi[] | null>(null);
+  const [errorPagos, setErrorPagos] = useState(false);
+  const comprobante = useDescargaComprobante();
+
+  useEffect(() => {
+    let vigente = true;
+    setPagos(null);
+    setErrorPagos(false);
+    pagosApi.pagos(id).then((l) => { if (vigente) setPagos(l); }).catch(() => { if (vigente) setErrorPagos(true); });
+    return () => { vigente = false; };
+  }, [id, intento]);
 
   useEffect(() => {
     let vigente = true;
@@ -96,20 +109,28 @@ export default function LoanDetailPage() {
     { label: 'Intereses pactados', valor: p.totalIntereses, pie: `TEA ${(p.tea * 100).toFixed(0)} %` },
     { label: 'Importe contractual total', valor: p.totalContractual, pie: `${p.plazoMeses} cuotas` },
     { label: 'Capital pendiente', valor: p.capitalPendiente, pie: p.estado === 'Cancelado' ? 'Cancelado' : 'Capital sin cuotas pagadas' },
-    { label: 'Pendiente contractual', valor: p.totalPendiente, pie: p.proximoVencimiento ? `Próximo vencimiento ${fecha(p.proximoVencimiento)}` : 'Sin cuotas abiertas' }
+    { label: 'Mora pendiente', valor: p.moraPendiente, pie: p.moraPendiente > 0 ? 'Devengada hasta ayer' : 'Sin mora' },
+    { label: 'Deuda total', valor: p.deudaTotal, pie: p.proximoVencimiento ? `Próximo vencimiento ${fecha(p.proximoVencimiento)}` : 'Sin cuotas abiertas' }
   ];
 
   return (
     <>
       <PageHeader back={{ to: '/prestamos', label: 'Préstamos' }}
-        title={<span className="flex flex-wrap items-center gap-x-3 gap-y-1">{codigoPrestamo(p.numero)}<StatusBadge estado={p.estado} className="text-[0.8125rem]" /></span>}
+        title={<span className="flex flex-wrap items-center gap-x-3 gap-y-1">{codigoPrestamo(p.numero)}<SenalBadge senal={p.senal} className="text-[0.8125rem]" /><EtiquetaJudicial situacion={p.situacionJudicial} /></span>}
         description={<><Link to={`/clientes/${p.clienteId}`} className="font-medium text-teal-ink hover:underline">{p.clienteNombre}</Link> · {p.agenciaNombre} · Asesor {p.asesorNombre}</>}
         actions={<>
-          <Button variant="primary" onClick={() => void descargar(datosPdfRegistrado(p))} loading={generando}><FileDown className="size-4" />Descargar cronograma PDF</Button>
+          {p.puedeOperar && p.estado !== 'Cancelado' && <>
+            <Button variant="primary" asChild><Link to={`/prestamos/${p.id}/cobro`}><ReceiptText className="size-4" />Registrar cobro</Link></Button>
+            <Button asChild><Link to={`/prestamos/${p.id}/voucher`}><Smartphone className="size-4" />Pago con voucher</Link></Button>
+          </>}
+          <Button onClick={() => void descargar(datosPdfRegistrado(p))} loading={generando}><FileDown className="size-4" />Descargar cronograma PDF</Button>
           <BotonesContrato id={p.id} acciones={acciones} />
           <Button onClick={() => setMensaje(true)}><MessageSquareText className="size-4" />Mensaje para el cliente</Button>
         </>} />
 
+      {!p.puedeOperar && (
+        <p role="note" className="mb-4 flex items-center gap-2 rounded-control bg-info-soft px-3 py-2 text-sm text-info-ink"><Eye className="size-4 shrink-0" aria-hidden />Solo consulta: registrar cobros y vouchers requiere ser asesor de la sucursal {p.agenciaNombre}.</p>
+      )}
       {p.cuotasVencidas > 0 && (
         <p role="status" className="mb-4 flex items-start gap-2 rounded-control bg-danger-soft px-3 py-2.5 text-sm text-danger-ink">
           <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
@@ -117,9 +138,9 @@ export default function LoanDetailPage() {
         </p>
       )}
 
-      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-card border border-line bg-line shadow-card lg:grid-cols-5">
-        {kpis.map((k, i) => (
-          <div key={k.label} className={`bg-surface p-4 sm:p-5 ${i === 4 ? 'col-span-2 lg:col-span-1' : ''}`}>
+      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-card border border-line bg-line shadow-card lg:grid-cols-6">
+        {kpis.map((k) => (
+          <div key={k.label} className={"bg-surface p-4 sm:p-5"}>
             <p className="text-[0.8125rem] text-ink-muted">{k.label}</p>
             <p className="mt-1 truncate text-xl font-semibold text-ink"><AnimatedNumber value={k.valor} format={money} duration={0.5} /></p>
             <p className="mt-1 text-xs text-ink-muted">{k.pie}</p>
@@ -133,7 +154,8 @@ export default function LoanDetailPage() {
           <CardBody className="pt-0">
             <DefinitionList items={[
               { label: 'Moneda', value: p.moneda === 'PEN' ? 'Soles (PEN)' : p.moneda },
-              { label: 'Fecha de desembolso', value: fecha(p.fechaDesembolso) },
+              { label: 'Fecha del préstamo', value: fecha(p.fechaDesembolso) },
+              { label: 'Registrado en el sistema', value: fechaHora(p.registradoEn) },
               { label: 'Primer vencimiento', value: fecha(p.fechaPrimerVencimiento) },
               { label: 'Vencimiento final', value: fecha(p.fechaUltimoVencimiento) },
               { label: 'Plazo', value: `${p.plazoMeses} meses` },
@@ -157,6 +179,28 @@ export default function LoanDetailPage() {
           </CardBody>
         </Card>
       </div>
+
+      <Card className="mt-5 overflow-hidden">
+        <CardHeader title="Pagos registrados" description="Operaciones simuladas: no movieron dinero real. Cada pago tiene su comprobante." className="pb-3" />
+        <CardBody className="pt-0">
+          {errorPagos && <p role="alert" className="text-sm text-danger-ink">No se pudo cargar el historial de pagos.</p>}
+          {!errorPagos && pagos === null && <Skeleton className="h-12 w-full" />}
+          {pagos && pagos.length === 0 && <p className="py-4 text-center text-sm text-ink-muted">Aún no hay pagos registrados.</p>}
+          {pagos && pagos.length > 0 && (
+            <ul className="divide-y divide-line" aria-label="Pagos registrados">
+              {pagos.map((g) => (
+                <li key={g.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-sm">
+                  <div className="min-w-0">
+                    <p className="font-medium text-ink"><span className="num">{g.numero}</span> · <span className="num">{money(g.importeAplicado)}</span> <span className="font-normal text-ink-muted">({g.origen === 'VOUCHER' ? 'voucher' : 'cobro'} · {g.medios.join(', ').toLowerCase()})</span></p>
+                    <p className="text-xs text-ink-muted">Fecha efectiva {fecha(g.fechaEfectiva)}{g.registradoEn ? ` · registrado ${fechaHora(g.registradoEn.replace('T', ' '))}` : ''} · {g.registradoPor} · mora {money(g.importeMora)} + cuota {money(g.importeCuota)}{g.vuelto > 0 ? ` · vuelto ${money(g.vuelto)}` : ''}</p>
+                  </div>
+                  <Button size="sm" loading={comprobante.generando} onClick={() => void comprobante.descargar(g.id)}><Download className="size-4" aria-hidden />Comprobante PDF</Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardBody>
+      </Card>
 
       <Card className="mt-5 overflow-hidden">
         <CardHeader title="Cronograma de cuotas" description={`${p.plazoMeses} cuotas · abre una cuota para ver su detalle`} className="pb-4" />

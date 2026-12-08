@@ -5,12 +5,15 @@ import java.time.LocalDate;
 import java.util.UUID;
 
 /**
- * Lo único que envía el asesor. Fecha de desembolso, asesor, agencia, tasa y estado
- * los decide el servidor. {@code moneda} es opcional: si viene, debe ser PEN.
+ * Lo que envía el asesor. Asesor, agencia, tasa y estado los decide el servidor. {@code moneda} es opcional: si viene,
+ * debe ser PEN.
  *
- * <p>{@code fechaDesembolsoEsperada} y {@code totalContractualEsperado} son opcionales: son lo que el asesor revisó en la
- * pantalla. Si el servidor calcula otra cosa (por ejemplo, cambió el día entre la revisión y la confirmación), rechaza el
- * registro con CONDICIONES_DESACTUALIZADAS en lugar de guardar algo distinto de lo revisado.
+ * <p>{@code fechaPrestamo} es OBLIGATORIA: la fecha del préstamo que el asesor selecciona explícitamente (pasada, actual o
+ * futura). El servidor la usa tal cual para el cronograma, el contrato y el registro. La fecha y hora reales del registro
+ * son otra cosa y las pone la base de datos.
+ *
+ * <p>{@code totalContractualEsperado} es opcional: es el total que el asesor revisó en la pantalla. Si el servidor calcula
+ * otro, rechaza el registro con CONDICIONES_DESACTUALIZADAS en lugar de guardar algo distinto de lo revisado.
  */
 public record SolicitudPrestamo(
         UUID clienteId,
@@ -18,5 +21,5 @@ public record SolicitudPrestamo(
         Integer plazoMeses,
         String moneda,
         String observaciones,
-        LocalDate fechaDesembolsoEsperada,
+        LocalDate fechaPrestamo,
         BigDecimal totalContractualEsperado) { }
