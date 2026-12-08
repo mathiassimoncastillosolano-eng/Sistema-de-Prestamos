@@ -2,12 +2,12 @@ import { Banknote, ChevronDown, CircleCheck, CircleX, Hourglass, Plus, RotateCcw
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { PageHeader } from '@/components/layout/page-header';
+import { CargadorMarca } from '@/components/ui/loader';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Field } from '@/components/ui/field';
 import { NumericInput } from '@/components/ui/numeric-input';
 import { Select } from '@/components/ui/select';
-import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from '@/components/ui/toast';
 import { fecha } from '@/lib/dates';
 import { money } from '@/lib/format';
@@ -158,7 +158,7 @@ export default function CobroPage() {
         action={<div className="flex gap-2"><Button asChild><Link to={`/prestamos/${id}`}>Volver al préstamo</Link></Button>{!sinPermiso && <Button variant="primary" onClick={() => setIntento((n) => n + 1)}>Reintentar</Button>}</div>} />
     );
   }
-  if (!prestamo || !cobro) return <div role="status" aria-label="Preparando el cobro" className="space-y-4"><Skeleton className="h-10 w-72" /><Skeleton className="h-64 w-full" /></div>;
+  if (!prestamo || !cobro) return <CargadorMarca texto="Preparando el cobro…" className="min-h-[60vh]" />;
   if (resultado) return (<><PageHeader back={{ to: `/prestamos/${id}`, label: codigoPrestamo(prestamo.numero) }} title="Cobro registrado" /><PagoConfirmado r={resultado} prestamoId={id} /></>);
 
   const puedeConfirmar = imp > 0 && diferencia === 0 && digitalEspera === 0 && !entregadoInsuficiente && !excede && !ocupado && !!vista?.aplicaciones.length;

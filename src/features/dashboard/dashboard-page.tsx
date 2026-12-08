@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Select } from '@/components/ui/select';
-import { Skeleton } from '@/components/ui/skeleton';
+import { CargadorMarca } from '@/components/ui/loader';
 import { useAuth, useIdentidad, useUsuario } from '@/hooks/use-auth';
 import { useCartera } from '@/hooks/use-cartera';
 import { FILTROS_ESTADO, PERIODOS, alcancesPara, calcularDashboard, resumenPorAgencia, type Alcance, type ClienteMoroso, type FiltroEstado } from '@/lib/analytics';
@@ -140,10 +140,7 @@ export default function DashboardPage() {
 
   if (!cartera) {
     return (
-      <div className="space-y-5" role="status" aria-label="Cargando dashboard">
-        <Skeleton className="h-10 w-72" /><Skeleton className="h-28" />
-        <div className="grid gap-5 lg:grid-cols-12 [&>*]:min-w-0"><Skeleton className="h-[26rem] lg:col-span-8" /><Skeleton className="h-[26rem] lg:col-span-4" /></div>
-      </div>
+      <CargadorMarca texto="Cargando dashboard…" className="min-h-[60vh]" />
     );
   }
 

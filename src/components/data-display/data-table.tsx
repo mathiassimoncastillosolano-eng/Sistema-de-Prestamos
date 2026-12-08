@@ -62,6 +62,7 @@ export function DataTable<T>({ data, columns, getRowId, textoBusqueda, busqueda 
   if (cargando) {
     return (
       <div className="space-y-3 p-5" role="status" aria-label={`Cargando ${unidad}`}>
+        <div className="flex items-center gap-3 pb-1 text-sm font-medium text-ink-muted"><span aria-hidden className="size-5 animate-orbit rounded-full border-2 border-line border-t-teal" />Cargando {unidad}…</div>
         {Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-12 w-full" />)}
       </div>
     );

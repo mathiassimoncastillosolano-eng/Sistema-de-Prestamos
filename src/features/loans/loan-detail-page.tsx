@@ -9,6 +9,7 @@ import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Textarea } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
+import { CargadorMarca } from '@/components/ui/loader';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from '@/components/ui/toast';
 import { fecha } from '@/lib/dates';
@@ -44,13 +45,7 @@ function MensajeDialog({ p, open, onOpenChange }: { p: PrestamoDetalleApi; open:
 }
 
 function Cargando() {
-  return (
-    <div role="status" aria-label="Cargando préstamo" className="space-y-4">
-      <Skeleton className="h-10 w-72" />
-      <Skeleton className="h-24 w-full" />
-      <Skeleton className="h-48 w-full" />
-    </div>
-  );
+  return <CargadorMarca texto="Cargando préstamo…" className="min-h-[60vh]" />;
 }
 
 /**
