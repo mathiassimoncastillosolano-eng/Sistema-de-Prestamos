@@ -79,13 +79,15 @@ public class PagoRepositorio {
     public Map<Integer, List<Abono>> abonos(UUID prestamoId) {
         Map<Integer, List<Abono>> mapa = new HashMap<>();
         jdbc.query("""
-                select pa.cuota_numero, pa.fecha_efectiva, pa.a_mora, pa.a_cuota
+                select pa.cuota_numero, pa.fecha_efectiva, pa.a_mora, pa.a_cuota, pm.pausa_mensual
                 from public.pago_aplicaciones pa join public.pagos pg on pg.id = pa.pago_id
+                join public.politicas_mora pm on pm.codigo = pa.politica_mora
                 where pa.prestamo_id = ?
                 order by pa.cuota_numero, pa.fecha_efectiva, pg.numero
                 """, rs -> {
             mapa.computeIfAbsent(rs.getInt("cuota_numero"), k -> new ArrayList<>()).add(new Abono(
-                    rs.getObject("fecha_efectiva", LocalDate.class), rs.getBigDecimal("a_mora"), rs.getBigDecimal("a_cuota")));
+                    rs.getObject("fecha_efectiva", LocalDate.class), rs.getBigDecimal("a_mora"), rs.getBigDecimal("a_cuota"),
+                    rs.getBoolean("pausa_mensual")));
         }, prestamoId);
         return mapa;
     }
@@ -115,35 +117,37 @@ public class PagoRepositorio {
 
     public PagoCreado insertarPago(UUID prestamoId, UUID agenciaId, UUID registradoPor, String origen, LocalDate fechaEfectiva,
                                    BigDecimal aplicado, BigDecimal mora, BigDecimal cuota, BigDecimal efectivoEntregado,
-                                   BigDecimal vuelto, String clave, String observaciones) {
+                                   BigDecimal vuelto, String clave, String observaciones, boolean simulado, String politicaMora) {
         return jdbc.queryForObject("""
                 insert into public.pagos (prestamo_id, agencia_id, registrado_por, origen, fecha_efectiva, importe_aplicado,
-                                          importe_mora, importe_cuota, efectivo_entregado, vuelto, clave_idempotencia, observaciones)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                          importe_mora, importe_cuota, efectivo_entregado, vuelto, clave_idempotencia, observaciones,
+                                          simulado, politica_mora)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 returning id, numero, registrado_en
                 """, (rs, i) -> new PagoCreado(rs.getObject("id", UUID.class), rs.getLong("numero"),
                 rs.getObject("registrado_en", OffsetDateTime.class)),
                 prestamoId, agenciaId, registradoPor, origen, fechaEfectiva, aplicado, mora, cuota, efectivoEntregado, vuelto,
-                clave, observaciones);
+                clave, observaciones, simulado, politicaMora);
     }
 
     public void insertarMedio(UUID pagoId, String medio, BigDecimal aplicado, BigDecimal entregado, BigDecimal vuelto,
-                              String referencia, UUID componenteId) {
+                              String referencia, UUID componenteId, String procedencia, UUID evidenciaId) {
         jdbc.update("""
-                insert into public.pago_medios (pago_id, medio, importe_aplicado, importe_entregado, vuelto, referencia, componente_id)
-                values (?, ?, ?, ?, ?, ?, ?)
-                """, pagoId, medio, aplicado, entregado, vuelto, referencia, componenteId);
+                insert into public.pago_medios (pago_id, medio, importe_aplicado, importe_entregado, vuelto, referencia, componente_id,
+                                                procedencia, evidencia_id)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, pagoId, medio, aplicado, entregado, vuelto, referencia, componenteId, procedencia, evidenciaId);
     }
 
     public void insertarAplicacion(UUID pagoId, UUID prestamoId, int cuota, LocalDate fechaEfectiva, BigDecimal moraAntes,
                                    BigDecimal saldoAntes, BigDecimal aMora, BigDecimal aCuota, BigDecimal moraDespues,
-                                   BigDecimal saldoDespues, LocalDate suspendidaHasta) {
+                                   BigDecimal saldoDespues, LocalDate suspendidaHasta, String politicaMora) {
         jdbc.update("""
                 insert into public.pago_aplicaciones (pago_id, prestamo_id, cuota_numero, fecha_efectiva, mora_pendiente_antes,
-                       saldo_cuota_antes, a_mora, a_cuota, mora_pendiente_despues, saldo_cuota_despues, suspendida_hasta)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                       saldo_cuota_antes, a_mora, a_cuota, mora_pendiente_despues, saldo_cuota_despues, suspendida_hasta, politica_mora)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, pagoId, prestamoId, cuota, fechaEfectiva, moraAntes, saldoAntes, aMora, aCuota, moraDespues,
-                saldoDespues, suspendidaHasta);
+                saldoDespues, suspendidaHasta, politicaMora);
     }
 
     /** ¿Ya existe un pago confirmado con esta referencia digital? (Yape o transferencia). */
@@ -202,7 +206,14 @@ public class PagoRepositorio {
     public record CobroFila(UUID id, UUID prestamoId, UUID creadoPor, String estado, UUID pagoId) { }
 
     public record ComponenteFila(UUID id, UUID cobroId, String medio, BigDecimal importe, String referencia, String estado,
-                                 OffsetDateTime creadoEn, OffsetDateTime resueltoEn) { }
+                                 OffsetDateTime creadoEn, OffsetDateTime resueltoEn, String procedencia, UUID evidenciaId) { }
+
+    private static ComponenteFila componenteDe(java.sql.ResultSet rs) throws java.sql.SQLException {
+        return new ComponenteFila(rs.getObject("id", UUID.class), rs.getObject("cobro_id", UUID.class),
+                rs.getString("medio"), rs.getBigDecimal("importe"), rs.getString("referencia"), rs.getString("estado"),
+                rs.getObject("creado_en", OffsetDateTime.class), rs.getObject("resuelto_en", OffsetDateTime.class),
+                rs.getString("procedencia"), rs.getObject("evidencia_id", UUID.class));
+    }
 
     private static CobroFila cobroDe(java.sql.ResultSet rs) throws java.sql.SQLException {
         return new CobroFila(rs.getObject("id", UUID.class), rs.getObject("prestamo_id", UUID.class),
@@ -239,29 +250,23 @@ public class PagoRepositorio {
 
     public List<ComponenteFila> componentes(UUID cobroId) {
         return jdbc.query("""
-                select id, cobro_id, medio, importe, referencia, estado, creado_en, resuelto_en
+                select id, cobro_id, medio, importe, referencia, estado, creado_en, resuelto_en, procedencia, evidencia_id
                 from public.cobro_componentes where cobro_id = ? order by creado_en, id
-                """, (rs, i) -> new ComponenteFila(rs.getObject("id", UUID.class), rs.getObject("cobro_id", UUID.class),
-                rs.getString("medio"), rs.getBigDecimal("importe"), rs.getString("referencia"), rs.getString("estado"),
-                rs.getObject("creado_en", OffsetDateTime.class), rs.getObject("resuelto_en", OffsetDateTime.class)), cobroId);
+                """, (rs, i) -> componenteDe(rs), cobroId);
     }
 
     public Optional<ComponenteFila> bloquearComponente(UUID componenteId) {
         return primero(jdbc.query("""
-                select id, cobro_id, medio, importe, referencia, estado, creado_en, resuelto_en
+                select id, cobro_id, medio, importe, referencia, estado, creado_en, resuelto_en, procedencia, evidencia_id
                 from public.cobro_componentes where id = ? for update
-                """, (rs, i) -> new ComponenteFila(rs.getObject("id", UUID.class), rs.getObject("cobro_id", UUID.class),
-                rs.getString("medio"), rs.getBigDecimal("importe"), rs.getString("referencia"), rs.getString("estado"),
-                rs.getObject("creado_en", OffsetDateTime.class), rs.getObject("resuelto_en", OffsetDateTime.class)), componenteId));
+                """, (rs, i) -> componenteDe(rs), componenteId));
     }
 
     public ComponenteFila crearComponente(UUID cobroId, String medio, BigDecimal importe, String referencia) {
         return jdbc.queryForObject("""
                 insert into public.cobro_componentes (cobro_id, medio, importe, referencia) values (?, ?, ?, ?)
-                returning id, cobro_id, medio, importe, referencia, estado, creado_en, resuelto_en
-                """, (rs, i) -> new ComponenteFila(rs.getObject("id", UUID.class), rs.getObject("cobro_id", UUID.class),
-                rs.getString("medio"), rs.getBigDecimal("importe"), rs.getString("referencia"), rs.getString("estado"),
-                rs.getObject("creado_en", OffsetDateTime.class), rs.getObject("resuelto_en", OffsetDateTime.class)),
+                returning id, cobro_id, medio, importe, referencia, estado, creado_en, resuelto_en, procedencia, evidencia_id
+                """, (rs, i) -> componenteDe(rs),
                 cobroId, medio, importe, referencia);
     }
 
@@ -270,6 +275,47 @@ public class PagoRepositorio {
                 update public.cobro_componentes set estado = ?, resuelto_en = now(), resuelto_por = ?
                 where id = ? and estado = 'EN_ESPERA'
                 """, estado, perfilId, componenteId);
+    }
+
+    // ------------------------------------------------------------------------------------------------ política y repetición
+
+    public record Politica(String codigo, boolean pausaMensual) { }
+
+    /** Política de mora que rige las operaciones NUEVAS registradas en la fecha dada (vigencia explícita en la base). */
+    public Politica politicaVigente(LocalDate hoy) {
+        return jdbc.queryForObject("""
+                select codigo, pausa_mensual from public.politicas_mora where vigente_desde <= ?
+                order by vigente_desde desc limit 1
+                """, (rs, i) -> new Politica(rs.getString("codigo"), rs.getBoolean("pausa_mensual")), hoy);
+    }
+
+    /** Huella del contenido de un pago ya registrado: importe y medios (medio:importe:referencia), en orden estable. */
+    public String huellaPago(UUID pagoId) {
+        return jdbc.queryForObject("""
+                select to_char(pg.importe_aplicado, 'FM999999990.00') || '|' || coalesce((
+                    select string_agg(m.medio || ':' || to_char(m.importe_aplicado, 'FM999999990.00') || ':' || coalesce(m.referencia, ''),
+                                      ',' order by m.medio collate "C", coalesce(m.referencia, '') collate "C")
+                    from public.pago_medios m where m.pago_id = pg.id), '')
+                from public.pagos pg where pg.id = ?
+                """, String.class, pagoId);
+    }
+
+    public BigDecimal efectivoAplicadoDe(UUID pagoId) {
+        return jdbc.queryForObject("select coalesce(sum(importe_aplicado), 0) from public.pago_medios where pago_id = ? and medio = 'EFECTIVO'",
+                BigDecimal.class, pagoId);
+    }
+
+    public Optional<UUID> pagoDeCobro(UUID cobroId) {
+        return primero(jdbc.query("select pago_id from public.cobros where id = ? and pago_id is not null",
+                (rs, i) -> rs.getObject("pago_id", UUID.class), cobroId));
+    }
+
+    /** Marca como CANCELADO un componente EN_ESPERA (no representa dinero recibido). */
+    public int cancelarEnEspera(UUID cobroId, UUID perfilId) {
+        return jdbc.update("""
+                update public.cobro_componentes set estado = 'CANCELADO', resuelto_en = now(), resuelto_por = ?
+                where cobro_id = ? and estado = 'EN_ESPERA'
+                """, perfilId, cobroId);
     }
 
     // ------------------------------------------------------------------------------------------------ utilidades

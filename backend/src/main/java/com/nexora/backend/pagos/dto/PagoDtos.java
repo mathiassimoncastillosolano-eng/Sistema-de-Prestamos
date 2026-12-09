@@ -65,8 +65,19 @@ public final class PagoDtos {
             String estado,
             String creadoEn,
             String resueltoEn,
-            /** Texto del QR de demostración (sin destino real de cobro). Solo para Yape en espera. */
-            String qrDemostracion) { }
+            /** Texto del QR de demostración (sin destino real de cobro). Solo para Yape simulado en espera. */
+            String qrDemostracion,
+            /** SIMULADA | NOTIPAGOS: procedencia propia del componente (nunca se hereda del cobro). */
+            String procedencia,
+            /** Evidencia verificada (solo Yape verificado): datos mínimos visibles para el asesor. */
+            EvidenciaVista evidencia) { }
+
+    /**
+     * Datos mínimos de la evidencia. {@code fechaNotif} es la hora de la notificación informada por el proveedor, NO una
+     * hora bancaria certificada; {@code remitente} puede ser parcial y no prueba titularidad civil.
+     */
+    public record EvidenciaVista(String modo, String remitente, String receptor, String fechaNotif, String recibidoProveedor,
+                                 String registradoLocal, String estado) { }
 
     public record CobroRespuesta(
             UUID id,
@@ -77,8 +88,13 @@ public final class PagoDtos {
             List<ComponenteRespuesta> componentes,
             BigDecimal totalConfirmado,
             BigDecimal totalEnEspera,
+            /** true si algún componente digital vigente es simulado. */
             boolean simulado,
-            String aviso) { }
+            String aviso,
+            /** REAL | SIMULADA | MIXTA | SIN_DIGITAL, derivado de la procedencia de cada componente. */
+            String procedenciaGeneral,
+            /** Modo con el que opera ESTE proceso: SIMULADO | REAL | MAL_CONFIGURADO. */
+            String modoVerificacion) { }
 
     public record SolicitudComponente(String medio, BigDecimal importe) { }
 
@@ -92,7 +108,21 @@ public final class PagoDtos {
             BigDecimal importe,
             BigDecimal efectivoAplicado,
             BigDecimal efectivoEntregado,
-            String observaciones) { }
+            String observaciones,
+            /** true = «Registrar abono recibido»: cancela los componentes en espera y cierra con lo confirmado. */
+            Boolean descartarPendientes) { }
+
+    // ------------------------------------------------------------------------------------------------ Yape verificado
+
+    /** Monto realmente transferido y código de 3 dígitos del comprobante. {@code minutosAprox} solo para desambiguar. */
+    public record SolicitudVerificarYape(BigDecimal monto, String codigo, Integer minutosAprox) { }
+
+    /** Resultado de una verificación. {@code resultado}: VERIFICADO | NO_ENCONTRADO | VARIOS | RECEPTOR_NO_AUTORIZADO | YA_UTILIZADO | EN_CURSO | ERROR. */
+    public record VerificacionYape(String resultado, String codigo, String mensaje, Integer esperaSegundos, CobroRespuesta cobro) { }
+
+    /** Receptor/QR que ve el asesor. En SIMULADO el QR es solo demostración y NO recibe dinero. */
+    public record YapeReceptorVista(String modo, String motivo, String receptor, String titularConfigurado, boolean qrReal,
+                                    String qrTexto, boolean puedeVerificar, String aviso) { }
 
     public record PagoRegistrado(UUID pagoId, long numero, String comprobante, boolean repetido, LocalDate fechaEfectiva,
                                  BigDecimal importeAplicado, BigDecimal saldoPendiente) { }

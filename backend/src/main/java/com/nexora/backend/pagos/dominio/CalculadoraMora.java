@@ -20,7 +20,11 @@ import java.util.List;
  *   <li>El cargo de un día se devenga al CIERRE de ese día sobre el saldo con el que cierra (ya descontados los abonos
  *       de ese mismo día). Por eso el día del pago no genera un cargo nuevo sobre el importe abonado, y una cuota pagada
  *       completa el día en que vence (o antes) no genera mora alguna.</li>
- *   <li>Un abono prioriza la mora acumulada y luego reduce la cuota. Si REDUCE la cuota (aCuota &gt; 0), pausa los nuevos
+ *   <li><b>Política SIN_PAUSA_V2 (operaciones nuevas):</b> un abono parcial NO pausa el devengo. Reduce la base de la cuota
+ *       desde su fecha efectiva (criterio de cierre de día) y el saldo vencido restante sigue devengando el 1 % diario. Ejemplo:
+ *       cuota vencida de S/ 150, abono de S/ 30 → saldo S/ 120 → el siguiente día computable devenga S/ 1,20.</li>
+ *   <li>Política histórica PAUSA_MENSUAL_V1 (solo abonos ya registrados con esa política; se conservan tal cual):
+ *       un abono prioriza la mora acumulada y luego reduce la cuota. Si REDUCE la cuota (aCuota &gt; 0), pausa los nuevos
  *       cargos de esa cuota desde la fecha efectiva hasta el último día de ese mes calendario (inclusive). La pausa no
  *       borra la mora ya devengada. El primer día del mes siguiente se reactiva sobre el saldo pendiente.</li>
  *   <li>Un abono que solo cubre mora NO reduce la cuota y por tanto NO pausa.</li>
@@ -40,8 +44,20 @@ public final class CalculadoraMora {
     private CalculadoraMora() {
     }
 
-    /** Un abono confirmado sobre la cuota. {@code aMora + aCuota} es lo que se aplicó a ESTA cuota. */
-    public record Abono(LocalDate fechaEfectiva, BigDecimal aMora, BigDecimal aCuota) { }
+    /**
+     * Un abono confirmado sobre la cuota. {@code aMora + aCuota} es lo que se aplicó a ESTA cuota.
+     *
+     * <p>{@code pausaMensual} identifica la política con la que se registró: {@code true} = política histórica
+     * PAUSA_MENSUAL_V1 (un abono que reduce la cuota pausa el devengo hasta fin de mes); {@code false} = política vigente
+     * SIN_PAUSA_V2 (el abono reduce la base desde su fecha efectiva y el saldo restante sigue devengando). Los abonos
+     * históricos conservan su política: no se recalcula retroactivamente.
+     */
+    public record Abono(LocalDate fechaEfectiva, BigDecimal aMora, BigDecimal aCuota, boolean pausaMensual) {
+        /** Constructor histórico (política V1 con pausa mensual). */
+        public Abono(LocalDate fechaEfectiva, BigDecimal aMora, BigDecimal aCuota) {
+            this(fechaEfectiva, aMora, aCuota, true);
+        }
+    }
 
     /** Un día del libro de mora (para explicarla y para pruebas). */
     public record Devengo(LocalDate fecha, BigDecimal baseSaldo, BigDecimal cargo, boolean pausado) { }
@@ -72,7 +88,7 @@ public final class CalculadoraMora {
 
     /** ¿El abono redujo el saldo de la cuota? Solo entonces pausa. */
     static boolean reduceCuota(Abono a) {
-        return a.aCuota().signum() > 0;
+        return a.pausaMensual() && a.aCuota().signum() > 0;
     }
 
     /** Libro diario de mora desde vencimiento + 1 hasta el corte inclusive. Vacío si el corte no pasa del vencimiento. */

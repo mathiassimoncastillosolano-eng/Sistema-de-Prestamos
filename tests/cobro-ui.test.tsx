@@ -86,8 +86,9 @@ describe('Cobro · efectivo, Yape simulado y doble clic', () => {
     await screen.findByText('Importe a pagar');
     await u.type(campo(/Importe a pagar/), '100');
     await u.click(screen.getByRole('radio', { name: /Yape/ }));
+    await u.click(screen.getByText(/Agregar un Yape simulado sin verificar/));
     await u.type(campo('Importe'), '100');
-    await u.click(screen.getByRole('button', { name: /Agregar/ }));
+    await u.click(screen.getByRole('button', { name: /Agregar Yape simulado/ }));
     const resumen = await screen.findByLabelText('Resumen del cobro');
     await within(resumen).findByText('Digital en espera');
     expect(within(resumen).getByRole('button', { name: 'Confirmar pago' })).toBeDisabled();
@@ -104,8 +105,9 @@ describe('Cobro · efectivo, Yape simulado y doble clic', () => {
     await screen.findByText('Importe a pagar');
     await u.type(campo(/Importe a pagar/), '100');
     await u.click(screen.getByRole('radio', { name: /Yape/ }));
+    await u.click(screen.getByText(/Agregar un Yape simulado sin verificar/));
     await u.type(campo('Importe'), '100');
-    await u.click(screen.getByRole('button', { name: /Agregar/ }));
+    await u.click(screen.getByRole('button', { name: /Agregar Yape simulado/ }));
     await u.click(await screen.findByRole('button', { name: 'Simular fallo' }));
     const resumen = await screen.findByLabelText('Resumen del cobro');
     await waitFor(() => expect(within(resumen).getByRole('button', { name: 'Confirmar pago' })).toBeDisabled());

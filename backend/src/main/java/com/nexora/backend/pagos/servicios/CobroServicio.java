@@ -4,6 +4,7 @@ import com.nexora.backend.autenticacion.entidades.Perfil;
 import com.nexora.backend.pagos.dominio.Dinero;
 import com.nexora.backend.pagos.dto.PagoDtos.CobroRespuesta;
 import com.nexora.backend.pagos.dto.PagoDtos.ComponenteRespuesta;
+import com.nexora.backend.pagos.dto.PagoDtos.EvidenciaVista;
 import com.nexora.backend.pagos.dto.PagoDtos.PagoRegistrado;
 import com.nexora.backend.pagos.dto.PagoDtos.SolicitudComponente;
 import com.nexora.backend.pagos.dto.PagoDtos.SolicitudConfirmarCobro;
@@ -11,6 +12,10 @@ import com.nexora.backend.pagos.repositorios.PagoRepositorio;
 import com.nexora.backend.pagos.repositorios.PagoRepositorio.CobroFila;
 import com.nexora.backend.pagos.repositorios.PagoRepositorio.ComponenteFila;
 import com.nexora.backend.pagos.repositorios.PagoRepositorio.PrestamoBase;
+import com.nexora.backend.pagos.yape.ConfiguracionYape;
+import com.nexora.backend.pagos.yape.YapeRepositorio;
+import com.nexora.backend.pagos.yape.YapeRepositorio.EvidenciaFila;
+import com.nexora.backend.pagos.yape.YapeRepositorio.ReceptorFila;
 import com.nexora.backend.prestamos.excepciones.PrestamoException;
 import com.nexora.backend.prestamos.excepciones.PrestamoException.Codigo;
 import java.math.BigDecimal;
@@ -20,33 +25,48 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Cobro combinado SIMULADO. Un cobro ABIERTO por (préstamo, asesor) agrupa componentes digitales (Yape/transferencia) que
- * se confirman uno a uno y quedan guardados: si el segundo falla o se recarga la página, el cobro se recupera con lo ya
- * confirmado. Un componente EN_ESPERA nunca se aplica a la deuda; solo al confirmar el cobro se registra UN pago atómico.
+ * Cobro combinado. Un cobro ABIERTO por (préstamo, asesor) agrupa componentes digitales que se confirman uno a uno y quedan
+ * guardados: si el segundo falla o se recarga la página, el cobro se recupera con lo ya confirmado. Un componente nunca se
+ * aplica a la deuda hasta que se confirma el cobro: entonces se registra UN pago atómico (con su comprobante) y se CONSUMEN
+ * las evidencias en la misma transacción.
+ *
+ * <p>Yape: en modo REAL solo se admite un componente respaldado por una evidencia verificada en servidor
+ * (VerificacionYapeServicio); el botón «simular confirmación» queda bloqueado. Transferencia sigue siendo SIMULADA.
  */
 @Service
 public class CobroServicio {
 
-    public static final String AVISO = "Simulación: no realiza un cobro real. Ninguna referencia corresponde a una operación bancaria.";
+    public static final String AVISO_SIMULADO = "Simulación: no realiza un cobro real. Las referencias simuladas no corresponden a operaciones bancarias.";
+    public static final String AVISO_REAL = "Evidencia de notificaciones recibidas por NotiPagos. No es una conciliación bancaria certificada ni garantiza ausencia de fraude.";
     private static final DateTimeFormatter ISO = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
     private static final ZoneId LIMA = ZoneId.of("America/Lima");
     private static final char[] ALFABETO = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789".toCharArray();
 
     private final PagoRepositorio repositorio;
     private final PagoServicio pagos;
+    private final YapeRepositorio yape;
+    private final ConfiguracionYape cfg;
     private final Clock reloj;
     private final SecureRandom azar = new SecureRandom();
 
-    public CobroServicio(PagoRepositorio repositorio, PagoServicio pagos, Clock reloj) {
+    public CobroServicio(PagoRepositorio repositorio, PagoServicio pagos, YapeRepositorio yape, ConfiguracionYape cfg, Clock reloj) {
         this.repositorio = repositorio;
         this.pagos = pagos;
+        this.yape = yape;
+        this.cfg = cfg;
         this.reloj = reloj;
+    }
+
+    private boolean yapeSimuladoPermitido() {
+        return cfg.efectivo() == ConfiguracionYape.Efectivo.SIMULADO;
     }
 
     /** Abre el cobro del asesor sobre el préstamo o recupera el que dejó abierto. */
@@ -76,12 +96,16 @@ public class CobroServicio {
         if (s.importe() == null || s.importe().signum() <= 0 || !Dinero.esMonetario(s.importe())) {
             throw new PrestamoException(Codigo.PAGO_IMPORTE_INVALIDO, "El importe debe ser mayor que cero (2 decimales como máximo).");
         }
+        if (s.medio().equals("YAPE") && !yapeSimuladoPermitido()) {
+            throw new PrestamoException(Codigo.VERIFICACION_REAL_REQUERIDA,
+                    "En este modo el Yape no se agrega a mano: usa «Verificar Yape» con el monto transferido y el código del comprobante.");
+        }
         String prefijo = s.medio().equals("YAPE") ? "SIM-YAPE-" : "SIM-TRF-";
         repositorio.crearComponente(cobroId, s.medio(), s.importe().setScale(2), prefijo + codigoAleatorio(8));
         return respuesta(cobro);
     }
 
-    /** Resuelve un componente EN_ESPERA: CONFIRMADO (acción explícita «simular confirmación»), CANCELADO o FALLIDO. */
+    /** Resuelve un componente EN_ESPERA: CONFIRMADO (solo simulado), CANCELADO o FALLIDO. */
     @Transactional
     public CobroRespuesta resolverComponente(Perfil asesor, UUID cobroId, UUID componenteId, String resultado) {
         if (!List.of("CONFIRMADO", "CANCELADO", "FALLIDO").contains(resultado)) {
@@ -94,6 +118,14 @@ public class CobroServicio {
         if (!"EN_ESPERA".equals(comp.estado())) {
             throw new PrestamoException(Codigo.COMPONENTE_CERRADO, "Ese componente ya fue resuelto (" + comp.estado() + ").");
         }
+        // Servidor: ningún éxito de Yape sin evidencia validada en real, ni se acepta un booleano del navegador.
+        if ("CONFIRMADO".equals(resultado) && "YAPE".equals(comp.medio()) && !yapeSimuladoPermitido()) {
+            throw new PrestamoException(Codigo.VERIFICACION_REAL_REQUERIDA,
+                    "La confirmación simulada de Yape está bloqueada en este modo. Verifica la operación con su monto y código.");
+        }
+        if ("CONFIRMADO".equals(resultado) && !"SIMULADA".equals(comp.procedencia())) {
+            throw new PrestamoException(Codigo.VERIFICACION_REAL_REQUERIDA, "Este componente no admite confirmación manual.");
+        }
         repositorio.resolverComponente(componenteId, resultado, asesor.getId());
         return respuesta(cobro);
     }
@@ -104,7 +136,7 @@ public class CobroServicio {
         List<ComponenteFila> comps = repositorio.componentes(cobroId);
         if (comps.stream().anyMatch(c -> "CONFIRMADO".equals(c.estado()))) {
             throw new PrestamoException(Codigo.PAGO_COMPONENTE_PENDIENTE,
-                    "Hay componentes digitales ya confirmados. Complete el cobro: cancelarlo dejaría esas confirmaciones sin aplicar.");
+                    "Hay operaciones ya verificadas o confirmadas. Regístralas con «Registrar abono recibido»: cancelar el cobro dejaría ese dinero sin aplicar.");
         }
         for (ComponenteFila c : comps) {
             if ("EN_ESPERA".equals(c.estado())) {
@@ -116,8 +148,10 @@ public class CobroServicio {
     }
 
     /**
-     * Confirma el cobro: los componentes digitales CONFIRMADOS + el efectivo declarado forman el abono. Repetir la misma
-     * clave (doble clic) devuelve el pago ya registrado.
+     * Confirma el cobro: los componentes CONFIRMADOS + el efectivo declarado forman el abono, que puede ser MENOR que la cuota
+     * («registrar solo lo recibido»). Los componentes EN_ESPERA no son dinero recibido: con {@code descartarPendientes} se
+     * cancelan y el abono se cierra con lo confirmado. Orden de bloqueos: cobro → préstamo → evidencias (por id).
+     * Repetir exactamente la misma solicitud devuelve el pago ya persistido; otra clave u otro contenido es un conflicto.
      */
     @Transactional
     public PagoRegistrado confirmar(Perfil asesor, UUID cobroId, SolicitudConfirmarCobro s) {
@@ -129,37 +163,97 @@ public class CobroServicio {
         if (!cobro.creadoPor().equals(asesor.getId())) {
             throw new PrestamoException(Codigo.SIN_PERMISO, "Ese cobro lo abrió otro asesor.");
         }
+        BigDecimal efectivo = s.efectivoAplicado() == null ? Dinero.CERO : s.efectivoAplicado();
+        if (efectivo.signum() < 0 || !Dinero.esMonetario(efectivo)) {
+            throw new PrestamoException(Codigo.PAGO_IMPORTE_INVALIDO, "El efectivo debe ser un importe válido (2 decimales como máximo).");
+        }
         if ("CONFIRMADO".equals(cobro.estado())) {
-            // Reintento: se devuelve el pago ya registrado (la clave coincide con la del primer intento).
-            return pagos.registrar(new PagoServicio.Orden(cobro.prestamoId(), asesor, "COBRO", LocalDate.now(reloj), null,
-                    BigDecimal.ONE, List.of(), s.claveIdempotencia(), null, null));
+            return pagos.repetirConfirmado(asesor, cobro.prestamoId(), cobro.pagoId(), s.claveIdempotencia(), efectivo);
         }
         if (!"ABIERTO".equals(cobro.estado())) {
             throw new PrestamoException(Codigo.COBRO_CERRADO, "El cobro está " + cobro.estado() + ".");
         }
         List<ComponenteFila> comps = repositorio.componentes(cobroId);
-        if (comps.stream().anyMatch(c -> "EN_ESPERA".equals(c.estado()))) {
-            throw new PrestamoException(Codigo.PAGO_COMPONENTE_PENDIENTE,
-                    "Hay operaciones digitales en espera. Confírmalas, cancélalas o márcalas como fallidas antes de registrar el pago.");
-        }
-        List<PagoServicio.Medio> medios = new ArrayList<>();
-        BigDecimal digital = Dinero.CERO;
-        for (ComponenteFila c : comps) {
-            if ("CONFIRMADO".equals(c.estado())) {
-                medios.add(new PagoServicio.Medio(c.medio(), c.importe(), c.importe(), c.referencia(), c.id()));
-                digital = digital.add(c.importe());
+        boolean hayEnEspera = comps.stream().anyMatch(c -> "EN_ESPERA".equals(c.estado()));
+        if (hayEnEspera) {
+            if (!Boolean.TRUE.equals(s.descartarPendientes())) {
+                throw new PrestamoException(Codigo.PAGO_COMPONENTE_PENDIENTE,
+                        "Hay operaciones digitales sin verificar. Verifícalas, cancélalas o usa «Registrar abono recibido» para cerrar solo con lo confirmado.");
             }
+            repositorio.cancelarEnEspera(cobroId, asesor.getId());
+            comps = repositorio.componentes(cobroId);
         }
-        BigDecimal efectivo = s.efectivoAplicado() == null ? Dinero.CERO : s.efectivoAplicado();
-        if (efectivo.signum() > 0) {
-            BigDecimal entregado = s.efectivoEntregado() == null ? efectivo : s.efectivoEntregado();
-            medios.add(new PagoServicio.Medio("EFECTIVO", efectivo.setScale(2), entregado.setScale(2), null, null));
+        PrestamoBase prestamo = repositorio.bloquearPrestamo(cobro.prestamoId())
+                .orElseThrow(() -> new PrestamoException(Codigo.PRESTAMO_NO_ENCONTRADO, "El préstamo indicado no existe."));
+        PagoServicio.exigirOperar(asesor, prestamo);
+
+        List<PagoServicio.Medio> medios = new ArrayList<>();
+        List<EvidenciaFila> evidencias = new ArrayList<>();
+        BigDecimal digital = Dinero.CERO;
+        List<ComponenteFila> confirmados = comps.stream().filter(c -> "CONFIRMADO".equals(c.estado()))
+                .sorted(Comparator.comparing(c -> c.evidenciaId() == null ? "" : c.evidenciaId().toString())).toList();
+        for (ComponenteFila c : confirmados) {
+            if ("SIMULADA".equals(c.procedencia()) && "YAPE".equals(c.medio()) && !yapeSimuladoPermitido()) {
+                throw new PrestamoException(Codigo.VERIFICACION_REAL_REQUERIDA,
+                        "El cobro contiene un Yape SIMULADO y este proceso opera en otro modo: una operación simulada no se completa como real. "
+                                + "Cancela ese componente o regístralo en un entorno de simulación.");
+            }
+            if (c.evidenciaId() != null) {
+                evidencias.add(validarEvidencia(c, cobro, prestamo));
+            }
+            medios.add(new PagoServicio.Medio(c.medio(), c.importe(), c.importe(), c.referencia(), c.id(), c.procedencia(), c.evidenciaId()));
+            digital = digital.add(c.importe());
         }
-        BigDecimal importe = s.importe() != null ? s.importe() : digital.add(efectivo);
+        BigDecimal efectivoAplicado = efectivo;
+        if (efectivoAplicado.signum() > 0) {
+            BigDecimal entregado = s.efectivoEntregado() == null ? efectivoAplicado : s.efectivoEntregado();
+            medios.add(new PagoServicio.Medio("EFECTIVO", efectivoAplicado.setScale(2), entregado.setScale(2), null, null, "PRESENCIAL", null));
+        }
+        BigDecimal recibido = digital.add(efectivoAplicado);
+        if (recibido.signum() <= 0) {
+            throw new PrestamoException(Codigo.PAGO_IMPORTE_INVALIDO, "No hay nada recibido que registrar: confirma una operación o declara efectivo.");
+        }
+        // Excedente: no se aplica de más ni se descarta. La evidencia sigue RESERVADA y el cobro abierto (resolución pendiente).
+        BigDecimal deuda = pagos.deudaTotal(prestamo.id(), LocalDate.now(reloj));
+        if (digital.signum() > 0 && recibido.compareTo(deuda) > 0) {
+            throw new PrestamoException(Codigo.PAGO_EXCEDENTE_DIGITAL,
+                    "Lo recibido (S/ " + recibido.toPlainString() + ") supera la deuda aplicable (S/ " + deuda.toPlainString()
+                            + "). El ingreso digital se conserva reservado y NO se aplicó: requiere resolución operativa (no se convierte en vuelto).",
+                    Map.of("recibido", recibido, "deuda", deuda));
+        }
+        BigDecimal importe = s.importe() != null ? s.importe() : recibido;
         PagoRegistrado r = pagos.registrar(new PagoServicio.Orden(cobro.prestamoId(), asesor, "COBRO", LocalDate.now(reloj),
                 s.hastaCuota(), importe, medios, s.claveIdempotencia(), null, s.observaciones()));
+        if (!r.repetido()) {
+            for (EvidenciaFila ev : evidencias) {
+                if (yape.consumirEvidencia(ev.id(), r.pagoId()) != 1) {
+                    throw new PrestamoException(Codigo.YAPE_EVIDENCIA_INVALIDA, "La evidencia ya no está disponible. No se registró el pago.");
+                }
+            }
+        }
         repositorio.cerrarCobro(cobroId, "CONFIRMADO", r.pagoId());
         return r;
+    }
+
+    /** Vigencia, autorización, identidad e importe de la evidencia, justo antes de consumirla (con la fila bloqueada). */
+    private EvidenciaFila validarEvidencia(ComponenteFila c, CobroFila cobro, PrestamoBase prestamo) {
+        EvidenciaFila ev = yape.bloquearEvidencia(c.evidenciaId())
+                .orElseThrow(() -> new PrestamoException(Codigo.YAPE_EVIDENCIA_INVALIDA, "La evidencia del componente no existe."));
+        if (!"RESERVADA".equals(ev.estado())) {
+            throw new PrestamoException(Codigo.YAPE_EVIDENCIA_INVALIDA, "Esa operación ya fue aplicada.");
+        }
+        if (!ev.cobroId().equals(cobro.id()) || !ev.prestamoId().equals(prestamo.id()) || !c.id().equals(ev.componenteId())) {
+            throw new PrestamoException(Codigo.YAPE_EVIDENCIA_INVALIDA, "La evidencia no corresponde a este cobro y préstamo.");
+        }
+        if (ev.monto().compareTo(c.importe()) != 0) {
+            throw new PrestamoException(Codigo.YAPE_EVIDENCIA_INVALIDA, "El importe de la evidencia no coincide con el del componente.");
+        }
+        ReceptorFila receptor = yape.receptorDeAgencia(prestamo.agenciaId()).orElse(null);
+        if (receptor == null || !receptor.activo() || !receptor.id().equals(ev.receptorId())) {
+            throw new PrestamoException(Codigo.YAPE_EVIDENCIA_INVALIDA,
+                    "El receptor de la agencia ya no es el que verificó la operación. La evidencia se conserva; requiere revisión operativa.");
+        }
+        return ev;
     }
 
     // ------------------------------------------------------------------------------------------------ apoyo
@@ -184,20 +278,37 @@ public class CobroServicio {
         List<ComponenteFila> comps = repositorio.componentes(cobro.id());
         BigDecimal confirmado = Dinero.CERO;
         BigDecimal espera = Dinero.CERO;
+        boolean hayReal = false;
+        boolean haySimulado = false;
         List<ComponenteRespuesta> lista = new ArrayList<>();
         for (ComponenteFila c : comps) {
             if ("CONFIRMADO".equals(c.estado())) {
                 confirmado = confirmado.add(c.importe());
+                hayReal |= "NOTIPAGOS".equals(c.procedencia());
+                haySimulado |= "SIMULADA".equals(c.procedencia());
             } else if ("EN_ESPERA".equals(c.estado())) {
                 espera = espera.add(c.importe());
+                haySimulado |= "SIMULADA".equals(c.procedencia());
             }
-            String qr = "YAPE".equals(c.medio()) && "EN_ESPERA".equals(c.estado())
+            String qr = "YAPE".equals(c.medio()) && "EN_ESPERA".equals(c.estado()) && "SIMULADA".equals(c.procedencia())
                     ? "SIMULACION-NO-COBRA|" + c.referencia() + "|S/ " + c.importe().toPlainString() : null;
+            EvidenciaVista evidencia = c.evidenciaId() == null ? null : yape.evidencia(c.evidenciaId()).map(this::vista).orElse(null);
             lista.add(new ComponenteRespuesta(c.id(), c.medio(), c.importe(), c.referencia(), c.estado(),
                     c.creadoEn().atZoneSameInstant(LIMA).toOffsetDateTime().withNano(0).format(ISO),
-                    c.resueltoEn() == null ? null : c.resueltoEn().atZoneSameInstant(LIMA).toOffsetDateTime().withNano(0).format(ISO), qr));
+                    c.resueltoEn() == null ? null : c.resueltoEn().atZoneSameInstant(LIMA).toOffsetDateTime().withNano(0).format(ISO),
+                    qr, c.procedencia(), evidencia));
         }
-        return new CobroRespuesta(cobro.id(), cobro.prestamoId(), cobro.estado(), cobro.pagoId(), lista, confirmado, espera, true, AVISO);
+        // Un cobro solo es «real» si ningún componente digital vigente es simulado.
+        String general = hayReal && haySimulado ? "MIXTA" : hayReal ? "REAL" : haySimulado ? "SIMULADA" : "SIN_DIGITAL";
+        return new CobroRespuesta(cobro.id(), cobro.prestamoId(), cobro.estado(), cobro.pagoId(), lista, confirmado, espera,
+                haySimulado, haySimulado ? AVISO_SIMULADO : (hayReal ? AVISO_REAL : ""), general, cfg.efectivo().name());
+    }
+
+    private EvidenciaVista vista(EvidenciaFila e) {
+        return new EvidenciaVista(e.modo(), e.remitente(), e.receptorNombre(),
+                e.fechaNotif() == null ? null : e.fechaNotif().atZoneSameInstant(LIMA).toOffsetDateTime().withNano(0).format(ISO),
+                e.recibidoAt() == null ? null : e.recibidoAt().atZoneSameInstant(LIMA).toOffsetDateTime().withNano(0).format(ISO),
+                e.reservadaEn().atZoneSameInstant(LIMA).toOffsetDateTime().withNano(0).format(ISO), e.estado());
     }
 
     private String codigoAleatorio(int n) {

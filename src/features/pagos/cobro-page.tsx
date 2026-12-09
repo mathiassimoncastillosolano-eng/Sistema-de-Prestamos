@@ -12,10 +12,11 @@ import { toast } from '@/components/ui/toast';
 import { fecha } from '@/lib/dates';
 import { money } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { pagosApi, nuevaClave, type CobroApi, type ComponenteApi, type PagoRegistradoApi, type VistaPreviaApi } from '@/services/pagos-api';
+import { pagosApi, nuevaClave, type CobroApi, type ComponenteApi, type PagoRegistradoApi, type VistaPreviaApi, type YapeReceptorApi } from '@/services/pagos-api';
 import { PrestamoApiError, prestamosApi, type PrestamoDetalleApi } from '@/services/prestamos-api';
 import { codigoPrestamo } from '@/features/loans/loan-utils';
 import { AvisoSimulacion, Linea, PagoConfirmado, QrDemo, TablaAplicacion } from './piezas';
+import { EtiquetaProcedencia, PanelYape } from './yape-panel';
 
 const r2 = (n: number) => Math.round((Number.isFinite(n) ? n : 0) * 100) / 100;
 const num = (v: number) => (Number.isFinite(v) ? v : 0);
@@ -32,7 +33,7 @@ function TarjetaComponente({ c, ocupado, onResolver }: { c: ComponenteApi; ocupa
         {c.medio === 'YAPE' && c.estado === 'EN_ESPERA' && <QrDemo semilla={c.referencia} />}
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="flex items-center gap-2 text-sm font-semibold text-ink">{c.medio === 'YAPE' ? <Smartphone className="size-4" aria-hidden /> : <Landmark className="size-4" aria-hidden />}{nombre} · simulado</p>
+            <p className="flex items-center gap-2 text-sm font-semibold text-ink">{c.medio === 'YAPE' ? <Smartphone className="size-4" aria-hidden /> : <Landmark className="size-4" aria-hidden />}{nombre} <EtiquetaProcedencia c={c} /></p>
             <span className="inline-flex items-center gap-1.5 text-xs font-medium text-ink"><Icono className="size-3.5" aria-hidden />{TEXTO_ESTADO[c.estado]}</span>
           </div>
           <p className="num mt-1 text-lg font-semibold text-ink">{money(c.importe)}</p>
@@ -47,7 +48,7 @@ function TarjetaComponente({ c, ocupado, onResolver }: { c: ComponenteApi; ocupa
               </div>
             </>
           )}
-          {c.estado === 'CONFIRMADO' && <p className="mt-1 text-xs text-success-ink">Confirmado (simulado) y guardado: se conserva aunque recargues la página.</p>}
+          {c.estado === 'CONFIRMADO' && <p className="mt-1 text-xs text-success-ink">{c.procedencia === 'NOTIPAGOS' ? 'Verificado, pendiente de aplicar: guardado, se conserva aunque recargues.' : 'Confirmado (simulado) y guardado: se conserva aunque recargues la página.'}</p>}
           {(c.estado === 'FALLIDO' || c.estado === 'CANCELADO') && <p className="mt-1 text-xs text-ink-muted">No se aplica a la deuda. Puedes agregar otro componente por el importe que falte.</p>}
         </div>
       </div>
@@ -79,6 +80,9 @@ export default function CobroPage() {
   const [ocupado, setOcupado] = useState(false);
   const [errorAccion, setErrorAccion] = useState<string | null>(null);
   const [resultado, setResultado] = useState<PagoRegistradoApi | null>(null);
+  const [yapeInfo, setYapeInfo] = useState<YapeReceptorApi | null>(null);
+  /** «Registrar abono recibido»: el objetivo de esta atención pasa a ser SOLO lo confirmado (no la deuda ni la cuota). */
+  const [soloRecibido, setSoloRecibido] = useState(false);
   const clave = useRef(nuevaClave());
   const enviando = useRef(false);
 
@@ -91,15 +95,23 @@ export default function CobroPage() {
     return () => { vigente = false; };
   }, [id, intento]);
 
-  const imp = r2(num(importe));
   const digitalConfirmado = cobro?.totalConfirmado ?? 0;
   const digitalEspera = cobro?.totalEnEspera ?? 0;
   const efAplicado = r2(num(efectivoAplicado));
   const efEntregado = Number.isFinite(efectivoEntregado) ? r2(efectivoEntregado) : efAplicado;
   const confirmadoTotal = r2(digitalConfirmado + efAplicado);
+  const impTecleado = r2(num(importe));
+  const imp = soloRecibido ? confirmadoTotal : impTecleado;
   const diferencia = r2(imp - confirmadoTotal);
   const vuelto = efAplicado > 0 ? r2(Math.max(0, efEntregado - efAplicado)) : 0;
   const entregadoInsuficiente = efAplicado > 0 && efEntregado < efAplicado;
+
+  useEffect(() => {
+    if (!cobro) return;
+    let vigente = true;
+    pagosApi.yapeReceptor(id).then((i) => { if (vigente) setYapeInfo(i); }).catch(() => { if (vigente) setYapeInfo(null); });
+    return () => { vigente = false; };
+  }, [id, cobro?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Vista previa en el servidor (mora → cuota por cuota) con el importe y el tope de cuota elegidos.
   useEffect(() => {
@@ -138,7 +150,7 @@ export default function CobroPage() {
     try {
       const r = await pagosApi.confirmarCobro(cobro.id, {
         claveIdempotencia: clave.current, hastaCuota: vista?.hastaCuota || undefined, importe: imp,
-        efectivoAplicado: efAplicado, efectivoEntregado: efAplicado > 0 ? efEntregado : 0
+        efectivoAplicado: efAplicado, efectivoEntregado: efAplicado > 0 ? efEntregado : 0, descartarPendientes: soloRecibido || undefined
       });
       setResultado(r);
       toast.success(`Pago ${r.comprobante} registrado`);
@@ -161,7 +173,7 @@ export default function CobroPage() {
   if (!prestamo || !cobro) return <CargadorMarca texto="Preparando el cobro…" className="min-h-[60vh]" />;
   if (resultado) return (<><PageHeader back={{ to: `/prestamos/${id}`, label: codigoPrestamo(prestamo.numero) }} title="Cobro registrado" /><PagoConfirmado r={resultado} prestamoId={id} /></>);
 
-  const puedeConfirmar = imp > 0 && diferencia === 0 && digitalEspera === 0 && !entregadoInsuficiente && !excede && !ocupado && !!vista?.aplicaciones.length;
+  const puedeConfirmar = imp > 0 && diferencia === 0 && (digitalEspera === 0 || soloRecibido) && !entregadoInsuficiente && !excede && !ocupado && !!vista?.aplicaciones.length;
   const cubierto = imp > 0 ? Math.min(100, Math.round((confirmadoTotal / imp) * 100)) : 0;
   const digitalDe = (m: 'YAPE' | 'TRANSFERENCIA') => r2(cobro.componentes.filter((c) => c.medio === m && (c.estado === 'CONFIRMADO' || c.estado === 'EN_ESPERA')).reduce((a, c) => a + c.importe, 0));
   const montoMedio: Record<Medio, number> = { EFECTIVO: efAplicado, YAPE: digitalDe('YAPE'), TRANSFERENCIA: digitalDe('TRANSFERENCIA') };
@@ -173,7 +185,26 @@ export default function CobroPage() {
     <>
       <PageHeader back={{ to: `/prestamos/${id}`, label: codigoPrestamo(prestamo.numero) }} title={`Cobro · ${codigoPrestamo(prestamo.numero)}`}
         description={<>{prestamo.clienteNombre} · {prestamo.clienteTipoDocumento} {prestamo.clienteNumeroDocumento} · {prestamo.agenciaNombre}</>} />
-      <AvisoSimulacion className="mb-6" />
+      {cobro.modoVerificacion === 'REAL' ? (
+        <p role="note" className="mb-6 rounded-control border border-line bg-surface-2/60 px-3 py-2 text-sm text-ink-muted">
+          <b className="font-semibold text-ink">Yape verificado con NotiPagos.</b> {cobro.aviso || 'Es evidencia de notificaciones recibidas: no es conciliación bancaria certificada ni garantía antifraude.'} La transferencia sigue siendo simulada.
+        </p>
+      ) : cobro.modoVerificacion === 'MAL_CONFIGURADO' ? (
+        <p role="alert" className="mb-6 rounded-control border border-danger/40 bg-danger-soft px-3 py-2 text-sm text-danger-ink">La verificación de Yape está mal configurada: no se simula ningún éxito. Avisa al administrador. El efectivo sigue disponible.</p>
+      ) : <AvisoSimulacion className="mb-6" />}
+
+      <section aria-label="Cliente, préstamo y saldo" className="mb-6 grid gap-px overflow-hidden rounded-panel border border-line bg-line shadow-card sm:grid-cols-2 xl:grid-cols-4">
+        <div className="min-w-0 bg-surface px-4 py-3"><p className="text-xs text-ink-muted">Cliente</p><p className="truncate text-sm font-semibold text-ink" title={prestamo.clienteNombre}>{prestamo.clienteNombre}</p><p className="num text-xs text-ink-muted">{prestamo.clienteTipoDocumento} {prestamo.clienteNumeroDocumento}</p></div>
+        <div className="min-w-0 bg-surface px-4 py-3"><p className="text-xs text-ink-muted">Préstamo</p><p className="truncate text-sm font-semibold text-ink">{codigoPrestamo(prestamo.numero)}</p><p className="truncate text-xs text-ink-muted">{prestamo.agenciaNombre}</p></div>
+        <div className="min-w-0 bg-surface px-4 py-3">
+          <p className="text-xs text-ink-muted">{primera ? `Cuota ${primera.numero} · vence ${fecha(primera.vencimiento)}` : 'Cuota en curso'}</p>
+          {primera ? (<>
+            <p className="num text-sm font-semibold text-ink">{money(primera.totalPendiente)} <span className="font-normal text-ink-muted">pendiente</span></p>
+            <p className="num text-xs text-ink-muted">Original {money(primera.importeCuota)} · abonado {money(r2(primera.importeCuota - primera.saldoCuota))} · mora {money(primera.moraPendiente)}</p>
+          </>) : <p className="text-sm text-ink-muted">{vista ? 'Sin cuotas con deuda' : 'Calculando…'}</p>}
+        </div>
+        <div className="min-w-0 bg-surface px-4 py-3"><p className="text-xs text-ink-muted">Deuda total a hoy</p><p className="num text-sm font-semibold text-ink">{vista ? money(vista.deudaTotal) : '—'}</p><p className="text-xs text-ink-muted">cuotas + mora hasta ayer</p></div>
+      </section>
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_24rem] xl:items-start">
         <div className="min-w-0 space-y-6">
@@ -181,13 +212,19 @@ export default function CobroPage() {
             <Paso n={1} id="paso-importe" titulo="¿Cuánto paga el cliente?" detalle={vista ? `Deuda total a hoy: ${money(vista.deudaTotal)} (cuotas + mora hasta ayer)` : 'Calculando la deuda…'} />
             <div className="mt-5 [&_input]:h-14 [&_input]:text-2xl [&_input]:font-semibold">
               <Field label="Importe a pagar (a la deuda)" error={excede ? `Supera la deuda hasta la cuota ${vista?.hastaCuota}: ${money(vista?.deudaHastaCuota ?? 0)}.` : undefined}>
-                <NumericInput value={importe} onValueChange={setImporte} decimals={2} maxIntegerDigits={6} prefix="S/" placeholder="0.00" />
+                <NumericInput value={soloRecibido ? confirmadoTotal : importe} onValueChange={(v) => { setSoloRecibido(false); setImporte(v); }} decimals={2} maxIntegerDigits={6} prefix="S/" placeholder="0.00" />
               </Field>
             </div>
+            {soloRecibido && (
+              <p role="status" className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-control border border-teal/40 bg-teal-soft/50 px-3 py-2 text-sm text-ink">
+                <span><b className="font-semibold">Abono parcial:</b> esta atención registra solo lo recibido ({money(confirmadoTotal)}). La deuda restante sigue exigible.</span>
+                <button type="button" className="font-medium text-teal-ink underline underline-offset-2" onClick={() => setSoloRecibido(false)}>Volver al importe completo</button>
+              </p>
+            )}
             {primera && (
               <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Atajos de importe">
-                <button type="button" className={chip} onClick={() => { setHastaCuota(primera.numero); setImporte(primera.totalPendiente); setEfectivoAplicado(NaN); }}>Cuota {primera.numero} completa<b className="num ml-1.5 font-semibold">{money(primera.totalPendiente)}</b></button>
-                <button type="button" className={chip} onClick={() => { setHastaCuota(undefined); setImporte(vista?.deudaTotal ?? NaN); }}>Toda la deuda<b className="num ml-1.5 font-semibold">{money(vista?.deudaTotal ?? 0)}</b></button>
+                <button type="button" className={chip} onClick={() => { setSoloRecibido(false); setHastaCuota(primera.numero); setImporte(primera.totalPendiente); setEfectivoAplicado(NaN); }}>Cuota {primera.numero} completa<b className="num ml-1.5 font-semibold">{money(primera.totalPendiente)}</b></button>
+                <button type="button" className={chip} onClick={() => { setSoloRecibido(false); setHastaCuota(undefined); setImporte(vista?.deudaTotal ?? NaN); }}>Toda la deuda<b className="num ml-1.5 font-semibold">{money(vista?.deudaTotal ?? 0)}</b></button>
               </div>
             )}
             {errorVista && <p role="alert" className="mt-3 text-sm font-medium text-danger-ink">{errorVista}</p>}
@@ -246,10 +283,25 @@ export default function CobroPage() {
                     <Button size="sm" disabled={diferencia <= 0} onClick={() => { const v = r2(efAplicado + diferencia); setEfectivoAplicado(v); if (!(efEntregado >= v)) setEfectivoEntregado(v); }}>Completar con efectivo ({money(Math.max(diferencia, 0))})</Button>
                   </div>
                 </div>
+              ) : medio === 'YAPE' ? (
+                <div className="space-y-4">
+                  <PanelYape info={yapeInfo} cobro={cobro} falta={Math.max(diferencia, 0)} ocupado={ocupado}
+                    onVerificar={async (v) => { const r = await pagosApi.verificarYape(cobro.id, v); setCobro(r.cobro); return r; }} />
+                  {(cobro.modoVerificacion ?? yapeInfo?.modo ?? 'SIMULADO') === 'SIMULADO' && (
+                    <details className="rounded-control border border-line px-3 py-2 text-sm">
+                      <summary className="cursor-pointer font-medium text-ink-muted">Agregar un Yape simulado sin verificar (solo pruebas)</summary>
+                      <div className="mt-3 flex flex-wrap items-end gap-3">
+                        <div className="w-full sm:w-56"><Field label="Importe"><NumericInput value={importeNuevo} onValueChange={setImporteNuevo} decimals={2} maxIntegerDigits={6} prefix="S/" placeholder="0.00" /></Field></div>
+                        <Button variant="primary" disabled={ocupado} onClick={agregar}><Plus className="size-4" aria-hidden />Agregar Yape simulado</Button>
+                        <p className="basis-full text-xs text-ink-muted">Simulación: no realiza un cobro real. El QR y la referencia son ficticios y no apuntan a ninguna cuenta.</p>
+                      </div>
+                    </details>
+                  )}
+                </div>
               ) : (
                 <div className="flex flex-wrap items-end gap-3">
                   <div className="w-full sm:w-56"><Field label="Importe"><NumericInput value={importeNuevo} onValueChange={setImporteNuevo} decimals={2} maxIntegerDigits={6} prefix="S/" placeholder="0.00" /></Field></div>
-                  <Button variant="primary" disabled={ocupado} onClick={agregar}><Plus className="size-4" aria-hidden />Agregar {medio === 'YAPE' ? 'Yape' : 'transferencia'}</Button>
+                  <Button variant="primary" disabled={ocupado} onClick={agregar}><Plus className="size-4" aria-hidden />Agregar transferencia</Button>
                   {diferencia > 0 && <Button size="sm" variant="ghost" onClick={() => setImporteNuevo(diferencia)}>Usar lo que falta ({money(diferencia)})</Button>}
                   <p className="basis-full text-xs text-ink-muted">Simulación: no realiza un cobro real. El QR y la referencia son ficticios y no apuntan a ninguna cuenta.</p>
                 </div>
@@ -290,6 +342,12 @@ export default function CobroPage() {
               </dl>
               {errorAccion && <p role="alert" className="mt-3 rounded-control bg-danger-soft p-3 text-sm text-danger-ink">{errorAccion}</p>}
               <Button variant="primary" size="lg" className="mt-4 w-full" disabled={!puedeConfirmar} loading={ocupado && enviando.current} onClick={() => void confirmar()}>Confirmar pago</Button>
+              {!soloRecibido && confirmadoTotal > 0 && (diferencia > 0 || digitalEspera > 0) && (
+                <div className="mt-3 rounded-control border border-line p-3">
+                  <Button className="w-full" disabled={ocupado} onClick={() => setSoloRecibido(true)}>Registrar abono recibido ({money(confirmadoTotal)})</Button>
+                  <p className="mt-1.5 text-xs text-ink-muted">Registra solo lo ya recibido, sin completar la cuota. Lo que falta sigue siendo deuda exigible; las operaciones en espera se cancelan.</p>
+                </div>
+              )}
               <p className="mt-2 text-center text-xs text-ink-muted">
                 {digitalEspera > 0 ? 'Resuelve las operaciones digitales en espera para continuar.' : diferencia !== 0 ? 'La suma de los medios debe ser igual al importe a pagar.' : 'Al confirmar se actualiza la deuda y se genera el comprobante (simulado).'}
               </p>

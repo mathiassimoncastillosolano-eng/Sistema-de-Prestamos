@@ -8,11 +8,15 @@ import com.nexora.backend.pagos.dto.PagoDtos.PagoRegistrado;
 import com.nexora.backend.pagos.dto.PagoDtos.SolicitudComponente;
 import com.nexora.backend.pagos.dto.PagoDtos.SolicitudConfirmarCobro;
 import com.nexora.backend.pagos.dto.PagoDtos.SolicitudConfirmarVoucher;
+import com.nexora.backend.pagos.dto.PagoDtos.SolicitudVerificarYape;
+import com.nexora.backend.pagos.dto.PagoDtos.VerificacionYape;
+import com.nexora.backend.pagos.dto.PagoDtos.YapeReceptorVista;
 import com.nexora.backend.pagos.dto.PagoDtos.VistaPrevia;
 import com.nexora.backend.pagos.dto.PagoDtos.VoucherRespuesta;
 import com.nexora.backend.pagos.servicios.CobroServicio;
 import com.nexora.backend.pagos.servicios.PagoServicio;
 import com.nexora.backend.pagos.servicios.VoucherServicio;
+import com.nexora.backend.pagos.yape.VerificacionYapeServicio;
 import com.nexora.backend.prestamos.excepciones.PrestamoException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
@@ -49,11 +53,13 @@ public class PagoControlador {
     private final PagoServicio pagos;
     private final CobroServicio cobros;
     private final VoucherServicio vouchers;
+    private final VerificacionYapeServicio yape;
 
-    public PagoControlador(PagoServicio pagos, CobroServicio cobros, VoucherServicio vouchers) {
+    public PagoControlador(PagoServicio pagos, CobroServicio cobros, VoucherServicio vouchers, VerificacionYapeServicio yape) {
         this.pagos = pagos;
         this.cobros = cobros;
         this.vouchers = vouchers;
+        this.yape = yape;
     }
 
     @GetMapping("/prestamos/{id}/pagos/vista-previa")
@@ -97,6 +103,22 @@ public class PagoControlador {
     public CobroRespuesta resolver(HttpServletRequest request, @PathVariable UUID cobroId, @PathVariable UUID componenteId,
                                    @RequestBody Map<String, String> cuerpo) {
         return cobros.resolverComponente(perfilDe(request), cobroId, componenteId, cuerpo == null ? null : cuerpo.get("resultado"));
+    }
+
+    /** Receptor, QR (demo o real) y modo de verificación Yape para el préstamo. Autorizado por agencia. */
+    @GetMapping("/prestamos/{id}/yape")
+    public YapeReceptorVista yapeReceptor(HttpServletRequest request, @PathVariable UUID id) {
+        return yape.receptor(perfilDe(request), id);
+    }
+
+    /**
+     * Verifica UN Yape con el monto realmente transferido y el código de 3 dígitos. Es POST (con CSRF): monto y código nunca
+     * viajan en una URL. Verificar NO aplica a la deuda; eso ocurre solo en /confirmar.
+     */
+    @PostMapping("/cobros/{cobroId}/yape/verificar")
+    public VerificacionYape verificarYape(HttpServletRequest request, @PathVariable UUID cobroId,
+                                          @RequestBody SolicitudVerificarYape solicitud) {
+        return yape.verificar(perfilDe(request), cobroId, solicitud);
     }
 
     @PostMapping("/cobros/{cobroId}/cancelar")

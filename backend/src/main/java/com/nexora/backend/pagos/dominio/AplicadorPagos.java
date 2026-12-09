@@ -84,6 +84,15 @@ public final class AplicadorPagos {
      * @throws IllegalArgumentException con un mensaje apto para mostrar al usuario
      */
     public static Resultado aplicar(List<CuotaConAbonos> cuotas, BigDecimal importe, LocalDate fechaEfectiva, int hastaCuota) {
+        return aplicar(cuotas, importe, fechaEfectiva, hastaCuota, true);
+    }
+
+    /**
+     * @param pausaMensual {@code true} = política histórica V1 (marca {@code suspendidaHasta}); {@code false} = política vigente
+     *                     V2 (un abono parcial no pausa la mora: {@code suspendidaHasta} queda nulo).
+     */
+    public static Resultado aplicar(List<CuotaConAbonos> cuotas, BigDecimal importe, LocalDate fechaEfectiva, int hastaCuota,
+                                    boolean pausaMensual) {
         if (importe == null || importe.signum() <= 0) {
             throw new IllegalArgumentException("El importe a abonar debe ser mayor que cero.");
         }
@@ -117,7 +126,7 @@ public final class AplicadorPagos {
             BigDecimal aCuota = Dinero.min(restante, s.saldoCuota());
             restante = restante.subtract(aCuota);
             BigDecimal saldoDespues = s.saldoCuota().subtract(aCuota);
-            LocalDate pausa = (aCuota.signum() > 0 && saldoDespues.signum() > 0)
+            LocalDate pausa = (pausaMensual && aCuota.signum() > 0 && saldoDespues.signum() > 0)
                     ? CalculadoraMora.finDeMes(fechaEfectiva) : null;
             aplicaciones.add(new Aplicacion(c.numero(), c.vencimiento(), s.moraPendiente(), s.saldoCuota(), aMora, aCuota,
                     s.moraPendiente().subtract(aMora), saldoDespues, pausa));

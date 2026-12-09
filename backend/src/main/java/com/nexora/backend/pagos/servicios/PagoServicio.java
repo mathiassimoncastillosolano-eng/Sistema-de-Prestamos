@@ -80,8 +80,17 @@ public class PagoServicio {
 
     // ------------------------------------------------------------------------------------------------ entradas
 
-    /** Un medio del pago. {@code entregado} solo difiere de {@code aplicado} en efectivo (el resto es el vuelto). */
-    public record Medio(String medio, BigDecimal aplicado, BigDecimal entregado, String referencia, UUID componenteId) { }
+    /**
+     * Un medio del pago. {@code entregado} solo difiere de {@code aplicado} en efectivo (el resto es el vuelto).
+     * {@code procedencia}: SIMULADA | PRESENCIAL (efectivo) | NOTIPAGOS (Yape respaldado por una evidencia verificada).
+     */
+    public record Medio(String medio, BigDecimal aplicado, BigDecimal entregado, String referencia, UUID componenteId,
+                        String procedencia, UUID evidenciaId) {
+        /** Medio simulado sin evidencia (flujo de vouchers y componentes simulados). */
+        public Medio(String medio, BigDecimal aplicado, BigDecimal entregado, String referencia, UUID componenteId) {
+            this(medio, aplicado, entregado, referencia, componenteId, "SIMULADA", null);
+        }
+    }
 
     public record Orden(UUID prestamoId, Perfil asesor, String origen, LocalDate fechaEfectiva, Integer hastaCuota,
                         BigDecimal importe, List<Medio> medios, String clave, VoucherDatos voucher, String observaciones) { }
@@ -126,7 +135,8 @@ public class PagoServicio {
         BigDecimal cuota = Dinero.CERO;
         BigDecimal despues = deudaTotal;
         if (importe != null && importe.signum() > 0 && primera > 0) {
-            Resultado r = aplicarONegocio(cuotas, importe, efectiva, hasta);
+            Resultado r = aplicarONegocio(cuotas, importe, efectiva, hasta,
+                    repositorio.politicaVigente(LocalDate.now(reloj)).pausaMensual());
             aplicaciones = r.aplicaciones().stream().map(PagoServicio::aVista).toList();
             mora = r.totalMora();
             cuota = r.totalCuota();
@@ -158,9 +168,10 @@ public class PagoServicio {
                 a.aCuota(), a.moraPendienteDespues(), a.saldoCuotaDespues(), a.suspendidaHasta());
     }
 
-    private static Resultado aplicarONegocio(List<CuotaConAbonos> cuotas, BigDecimal importe, LocalDate efectiva, int hasta) {
+    private static Resultado aplicarONegocio(List<CuotaConAbonos> cuotas, BigDecimal importe, LocalDate efectiva, int hasta,
+                                             boolean pausaMensual) {
         try {
-            return AplicadorPagos.aplicar(cuotas, importe, efectiva, hasta);
+            return AplicadorPagos.aplicar(cuotas, importe, efectiva, hasta, pausaMensual);
         } catch (IllegalArgumentException e) {
             throw new PrestamoException(Codigo.PAGO_IMPORTE_INVALIDO, e.getMessage());
         }
@@ -185,6 +196,11 @@ public class PagoServicio {
         // Reintento (doble clic, recarga, red lenta): ya se registró con esta clave → se devuelve ese mismo pago.
         var existente = repositorio.pagoPorClave(prestamo.id(), clave);
         if (existente.isPresent()) {
+            // Misma clave con OTRO contenido: conflicto (nunca se devuelve en silencio un pago distinto del solicitado).
+            if (!huellaSolicitud(o.importe(), o.medios()).equals(repositorio.huellaPago(existente.get()))) {
+                throw new PrestamoException(Codigo.PAGO_CLAVE_CONFLICTO,
+                        "Esa clave de idempotencia ya registró un pago con otro importe o medios. Usa una clave nueva para una operación distinta.");
+            }
             return repetido(prestamo, existente.get());
         }
 
@@ -228,18 +244,23 @@ public class PagoServicio {
             }
         }
 
-        Resultado r = aplicarONegocio(cuotas, importe, efectiva, hasta);
+        // Política de mora de las operaciones NUEVAS (vigencia explícita en la base): sin pausa mensual por abono parcial.
+        PagoRepositorio.Politica politica = repositorio.politicaVigente(hoy);
+        Resultado r = aplicarONegocio(cuotas, importe, efectiva, hasta, politica.pausaMensual());
+        boolean simulado = o.medios().stream().anyMatch(m -> "SIMULADA".equals(m.procedencia()));
         BigDecimal vuelto = efectivoEntregado.signum() > 0 ? efectivoEntregado.subtract(sumaEfectivoAplicado(o.medios())) : Dinero.CERO;
 
         PagoCreado pago = repositorio.insertarPago(prestamo.id(), prestamo.agenciaId(), o.asesor().getId(), o.origen(), efectiva,
-                importe, r.totalMora(), r.totalCuota(), efectivoEntregado, vuelto, clave, o.observaciones());
+                importe, r.totalMora(), r.totalCuota(), efectivoEntregado, vuelto, clave, o.observaciones(), simulado, politica.codigo());
         for (Medio m : o.medios()) {
             BigDecimal v = m.entregado().subtract(m.aplicado());
-            repositorio.insertarMedio(pago.id(), m.medio(), m.aplicado(), m.entregado(), v, m.referencia(), m.componenteId());
+            repositorio.insertarMedio(pago.id(), m.medio(), m.aplicado(), m.entregado(), v, m.referencia(), m.componenteId(),
+                    m.procedencia(), m.evidenciaId());
         }
         for (Aplicacion a : r.aplicaciones()) {
             repositorio.insertarAplicacion(pago.id(), prestamo.id(), a.cuotaNumero(), efectiva, a.moraPendienteAntes(),
-                    a.saldoCuotaAntes(), a.aMora(), a.aCuota(), a.moraPendienteDespues(), a.saldoCuotaDespues(), a.suspendidaHasta());
+                    a.saldoCuotaAntes(), a.aMora(), a.aCuota(), a.moraPendienteDespues(), a.saldoCuotaDespues(), a.suspendidaHasta(),
+                    politica.codigo());
         }
         // En orden ascendente: los triggers de la base exigen que no haya una cuota PENDIENTE antes de una PAGADA.
         for (Aplicacion a : r.aplicaciones()) {
@@ -276,6 +297,44 @@ public class PagoServicio {
         BigDecimal deuda = AplicadorPagos.deudaHasta(cuotasConAbonos(prestamo.id()), Integer.MAX_VALUE, LocalDate.now(reloj));
         long numero = Long.parseLong(p.numero().substring(3));
         return new PagoRegistrado(pagoId, numero, p.numero(), true, p.fechaEfectiva(), p.importeAplicado(), deuda);
+    }
+
+    /** Huella del contenido solicitado: importe y medios (medio:importe:referencia) en orden estable (comparable con huellaPago). */
+    private static String huellaSolicitud(BigDecimal importe, List<Medio> medios) {
+        if (importe == null || medios == null) {
+            return "";
+        }
+        List<String> partes = new ArrayList<>();
+        for (Medio m : medios) {
+            partes.add(m.medio() + ":" + m.aplicado().setScale(2, java.math.RoundingMode.HALF_UP).toPlainString() + ":"
+                    + (m.referencia() == null ? "" : m.referencia()));
+        }
+        java.util.Collections.sort(partes);
+        return importe.setScale(2, java.math.RoundingMode.HALF_UP).toPlainString() + "|" + String.join(",", partes);
+    }
+
+    /** Deuda total del préstamo (mora + saldo) a la fecha efectiva dada. */
+    @Transactional(readOnly = true)
+    public BigDecimal deudaTotal(UUID prestamoId, LocalDate fecha) {
+        return AplicadorPagos.deudaHasta(cuotasConAbonos(prestamoId), Integer.MAX_VALUE, fecha);
+    }
+
+    /** Reintento de confirmar un cobro ya CONFIRMADO: solo si es la misma clave y el mismo efectivo; si no, conflicto. */
+    @Transactional(readOnly = true)
+    public PagoRegistrado repetirConfirmado(Perfil asesor, UUID prestamoId, UUID pagoId, String clave, BigDecimal efectivoAplicado) {
+        if (clave == null || clave.trim().length() < 8) {
+            throw new PrestamoException(Codigo.PAGO_CLAVE_REQUERIDA, "Falta la clave de idempotencia del cobro (mínimo 8 caracteres).");
+        }
+        PrestamoBase prestamo = repositorio.prestamo(prestamoId)
+                .orElseThrow(() -> new PrestamoException(Codigo.PRESTAMO_NO_ENCONTRADO, "El préstamo indicado no existe."));
+        exigirOperar(asesor, prestamo);
+        UUID registrado = repositorio.pagoPorClave(prestamoId, clave.trim()).orElse(null);
+        if (registrado == null || !registrado.equals(pagoId)
+                || repositorio.efectivoAplicadoDe(pagoId).compareTo(efectivoAplicado.setScale(2, java.math.RoundingMode.HALF_UP)) != 0) {
+            throw new PrestamoException(Codigo.PAGO_CLAVE_CONFLICTO,
+                    "Este cobro ya fue registrado con otra solicitud. Consulta su comprobante en el historial del préstamo.");
+        }
+        return repetido(prestamo, pagoId);
     }
 
     private static BigDecimal sumaEfectivoAplicado(List<Medio> medios) {

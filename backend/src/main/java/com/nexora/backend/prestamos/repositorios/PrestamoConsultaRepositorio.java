@@ -130,16 +130,17 @@ public class PrestamoConsultaRepositorio {
      */
     public List<AbonoDeCuota> abonos(Filtro filtro) {
         String sql = """
-                select pa.prestamo_id, pa.cuota_numero, pa.fecha_efectiva, pa.a_mora, pa.a_cuota
+                select pa.prestamo_id, pa.cuota_numero, pa.fecha_efectiva, pa.a_mora, pa.a_cuota, pm.pausa_mensual
                 from public.pago_aplicaciones pa
                 join public.pagos pg on pg.id = pa.pago_id
+                join public.politicas_mora pm on pm.codigo = pa.politica_mora
                 join public.prestamos p on p.id = pa.prestamo_id
                 where %s
                 order by pa.prestamo_id, pa.cuota_numero, pa.fecha_efectiva, pg.numero
                 """.formatted(filtro.condicion());
         return jdbc.query(sql, (rs, i) -> new AbonoDeCuota(uuid(rs, "prestamo_id"), rs.getInt("cuota_numero"),
                 new Abono(rs.getObject("fecha_efectiva", LocalDate.class), rs.getBigDecimal("a_mora"),
-                        rs.getBigDecimal("a_cuota"))), filtro.argumentos());
+                        rs.getBigDecimal("a_cuota"), rs.getBoolean("pausa_mensual"))), filtro.argumentos());
     }
 
     /** Agencias activas, para el filtro de sucursal de la cartera. */
