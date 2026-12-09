@@ -65,7 +65,8 @@ describe('Cobro · efectivo, Yape simulado y doble clic', () => {
   it('efectivo: aplica 75 con 100 recibidos → vuelto 25 que no amortiza; confirmar envía una sola vez aunque se haga doble clic', async () => {
     const { confirmar } = montar();
     const u = userEvent.setup();
-    await screen.findByText('Importe a pagar');
+    await screen.findByLabelText(/Importe a pagar/);
+    await u.clear(campo(/Importe a pagar/));
     await u.type(campo(/Importe a pagar/), '75');
     await u.type(campo('Aplicado a la deuda'), '75');
     await u.type(campo('Dinero recibido del cliente'), '100');
@@ -83,7 +84,8 @@ describe('Cobro · efectivo, Yape simulado y doble clic', () => {
   it('Yape en espera NO cuenta como confirmado: bloquea «Confirmar pago» hasta simular la confirmación', async () => {
     const { confirmar } = montar();
     const u = userEvent.setup();
-    await screen.findByText('Importe a pagar');
+    await screen.findByLabelText(/Importe a pagar/);
+    await u.clear(campo(/Importe a pagar/));
     await u.type(campo(/Importe a pagar/), '100');
     await u.click(screen.getByRole('radio', { name: /Yape/ }));
     await u.click(screen.getByText(/Agregar un Yape simulado sin verificar/));
@@ -102,7 +104,8 @@ describe('Cobro · efectivo, Yape simulado y doble clic', () => {
   it('un Yape fallido no se aplica y se puede reintentar sin perder lo escrito', async () => {
     montar();
     const u = userEvent.setup();
-    await screen.findByText('Importe a pagar');
+    await screen.findByLabelText(/Importe a pagar/);
+    await u.clear(campo(/Importe a pagar/));
     await u.type(campo(/Importe a pagar/), '100');
     await u.click(screen.getByRole('radio', { name: /Yape/ }));
     await u.click(screen.getByText(/Agregar un Yape simulado sin verificar/));

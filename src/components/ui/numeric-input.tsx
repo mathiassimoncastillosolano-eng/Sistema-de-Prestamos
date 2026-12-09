@@ -53,6 +53,8 @@ interface NumericInputProps extends Omit<ComponentProps<'input'>, 'value' | 'onC
   suffix?: ReactNode;
   /** Máximo de dígitos en la parte entera. Si se omite, no hay límite (comportamiento anterior). */
   maxIntegerDigits?: number;
+  /** Valor máximo permitido: lo que se escribe por encima se recorta a este tope. */
+  maxValue?: number;
 }
 
 /**
@@ -60,7 +62,7 @@ interface NumericInputProps extends Omit<ComponentProps<'input'>, 'value' | 'onC
  * salir del campo y mientras se escribe se respeta lo tecleado. Entrega siempre un `number` al formulario.
  */
 export const NumericInput = forwardRef<HTMLInputElement, NumericInputProps>(function NumericInput(
-  { value, onValueChange, decimals = 0, grouping = decimals > 0, maxIntegerDigits, onBlur, onFocus, ...props },
+  { value, onValueChange, decimals = 0, grouping = decimals > 0, maxIntegerDigits, maxValue, onBlur, onFocus, ...props },
   ref
 ) {
   const [enfocado, setEnfocado] = useState(false);
@@ -91,8 +93,13 @@ export const NumericInput = forwardRef<HTMLInputElement, NumericInputProps>(func
           permitido = entera.slice(0, maxIntegerDigits) + resto;
         }
         if (decimals > 0) permitido = recortarDecimales(permitido, decimals);
+        let numero = parseNumero(permitido, decimals);
+        if (maxValue !== undefined && Number.isFinite(numero) && numero > maxValue) {
+          numero = maxValue;
+          permitido = decimals > 0 ? String(maxValue) : String(Math.trunc(maxValue));
+        }
         setTexto(permitido);
-        onValueChange(parseNumero(permitido, decimals));
+        onValueChange(numero);
       }}
       onBlur={(e) => { setEnfocado(false); setTexto(formatear(parseNumero(e.target.value, decimals), decimals, grouping)); onBlur?.(e); }}
     />

@@ -7,7 +7,6 @@ import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Field } from '@/components/ui/field';
 import { NumericInput } from '@/components/ui/numeric-input';
-import { Select } from '@/components/ui/select';
 import { toast } from '@/components/ui/toast';
 import { fecha } from '@/lib/dates';
 import { money } from '@/lib/format';
@@ -69,6 +68,10 @@ export default function CobroPage() {
   const [error, setError] = useState<PrestamoApiError | null>(null);
   const [intento, setIntento] = useState(0);
   const [hastaCuota, setHastaCuota] = useState<number | undefined>(undefined);
+  /** Cuotas elegidas con los atajos (null = importe escrito a mano, el servidor reparte automáticamente). */
+  const [cuotasSel, setCuotasSel] = useState<number | null>(null);
+  const inicializado = useRef(false);
+  const importeTocado = useRef(false);
   const [importe, setImporte] = useState<number>(NaN);
   const [efectivoAplicado, setEfectivoAplicado] = useState<number>(NaN);
   const [efectivoEntregado, setEfectivoEntregado] = useState<number>(NaN);
@@ -129,6 +132,35 @@ export default function CobroPage() {
   const primera = cuotasConDeuda[0];
   const saldoDespues = vista?.aplicaciones.length ? vista.deudaDespues : (vista?.deudaTotal ?? 0);
   const excede = !!vista && imp > 0 && imp > r2(vista.deudaHastaCuota);
+
+  /** Tope de lo que puede aplicarse en efectivo: el importe a pagar menos lo digital ya registrado. */
+  const topeEfectivo = imp > 0 && !soloRecibido ? Math.max(0, r2(imp - digitalConfirmado - digitalEspera)) : undefined;
+  const totalHasta = useCallback((n: number) => r2(cuotasConDeuda.slice(0, n).reduce((a, c) => a + c.totalPendiente, 0)), [cuotasConDeuda]);
+  const elegirCuotas = useCallback((n: number) => {
+    const c = cuotasConDeuda[n - 1];
+    if (!c) return;
+    setSoloRecibido(false); setCuotasSel(n); setHastaCuota(c.numero); setImporte(totalHasta(n)); setEfectivoAplicado(NaN);
+  }, [cuotasConDeuda, totalHasta]);
+  // Por defecto el cobro empieza con la primera cuota completa; el asesor puede cambiarla o escribir otro importe.
+  useEffect(() => {
+    if (inicializado.current || !vista || cuotasConDeuda.length === 0) return;
+    inicializado.current = true;
+    if (!importeTocado.current) elegirCuotas(1); // no pisa lo que el asesor ya escribió mientras cargaba
+  }, [vista, cuotasConDeuda, elegirCuotas]);
+  useEffect(() => {
+    if (topeEfectivo !== undefined && Number.isFinite(efectivoAplicado) && efectivoAplicado > topeEfectivo) setEfectivoAplicado(topeEfectivo);
+  }, [topeEfectivo, efectivoAplicado]);
+  const cobertura = useMemo(() => {
+    if (!(imp > 0) || cuotasConDeuda.length === 0) return null;
+    let resto = imp, completas = 0;
+    for (const c of cuotasConDeuda) { if (resto + 0.004 >= c.totalPendiente) { resto = r2(resto - c.totalPendiente); completas++; } else break; }
+    const siguiente = cuotasConDeuda[completas];
+    const parcial = resto > 0.004 && siguiente ? siguiente : null;
+    if (completas === 0 && !parcial) return null;
+    if (completas === 0 && parcial) return `Abono parcial de la cuota ${parcial.numero}: queda ${money(r2(parcial.totalPendiente - resto))} pendiente.`;
+    const base = `Cubre ${completas} ${completas === 1 ? 'cuota completa' : 'cuotas completas'}`;
+    return parcial ? `${base} y parte de la cuota ${parcial.numero}.` : `${base}.`;
+  }, [imp, cuotasConDeuda]);
 
   const accion = useCallback(async (fn: () => Promise<CobroApi>) => {
     setOcupado(true);
@@ -211,8 +243,8 @@ export default function CobroPage() {
           <section aria-labelledby="paso-importe" className="rounded-panel border border-line bg-surface p-5 shadow-card sm:p-6">
             <Paso n={1} id="paso-importe" titulo="¿Cuánto paga el cliente?" detalle={vista ? `Deuda total a hoy: ${money(vista.deudaTotal)} (cuotas + mora hasta ayer)` : 'Calculando la deuda…'} />
             <div className="mt-5 [&_input]:h-14 [&_input]:text-2xl [&_input]:font-semibold">
-              <Field label="Importe a pagar (a la deuda)" error={excede ? `Supera la deuda hasta la cuota ${vista?.hastaCuota}: ${money(vista?.deudaHastaCuota ?? 0)}.` : undefined}>
-                <NumericInput value={soloRecibido ? confirmadoTotal : importe} onValueChange={(v) => { setSoloRecibido(false); setImporte(v); }} decimals={2} maxIntegerDigits={6} prefix="S/" placeholder="0.00" />
+              <Field label="Importe a pagar" error={excede ? `Supera la deuda hasta la cuota ${vista?.hastaCuota}: ${money(vista?.deudaHastaCuota ?? 0)}.` : undefined}>
+                <NumericInput value={soloRecibido ? confirmadoTotal : importe} onValueChange={(v) => { importeTocado.current = true; setSoloRecibido(false); setCuotasSel(null); setHastaCuota(undefined); setImporte(v); }} decimals={2} maxIntegerDigits={6} prefix="S/" placeholder="0.00" />
               </Field>
             </div>
             {soloRecibido && (
@@ -221,10 +253,20 @@ export default function CobroPage() {
                 <button type="button" className="font-medium text-teal-ink underline underline-offset-2" onClick={() => setSoloRecibido(false)}>Volver al importe completo</button>
               </p>
             )}
-            {primera && (
-              <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Atajos de importe">
-                <button type="button" className={chip} onClick={() => { setSoloRecibido(false); setHastaCuota(primera.numero); setImporte(primera.totalPendiente); setEfectivoAplicado(NaN); }}>Cuota {primera.numero} completa<b className="num ml-1.5 font-semibold">{money(primera.totalPendiente)}</b></button>
-                <button type="button" className={chip} onClick={() => { setSoloRecibido(false); setHastaCuota(undefined); setImporte(vista?.deudaTotal ?? NaN); }}>Toda la deuda<b className="num ml-1.5 font-semibold">{money(vista?.deudaTotal ?? 0)}</b></button>
+            {cobertura && <p role="status" className="mt-2 text-sm font-medium text-teal-ink">{cobertura}</p>}
+            {cuotasConDeuda.length > 0 && (
+              <div className="mt-4" role="group" aria-label="Cuotas a pagar">
+                <p className="mb-2 text-sm font-medium text-ink">Cuotas a pagar</p>
+                <div className="flex flex-wrap gap-2">
+                  {Array.from({ length: Math.min(3, cuotasConDeuda.length - 1) }, (_, i) => i + 1).map((n) => (
+                    <button key={n} type="button" aria-pressed={cuotasSel === n} className={cn(chip, cuotasSel === n && chipActivo)} onClick={() => elegirCuotas(n)}>
+                      {n === 1 ? 'Cuota 1' : `${n} cuotas`}<b className="num ml-1.5 font-semibold">{money(totalHasta(n))}</b>
+                    </button>
+                  ))}
+                  <button type="button" aria-pressed={cuotasSel === cuotasConDeuda.length} className={cn(chip, cuotasSel === cuotasConDeuda.length && chipActivo)} onClick={() => elegirCuotas(cuotasConDeuda.length)}>
+                    Toda la deuda<b className="num ml-1.5 font-semibold">{money(totalHasta(cuotasConDeuda.length))}</b>
+                  </button>
+                </div>
               </div>
             )}
             {errorVista && <p role="alert" className="mt-3 text-sm font-medium text-danger-ink">{errorVista}</p>}
@@ -236,13 +278,6 @@ export default function CobroPage() {
               </button>
               {verDetalle && (
                 <div className="mt-3 animate-rise space-y-4">
-                  <div className="max-w-xs">
-                    <Field label="Pagar hasta la cuota" hint="En automático cubre las cuotas que alcance el importe.">
-                      <Select value={hastaCuota ? String(hastaCuota) : ''} onChange={(e) => setHastaCuota(e.target.value ? Number(e.target.value) : undefined)} placeholder="Automático">
-                        {cuotasConDeuda.map((c) => <option key={c.numero} value={c.numero}>Cuota {c.numero} · vence {fecha(c.vencimiento)}</option>)}
-                      </Select>
-                    </Field>
-                  </div>
                   <TablaAplicacion filas={vista?.aplicaciones ?? []} />
                 </div>
               )}
@@ -271,10 +306,10 @@ export default function CobroPage() {
               {medio === 'EFECTIVO' ? (
                 <div className="space-y-4">
                   <div className="grid gap-4 sm:grid-cols-2">
-                    <Field label="Aplicado a la deuda" hint="Lo que amortiza el préstamo.">
-                      <NumericInput value={efectivoAplicado} onValueChange={setEfectivoAplicado} decimals={2} maxIntegerDigits={6} prefix="S/" placeholder="0.00" />
+                    <Field label="Aplicado a la deuda" hint={topeEfectivo !== undefined ? `Máximo ${money(topeEfectivo)}` : undefined}>
+                      <NumericInput value={efectivoAplicado} onValueChange={setEfectivoAplicado} maxValue={topeEfectivo} decimals={2} maxIntegerDigits={6} prefix="S/" placeholder="0.00" />
                     </Field>
-                    <Field label="Dinero recibido del cliente" hint="Puede ser mayor: la diferencia es el vuelto y no amortiza." error={entregadoInsuficiente ? 'Lo recibido no puede ser menor que lo aplicado.' : undefined}>
+                    <Field label="Dinero recibido del cliente" error={entregadoInsuficiente ? 'Lo recibido no puede ser menor que lo aplicado.' : undefined}>
                       <NumericInput value={efectivoEntregado} onValueChange={setEfectivoEntregado} decimals={2} maxIntegerDigits={6} prefix="S/" placeholder="0.00" />
                     </Field>
                   </div>
@@ -285,7 +320,7 @@ export default function CobroPage() {
                 </div>
               ) : medio === 'YAPE' ? (
                 <div className="space-y-4">
-                  <PanelYape info={yapeInfo} cobro={cobro} falta={Math.max(diferencia, 0)} ocupado={ocupado}
+                  <PanelYape info={yapeInfo} cobro={cobro} maximo={imp > 0 && !soloRecibido ? Math.max(diferencia, 0) : undefined} ocupado={ocupado}
                     onVerificar={async (v) => { const r = await pagosApi.verificarYape(cobro.id, v); setCobro(r.cobro); return r; }} />
                   {(cobro.modoVerificacion ?? yapeInfo?.modo ?? 'SIMULADO') === 'SIMULADO' && (
                     <details className="rounded-control border border-line px-3 py-2 text-sm">
@@ -368,6 +403,7 @@ const MEDIOS: { id: Medio; nombre: string; icono: typeof Banknote }[] = [
   { id: 'YAPE', nombre: 'Yape', icono: Smartphone },
   { id: 'TRANSFERENCIA', nombre: 'Transferencia', icono: Landmark }
 ];
+const chipActivo = 'border-teal bg-teal-soft/60 font-medium';
 const chip = 'inline-flex h-9 items-center rounded-full border border-line bg-surface px-3.5 text-sm text-ink transition-colors hover:border-teal hover:bg-teal-soft/50 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-teal/30';
 
 function Paso({ n, id, titulo, detalle }: { n: number; id: string; titulo: string; detalle: string }) {

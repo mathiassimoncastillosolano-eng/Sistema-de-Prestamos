@@ -18,9 +18,9 @@ function montar(respuestasVerificar: Array<{ resultado: string; monto?: number; 
     totalConfirmado: componentes.filter((c) => c.estado === 'CONFIRMADO').reduce((a, c) => a + (c.importe as number), 0),
     totalEnEspera: 0, simulado: true, aviso: 'Simulación', procedenciaGeneral: 'SIMULADA', modoVerificacion: 'SIMULADO'
   });
-  const cuotas = [{ numero: 1, vencimiento: '2026-09-18', importeCuota: 150, saldoCuota: 150, moraPendiente: 0, totalPendiente: 150, pagada: false, pausaMoraHasta: null }];
+  const cuotas = [1, 2, 3].map((n) => ({ numero: n, vencimiento: `2026-0${8 + n}-18`, importeCuota: 150, saldoCuota: 150, moraPendiente: 0, totalPendiente: 150, pagada: false, pausaMoraHasta: null }));
   const vista = (importe: number) => ({
-    fechaEfectiva: '2026-10-18', primeraCuotaConDeuda: 1, hastaCuota: 1, deudaTotal: 150, deudaHastaCuota: 150, importe, cuotas,
+    fechaEfectiva: '2026-10-18', primeraCuotaConDeuda: 1, hastaCuota: 1, deudaTotal: 450, deudaHastaCuota: 450, importe, cuotas,
     aplicaciones: importe > 0 ? [{ cuota: 1, vencimiento: '2026-09-18', moraPendienteAntes: 0, saldoCuotaAntes: 150, aMora: 0, aCuota: importe, moraPendienteDespues: 0, saldoCuotaDespues: 150 - importe, pausaMoraHasta: null }] : [],
     totalMora: 0, totalCuota: importe, deudaDespues: 150 - importe
   });
@@ -67,7 +67,7 @@ describe('Cobro · Yape verificado y abono parcial', () => {
   it('verifica con el monto realmente transferido y conserva el cero inicial del código; no aplica nada todavía', async () => {
     const { verificar, confirmar } = montar([{ resultado: 'VERIFICADO' }]);
     const u = userEvent.setup();
-    await screen.findByText('Importe a pagar');
+    await screen.findByLabelText(/Importe a pagar/);
     await u.click(screen.getByRole('radio', { name: /Yape/ }));
     await verificarYape(u, '15', '071');
     await waitFor(() => expect(verificar).toHaveBeenCalledWith({ monto: 15, codigo: '071' }));
@@ -79,7 +79,7 @@ describe('Cobro · Yape verificado y abono parcial', () => {
   it('un segundo Yape no sobrescribe al primero (S/ 15 + S/ 135 con códigos distintos)', async () => {
     const { verificar } = montar([{ resultado: 'VERIFICADO' }, { resultado: 'VERIFICADO' }]);
     const u = userEvent.setup();
-    await screen.findByText('Importe a pagar');
+    await screen.findByLabelText(/Importe a pagar/);
     await u.click(screen.getByRole('radio', { name: /Yape/ }));
     await verificarYape(u, '15', '482');
     await u.click(await screen.findByRole('button', { name: 'Agregar otro Yape' }));
@@ -95,7 +95,7 @@ describe('Cobro · Yape verificado y abono parcial', () => {
   it('no encontrado no acusa fraude y permite consultar nuevamente', async () => {
     montar([{ resultado: 'NO_ENCONTRADO' }]);
     const u = userEvent.setup();
-    await screen.findByText('Importe a pagar');
+    await screen.findByLabelText(/Importe a pagar/);
     await u.click(screen.getByRole('radio', { name: /Yape/ }));
     await verificarYape(u, '15', '482');
     expect(await screen.findByText(/Pago aún no encontrado/)).toBeInTheDocument();
@@ -106,7 +106,8 @@ describe('Cobro · Yape verificado y abono parcial', () => {
   it('«Registrar abono recibido»: registra solo lo recibido (S/ 30 de una cuota de S/ 150) sin exigir completar la cuota', async () => {
     const { confirmar } = montar([{ resultado: 'VERIFICADO' }]);
     const u = userEvent.setup();
-    await screen.findByText('Importe a pagar');
+    await screen.findByLabelText(/Importe a pagar/);
+    await u.clear(screen.getByLabelText(/Importe a pagar/));
     await u.type(screen.getByLabelText(/Importe a pagar/), '150');
     await u.click(screen.getByRole('radio', { name: /Yape/ }));
     await verificarYape(u, '30', '905');
@@ -119,5 +120,43 @@ describe('Cobro · Yape verificado y abono parcial', () => {
     await u.click(boton);
     await waitFor(() => expect(confirmar).toHaveBeenCalledTimes(1));
     expect(confirmar.mock.calls[0][0]).toMatchObject({ importe: 30, efectivoAplicado: 0, descartarPendientes: true });
+  });
+
+  it('por defecto cobra 1 cuota; elegir «2 cuotas» o escribir un importe indica cuántas cuotas abarca', async () => {
+    montar([]);
+    const u = userEvent.setup();
+    const importe = await screen.findByLabelText(/Importe a pagar/);
+    await waitFor(() => expect(importe).toHaveValue('150.00'));
+    expect(screen.getByRole('button', { name: /Cuota 1/ })).toHaveAttribute('aria-pressed', 'true');
+    await u.click(screen.getByRole('button', { name: /2 cuotas/ }));
+    await waitFor(() => expect(importe).toHaveValue('300.00'));
+    expect(screen.getByText('Cubre 2 cuotas completas.')).toBeInTheDocument();
+    await u.clear(importe);
+    await u.type(importe, '400');
+    expect(await screen.findByText('Cubre 2 cuotas completas y parte de la cuota 3.')).toBeInTheDocument();
+    await u.clear(importe);
+    await u.type(importe, '100');
+    expect(await screen.findByText(/Abono parcial de la cuota 1: queda S\/ 50\.00 pendiente/)).toBeInTheDocument();
+  });
+
+  it('lo aplicado en efectivo nunca supera el importe a pagar', async () => {
+    montar([]);
+    const u = userEvent.setup();
+    const importe = await screen.findByLabelText(/Importe a pagar/);
+    await u.clear(importe);
+    await u.type(importe, '120');
+    await u.type(screen.getByLabelText('Aplicado a la deuda'), '500');
+    await u.tab();
+    expect(screen.getByLabelText('Aplicado a la deuda')).toHaveValue('120.00');
+  });
+
+  it('el QR de pago se abre en un modal y no ocupa la pantalla de cobro', async () => {
+    montar([]);
+    const u = userEvent.setup();
+    await screen.findByLabelText(/Importe a pagar/);
+    await u.click(screen.getByRole('radio', { name: /Yape/ }));
+    expect(screen.queryByRole('img', { name: /Código QR de Yape/ })).toBeNull();
+    await u.click(await screen.findByRole('button', { name: /Visualizar QR de pago/ }));
+    expect(await screen.findByRole('img', { name: /Código QR de Yape/ })).toBeInTheDocument();
   });
 });

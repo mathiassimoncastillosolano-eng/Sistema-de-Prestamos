@@ -1,24 +1,24 @@
 import qrcode from 'qrcode-generator';
-import { CircleCheck, Loader2, Plus, Search, ShieldCheck, TriangleAlert } from 'lucide-react';
+import { CircleCheck, Loader2, Plus, QrCode, Search, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Field } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import { Modal } from '@/components/ui/modal';
 import { NumericInput } from '@/components/ui/numeric-input';
 import { money } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import type { CobroApi, ComponenteApi, ResultadoVerificacion, VerificacionYapeApi, YapeReceptorApi } from '@/services/pagos-api';
-import { QrDemo } from './piezas';
 
 /** QR real: solo se dibuja el texto que el servidor entregó desde la configuración autorizada del receptor. */
-function QrReal({ texto }: { texto: string }) {
+function QrReal({ texto, className }: { texto: string; className?: string }) {
   const svg = useMemo(() => {
     const q = qrcode(0, 'M');
     q.addData(texto);
     q.make();
     return q.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
   }, [texto]);
-  return <div role="img" aria-label="Código QR del receptor de la agencia" className="size-36 shrink-0 rounded-control border border-line bg-white p-1 [&_svg]:size-full" dangerouslySetInnerHTML={{ __html: svg }} />;
+  return <div role="img" aria-label="Código QR del receptor de la agencia" className={cn('size-64 max-w-full shrink-0 rounded-control border border-line bg-white p-2 [&_svg]:size-full', className)} dangerouslySetInnerHTML={{ __html: svg }} />;
 }
 
 const TONO: Record<ResultadoVerificacion, 'ok' | 'aviso' | 'error'> = {
@@ -39,8 +39,8 @@ export function EtiquetaProcedencia({ c }: { c: ComponenteApi }) {
  * servidor consulta (bajo demanda) y devuelve un candidato o un motivo. Verificar NO aplica a la deuda: deja la operación como
  * «verificada, pendiente de aplicar». Cada Yape es una operación independiente (monto, código, identidad).
  */
-export function PanelYape({ info, cobro, falta, ocupado, onVerificar }: {
-  info: YapeReceptorApi | null; cobro: CobroApi; falta: number; ocupado: boolean;
+export function PanelYape({ info, cobro, maximo, ocupado, onVerificar }: {
+  info: YapeReceptorApi | null; cobro: CobroApi; maximo?: number; ocupado: boolean;
   onVerificar: (s: { monto: number; codigo: string; minutosAprox?: number }) => Promise<VerificacionYapeApi>;
 }) {
   const [monto, setMonto] = useState<number>(NaN);
@@ -49,12 +49,14 @@ export function PanelYape({ info, cobro, falta, ocupado, onVerificar }: {
   const [consultando, setConsultando] = useState(false);
   const [resp, setResp] = useState<{ resultado: ResultadoVerificacion; mensaje: string; espera: number | null } | null>(null);
   const [formAbierto, setFormAbierto] = useState(false);
+  const [verQr, setVerQr] = useState(false);
   const enCurso = useRef(false);
   const verificados = cobro.componentes.filter((c) => c.medio === 'YAPE' && c.estado === 'CONFIRMADO' && c.evidencia);
   const mostrarForm = verificados.length === 0 || formAbierto;
   const codigoValido = /^[0-9]{3}$/.test(codigo);
   const montoValido = Number.isFinite(monto) && monto > 0;
-  const puedeVerificar = !!info?.puedeVerificar && codigoValido && montoValido && !consultando && !ocupado;
+  const excedeMaximo = montoValido && maximo !== undefined && monto > maximo + 0.004;
+  const puedeVerificar = !!info?.puedeVerificar && codigoValido && montoValido && !excedeMaximo && !consultando && !ocupado;
 
   const verificar = async () => {
     if (enCurso.current || !puedeVerificar) return;
@@ -77,15 +79,19 @@ export function PanelYape({ info, cobro, falta, ocupado, onVerificar }: {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-start gap-4">
-        {info.qrTexto && (info.qrReal ? <QrReal texto={info.qrTexto} /> : <QrDemo semilla={info.qrTexto} />)}
-        <div className="min-w-0 flex-1 text-sm">
-          <p className="font-semibold text-ink">{info.receptor ?? 'Sin receptor asignado'}</p>
-          {info.titularConfigurado && <p className="text-ink-muted">Titular configurado: <b className="font-medium text-ink">{info.titularConfigurado}</b></p>}
-          <p className={cn('mt-1 text-xs', simulado || info.modo === 'MAL_CONFIGURADO' ? 'text-warning-ink' : 'text-ink-muted')}>{info.aviso}</p>
-          {simulado && <p className="mt-1 inline-block rounded-full border border-warning/40 bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning-ink">QR DEMO · no recibe dinero</p>}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-line bg-surface-2/40 px-4 py-3">
+        <div className="min-w-0">
+          <p className="text-xs text-ink-muted">Receptor Yape</p>
+          <p className="truncate text-sm font-semibold text-ink">{info.receptor ?? 'Sin receptor asignado'}{info.titularConfigurado && <span className="font-normal text-ink-muted"> · {info.titularConfigurado}</span>}</p>
         </div>
+        <Button size="sm" onClick={() => setVerQr(true)}><QrCode className="size-4" aria-hidden />Visualizar QR de pago</Button>
       </div>
+      <Modal open={verQr} onOpenChange={setVerQr} size="sm" title="QR de pago Yape" description={info.receptor ?? undefined}>
+        <div className="flex flex-col items-center gap-3 pb-2">
+          {info.qrReal && info.qrTexto ? <QrReal texto={info.qrTexto} /> : simulado ? <img src="/yape-qr.jpg" alt="Código QR de Yape" className="max-h-[60dvh] w-auto max-w-full rounded-control" /> : <p className="py-6 text-sm text-ink-muted">Esta agencia no tiene un QR configurado.</p>}
+          {simulado && <p className="text-center text-xs text-warning-ink">Modo simulado: un pago hecho con este QR no se verifica ni se registra en el sistema.</p>}
+        </div>
+      </Modal>
 
       {verificados.length > 0 && (
         <ul className="divide-y divide-line rounded-control border border-success/40 bg-success-soft/40" aria-label="Yapes verificados">
@@ -105,33 +111,25 @@ export function PanelYape({ info, cobro, falta, ocupado, onVerificar }: {
       )}
 
       {mostrarForm ? (
-        <div className="rounded-control border border-line bg-surface-2/40 p-3.5">
-          <div className="flex flex-wrap items-end gap-3">
-            <div className="w-full sm:w-44">
-              <Field label="Monto transferido" hint="Lo que realmente pagó (puede ser menos que la cuota).">
-                <NumericInput value={monto} onValueChange={setMonto} decimals={2} maxIntegerDigits={6} prefix="S/" placeholder="0.00" />
-              </Field>
-            </div>
-            <div className="w-28">
-              <Field label="Código del comprobante" hint="3 dígitos">
-                <Input value={codigo} inputMode="numeric" autoComplete="off" maxLength={3} placeholder="000" aria-label="Código de seguridad de 3 dígitos"
-                  onChange={(e) => setCodigo(e.target.value.replace(/\D/g, '').slice(0, 3))} className="num tracking-widest" />
-              </Field>
-            </div>
+        <div className="rounded-control border border-line bg-surface-2/40 p-4">
+          <div className={cn('grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_12rem_auto]', resp?.resultado === 'VARIOS' && 'sm:grid-cols-[minmax(0,1fr)_12rem_10rem_auto]')}>
+            <Field label="Monto transferido" error={excedeMaximo ? `Supera lo que falta (${money(maximo ?? 0)}).` : undefined}>
+              <NumericInput value={monto} onValueChange={setMonto} decimals={2} maxIntegerDigits={6} prefix="S/" placeholder="0.00" />
+            </Field>
+            <Field label="Código del comprobante">
+              <Input value={codigo} inputMode="numeric" autoComplete="off" maxLength={3} placeholder="000" aria-label="Código de seguridad de 3 dígitos"
+                onChange={(e) => setCodigo(e.target.value.replace(/\D/g, '').slice(0, 3))} className="num tracking-widest" />
+            </Field>
             {resp?.resultado === 'VARIOS' && (
-              <div className="w-36">
-                <Field label="Hace cuántos minutos" hint="Opcional, para acotar">
-                  <Input value={minutos} inputMode="numeric" maxLength={2} placeholder="5" onChange={(e) => setMinutos(e.target.value.replace(/\D/g, '').slice(0, 2))} />
-                </Field>
-              </div>
+              <Field label="Hace cuántos minutos" optional>
+                <Input value={minutos} inputMode="numeric" maxLength={2} placeholder="5" onChange={(e) => setMinutos(e.target.value.replace(/\D/g, '').slice(0, 2))} />
+              </Field>
             )}
-            <Button variant="primary" disabled={!puedeVerificar} onClick={() => void verificar()}>
+            <Button variant="primary" className="w-full sm:w-auto" disabled={!puedeVerificar} onClick={() => void verificar()}>
               {consultando ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Search className="size-4" aria-hidden />}
               {resp && resp.resultado !== 'VERIFICADO' ? 'Consultar nuevamente' : 'Verificar Yape'}
             </Button>
-            {falta > 0 && verificados.length > 0 && <Button size="sm" variant="ghost" onClick={() => setMonto(falta)}>Usar lo que falta ({money(falta)})</Button>}
           </div>
-          <p className="mt-2 text-xs text-ink-muted">No pidas clave, PIN, códigos de aprobación ni datos de tarjeta. El código de 3 dígitos sale del comprobante del cliente; no es una contraseña.</p>
         </div>
       ) : (
         <Button size="sm" onClick={() => setFormAbierto(true)}><Plus className="size-4" aria-hidden />Agregar otro Yape</Button>
