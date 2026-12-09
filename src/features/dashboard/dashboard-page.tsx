@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Select } from '@/components/ui/select';
-import { CargadorMarca } from '@/components/ui/loader';
+import { PantallaDashboard } from '@/components/ui/pantallas-carga';
 import { useAuth, useIdentidad, useUsuario } from '@/hooks/use-auth';
 import { useCartera } from '@/hooks/use-cartera';
 import { FILTROS_ESTADO, PERIODOS, alcancesPara, calcularDashboard, resumenPorAgencia, type Alcance, type ClienteMoroso, type FiltroEstado } from '@/lib/analytics';
@@ -139,9 +139,7 @@ export default function DashboardPage() {
   }
 
   if (!cartera) {
-    return (
-      <CargadorMarca texto="Cargando dashboard…" className="min-h-[60vh]" />
-    );
+    return <PantallaDashboard />;
   }
 
   const totalEstados = d.estados.reduce((a, e) => a + e.cantidad, 0);

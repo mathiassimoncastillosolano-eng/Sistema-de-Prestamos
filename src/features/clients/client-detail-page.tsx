@@ -1,4 +1,5 @@
-import { CargadorMarca } from '@/components/ui/loader';
+import { PantallaCliente } from '@/components/ui/pantallas-carga';
+import { Revela } from '@/components/ui/revela';
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { ColumnDef } from '@tanstack/react-table';
 import { CalendarDays, Eye, FilePlus2, Hash, IdCard, Landmark, Mail, MapPin, Pencil, Phone, SearchX, UserRound, UsersRound } from 'lucide-react';
@@ -252,9 +253,7 @@ export default function ClientDetailPage() {
   }, [prestamos, capacidad]);
 
   if (cargando) {
-    return (
-      <CargadorMarca texto="Cargando cliente…" className="min-h-[60vh]" />
-    );
+    return <PantallaCliente />;
   }
 
   if (error) {
@@ -290,9 +289,9 @@ export default function ClientDetailPage() {
 
   return (
     <>
-      <PageHeader back={{ to: '/clientes', label: 'Clientes' }}
+      <Revela i={0}><PageHeader back={{ to: '/clientes', label: 'Clientes' }}
         title={<span className="flex flex-wrap items-center gap-x-3 gap-y-1">{cliente.nombre}<StatusBadge estado={cliente.estado} /></span>}
-        actions={<Button variant="primary" onClick={nuevaSolicitud} disabled={!puedeSolicitar}><FilePlus2 className="size-4" />Nueva solicitud</Button>} />
+        actions={<Button variant="primary" onClick={nuevaSolicitud} disabled={!puedeSolicitar}><FilePlus2 className="size-4" />Nueva solicitud</Button>} /></Revela>
 
       {!puedeSolicitar && (
         <p role="alert" className="mb-5 rounded-control bg-danger-soft p-3 text-sm text-danger-ink">
@@ -302,7 +301,7 @@ export default function ClientDetailPage() {
 
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[24rem_minmax(0,1fr)]">
         {/* Ficha de identificación: el nombre ya es el título de la página, aquí solo van los datos. */}
-        <Card aria-labelledby="datos-cliente">
+        <Revela i={2}><Card aria-labelledby="datos-cliente">
           <h2 id="datos-cliente" className="sr-only">Datos del cliente</h2>
           <dl className="grid grid-cols-1 gap-x-5 gap-y-5 p-5 sm:grid-cols-2">
             <Dato icon={IdCard} label="Documento" value={`${cliente.tipoDocumento} ${cliente.numeroDocumento}`} />
@@ -320,10 +319,10 @@ export default function ClientDetailPage() {
           <div className="border-t border-line px-5 py-4">
             <Button size="sm" className="w-full sm:w-auto" onClick={() => setEditando(true)}><Pencil className="size-4" />Editar celular y correo</Button>
           </div>
-        </Card>
+        </Card></Revela>
 
         {/* Resumen financiero y actividad crediticia */}
-        <div className="flex min-w-0 flex-col gap-5">
+        <Revela i={3} className="flex min-w-0 flex-col gap-5">
           {perfil ? (
             <div className="grid grid-cols-1 gap-px overflow-hidden rounded-card border border-line bg-line shadow-card sm:grid-cols-2 xl:grid-cols-4">
               <Indicador label="Deuda consolidada"
@@ -374,10 +373,10 @@ export default function ClientDetailPage() {
               <div><dt className="text-xs text-ink-muted">Último desembolso</dt><dd className="num mt-0.5 text-base font-semibold text-ink">{ultimoDesembolso ? fecha(ultimoDesembolso) : '—'}</dd></div>
             </dl>
           </Card>
-        </div>
+        </Revela>
       </div>
 
-      <Card className="mt-5 overflow-hidden">
+      <Revela i={5}><Card className="mt-5 overflow-hidden">
         <CardHeader as="h2" title={`Préstamos · ${filasPrestamos.length}`} description="Abre un préstamo para ver su cronograma completo" className="pb-4" />
         <div className="border-t border-line">
           {errorPrestamos ? (
@@ -393,7 +392,7 @@ export default function ClientDetailPage() {
               vacio={<EmptyState icon={Landmark} title="Sin préstamos" description="Este cliente aún no tiene préstamos asociados." action={<Button variant="primary" onClick={nuevaSolicitud} disabled={!puedeSolicitar}><FilePlus2 className="size-4" />Crear solicitud</Button>} />} />
           )}
         </div>
-      </Card>
+      </Card></Revela>
       <EditarContacto cliente={cliente} open={editando} onOpenChange={setEditando} onGuardado={setCliente} />
     </>
   );

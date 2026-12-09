@@ -2,7 +2,8 @@ import { Banknote, ChevronDown, CircleCheck, CircleX, Hourglass, Plus, RotateCcw
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { PageHeader } from '@/components/layout/page-header';
-import { CargadorMarca } from '@/components/ui/loader';
+import { PantallaCobro } from '@/components/ui/pantallas-carga';
+import { Revela } from '@/components/ui/revela';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Field } from '@/components/ui/field';
@@ -15,6 +16,7 @@ import { pagosApi, nuevaClave, type CobroApi, type ComponenteApi, type PagoRegis
 import { PrestamoApiError, prestamosApi, type PrestamoDetalleApi } from '@/services/prestamos-api';
 import { codigoPrestamo } from '@/features/loans/loan-utils';
 import { AvisoSimulacion, Linea, PagoConfirmado, QrDemo, TablaAplicacion } from './piezas';
+import { SelectorCuotas } from './selector-cuotas';
 import { EtiquetaProcedencia, PanelYape } from './yape-panel';
 
 const r2 = (n: number) => Math.round((Number.isFinite(n) ? n : 0) * 100) / 100;
@@ -151,16 +153,17 @@ export default function CobroPage() {
     if (topeEfectivo !== undefined && Number.isFinite(efectivoAplicado) && efectivoAplicado > topeEfectivo) setEfectivoAplicado(topeEfectivo);
   }, [topeEfectivo, efectivoAplicado]);
   const cobertura = useMemo(() => {
-    if (!(imp > 0) || cuotasConDeuda.length === 0) return null;
+    if (!(imp > 0) || cuotasConDeuda.length === 0) return { texto: null as string | null, completas: 0 };
     let resto = imp, completas = 0;
     for (const c of cuotasConDeuda) { if (resto + 0.004 >= c.totalPendiente) { resto = r2(resto - c.totalPendiente); completas++; } else break; }
     const siguiente = cuotasConDeuda[completas];
     const parcial = resto > 0.004 && siguiente ? siguiente : null;
-    if (completas === 0 && !parcial) return null;
-    if (completas === 0 && parcial) return `Abono parcial de la cuota ${parcial.numero}: queda ${money(r2(parcial.totalPendiente - resto))} pendiente.`;
+    if (completas === 0 && !parcial) return { texto: null, completas };
+    if (completas === 0 && parcial) return { texto: `Abono parcial de la cuota ${parcial.numero}: queda ${money(r2(parcial.totalPendiente - resto))} pendiente.`, completas };
     const base = `Cubre ${completas} ${completas === 1 ? 'cuota completa' : 'cuotas completas'}`;
-    return parcial ? `${base} y parte de la cuota ${parcial.numero}.` : `${base}.`;
+    return { texto: parcial ? `${base} y parte de la cuota ${parcial.numero}.` : `${base}.`, completas };
   }, [imp, cuotasConDeuda]);
+  const vencidas = vista ? cuotasConDeuda.filter((c) => c.vencimiento < vista.fechaEfectiva).length : 0;
 
   const accion = useCallback(async (fn: () => Promise<CobroApi>) => {
     setOcupado(true);
@@ -202,7 +205,7 @@ export default function CobroPage() {
         action={<div className="flex gap-2"><Button asChild><Link to={`/prestamos/${id}`}>Volver al préstamo</Link></Button>{!sinPermiso && <Button variant="primary" onClick={() => setIntento((n) => n + 1)}>Reintentar</Button>}</div>} />
     );
   }
-  if (!prestamo || !cobro) return <CargadorMarca texto="Preparando el cobro…" className="min-h-[60vh]" />;
+  if (!prestamo || !cobro) return <PantallaCobro />;
   if (resultado) return (<><PageHeader back={{ to: `/prestamos/${id}`, label: codigoPrestamo(prestamo.numero) }} title="Cobro registrado" /><PagoConfirmado r={resultado} prestamoId={id} /></>);
 
   const puedeConfirmar = imp > 0 && diferencia === 0 && (digitalEspera === 0 || soloRecibido) && !entregadoInsuficiente && !excede && !ocupado && !!vista?.aplicaciones.length;
@@ -215,8 +218,7 @@ export default function CobroPage() {
 
   return (
     <>
-      <PageHeader back={{ to: `/prestamos/${id}`, label: codigoPrestamo(prestamo.numero) }} title={`Cobro · ${codigoPrestamo(prestamo.numero)}`}
-        description={<>{prestamo.clienteNombre} · {prestamo.clienteTipoDocumento} {prestamo.clienteNumeroDocumento} · {prestamo.agenciaNombre}</>} />
+      <Revela i={0}><PageHeader back={{ to: `/prestamos/${id}`, label: codigoPrestamo(prestamo.numero) }} title={`Cobro · ${codigoPrestamo(prestamo.numero)}`} /></Revela>
       {cobro.modoVerificacion === 'REAL' ? (
         <p role="note" className="mb-6 rounded-control border border-line bg-surface-2/60 px-3 py-2 text-sm text-ink-muted">
           <b className="font-semibold text-ink">Yape verificado con NotiPagos.</b> {cobro.aviso || 'Es evidencia de notificaciones recibidas: no es conciliación bancaria certificada ni garantía antifraude.'} La transferencia sigue siendo simulada.
@@ -225,49 +227,37 @@ export default function CobroPage() {
         <p role="alert" className="mb-6 rounded-control border border-danger/40 bg-danger-soft px-3 py-2 text-sm text-danger-ink">La verificación de Yape está mal configurada: no se simula ningún éxito. Avisa al administrador. El efectivo sigue disponible.</p>
       ) : <AvisoSimulacion className="mb-6" />}
 
-      <section aria-label="Cliente, préstamo y saldo" className="mb-6 grid gap-px overflow-hidden rounded-panel border border-line bg-line shadow-card sm:grid-cols-2 xl:grid-cols-4">
-        <div className="min-w-0 bg-surface px-4 py-3"><p className="text-xs text-ink-muted">Cliente</p><p className="truncate text-sm font-semibold text-ink" title={prestamo.clienteNombre}>{prestamo.clienteNombre}</p><p className="num text-xs text-ink-muted">{prestamo.clienteTipoDocumento} {prestamo.clienteNumeroDocumento}</p></div>
-        <div className="min-w-0 bg-surface px-4 py-3"><p className="text-xs text-ink-muted">Préstamo</p><p className="truncate text-sm font-semibold text-ink">{codigoPrestamo(prestamo.numero)}</p><p className="truncate text-xs text-ink-muted">{prestamo.agenciaNombre}</p></div>
-        <div className="min-w-0 bg-surface px-4 py-3">
-          <p className="text-xs text-ink-muted">{primera ? `Cuota ${primera.numero} · vence ${fecha(primera.vencimiento)}` : 'Cuota en curso'}</p>
+      <Revela i={1} role="region" aria-label="Cliente, préstamo y saldo" className="mb-6 grid gap-px overflow-hidden rounded-panel border border-line bg-line shadow-card sm:grid-cols-2 xl:grid-cols-4">
+        <div className="min-w-0 bg-surface px-5 py-4"><p className="text-xs font-medium text-ink-muted">Cliente</p><p className="mt-1 truncate text-sm font-semibold text-ink" title={prestamo.clienteNombre}>{prestamo.clienteNombre}</p><p className="num mt-0.5 text-xs text-ink-muted">{prestamo.clienteTipoDocumento} {prestamo.clienteNumeroDocumento}</p></div>
+        <div className="min-w-0 bg-surface px-5 py-4"><p className="text-xs font-medium text-ink-muted">Préstamo</p><p className="mt-1 truncate text-sm font-semibold text-ink">{codigoPrestamo(prestamo.numero)}</p><p className="mt-0.5 truncate text-xs text-ink-muted">{prestamo.agenciaNombre}</p></div>
+        <div className="min-w-0 bg-surface px-5 py-4">
+          <p className="flex items-center gap-2 text-xs font-medium text-ink-muted">{primera ? `Cuota ${primera.numero}` : 'Cuota en curso'}{primera && vista && primera.vencimiento < vista.fechaEfectiva && <span className="rounded-full bg-danger-soft px-1.5 py-px text-[0.6875rem] font-semibold text-danger-ink">Vencida</span>}</p>
           {primera ? (<>
-            <p className="num text-sm font-semibold text-ink">{money(primera.totalPendiente)} <span className="font-normal text-ink-muted">pendiente</span></p>
-            <p className="num text-xs text-ink-muted">Original {money(primera.importeCuota)} · abonado {money(r2(primera.importeCuota - primera.saldoCuota))} · mora {money(primera.moraPendiente)}</p>
-          </>) : <p className="text-sm text-ink-muted">{vista ? 'Sin cuotas con deuda' : 'Calculando…'}</p>}
+            <p className="num mt-1 text-sm font-semibold text-ink">{money(primera.totalPendiente)}</p>
+            <p className="num mt-0.5 text-xs text-ink-muted">Vence {fecha(primera.vencimiento)}{primera.moraPendiente > 0 && <> · mora {money(primera.moraPendiente)}</>}</p>
+          </>) : <p className="mt-1 text-sm text-ink-muted">{vista ? 'Sin cuotas con deuda' : 'Calculando…'}</p>}
         </div>
-        <div className="min-w-0 bg-surface px-4 py-3"><p className="text-xs text-ink-muted">Deuda total a hoy</p><p className="num text-sm font-semibold text-ink">{vista ? money(vista.deudaTotal) : '—'}</p><p className="text-xs text-ink-muted">cuotas + mora hasta ayer</p></div>
-      </section>
+        <div className="min-w-0 bg-surface px-5 py-4"><p className="text-xs font-medium text-ink-muted">Deuda total</p><p className="num mt-1 text-sm font-semibold text-ink">{vista ? money(vista.deudaTotal) : '—'}</p><p className="mt-0.5 text-xs text-ink-muted">{cuotasConDeuda.length} {cuotasConDeuda.length === 1 ? 'cuota pendiente' : 'cuotas pendientes'}</p></div>
+      </Revela>
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_24rem] xl:items-start">
         <div className="min-w-0 space-y-6">
-          <section aria-labelledby="paso-importe" className="rounded-panel border border-line bg-surface p-5 shadow-card sm:p-6">
-            <Paso n={1} id="paso-importe" titulo="¿Cuánto paga el cliente?" detalle={vista ? `Deuda total a hoy: ${money(vista.deudaTotal)} (cuotas + mora hasta ayer)` : 'Calculando la deuda…'} />
-            <div className="mt-5 [&_input]:h-14 [&_input]:text-2xl [&_input]:font-semibold">
+          <Revela i={3} role="region" aria-labelledby="paso-importe" className="rounded-panel border border-line bg-surface p-5 shadow-card sm:p-6">
+            <Paso n={1} id="paso-importe" titulo="¿Cuánto paga el cliente?" detalle="Elige cuántas cuotas cobrar o escribe un importe." />
+            <div className="mt-5">
+              <SelectorCuotas cuotas={cuotasConDeuda} vencidas={vencidas} seleccion={soloRecibido ? null : cuotasSel} sugerida={Math.max(1, cobertura.completas)} onElegir={elegirCuotas} />
+            </div>
+            <div className="mt-4 [&_input]:h-14 [&_input]:text-2xl [&_input]:font-semibold">
               <Field label="Importe a pagar" error={excede ? `Supera la deuda hasta la cuota ${vista?.hastaCuota}: ${money(vista?.deudaHastaCuota ?? 0)}.` : undefined}>
                 <NumericInput value={soloRecibido ? confirmadoTotal : importe} onValueChange={(v) => { importeTocado.current = true; setSoloRecibido(false); setCuotasSel(null); setHastaCuota(undefined); setImporte(v); }} decimals={2} maxIntegerDigits={6} prefix="S/" placeholder="0.00" />
               </Field>
             </div>
+            {cuotasSel === null && !soloRecibido && cobertura.texto && <p role="status" className="mt-2 text-sm font-medium text-teal-ink">{cobertura.texto}</p>}
             {soloRecibido && (
               <p role="status" className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-control border border-teal/40 bg-teal-soft/50 px-3 py-2 text-sm text-ink">
                 <span><b className="font-semibold">Abono parcial:</b> esta atención registra solo lo recibido ({money(confirmadoTotal)}). La deuda restante sigue exigible.</span>
                 <button type="button" className="font-medium text-teal-ink underline underline-offset-2" onClick={() => setSoloRecibido(false)}>Volver al importe completo</button>
               </p>
-            )}
-            {cobertura && <p role="status" className="mt-2 text-sm font-medium text-teal-ink">{cobertura}</p>}
-            {cuotasConDeuda.length > 0 && (
-              <div className="mt-4" role="group" aria-label="Cuotas a pagar">
-                <p className="mb-2 text-sm font-medium text-ink">Cuotas a pagar</p>
-                <div className="flex flex-wrap gap-2">
-                  {Array.from({ length: Math.min(3, cuotasConDeuda.length - 1) }, (_, i) => i + 1).map((n) => (
-                    <button key={n} type="button" aria-pressed={cuotasSel === n} className={cn(chip, cuotasSel === n && chipActivo)} onClick={() => elegirCuotas(n)}>
-                      {n === 1 ? 'Cuota 1' : `${n} cuotas`}<b className="num ml-1.5 font-semibold">{money(totalHasta(n))}</b>
-                    </button>
-                  ))}
-                  <button type="button" aria-pressed={cuotasSel === cuotasConDeuda.length} className={cn(chip, cuotasSel === cuotasConDeuda.length && chipActivo)} onClick={() => elegirCuotas(cuotasConDeuda.length)}>
-                    Toda la deuda<b className="num ml-1.5 font-semibold">{money(totalHasta(cuotasConDeuda.length))}</b>
-                  </button>
-                </div>
-              </div>
             )}
             {errorVista && <p role="alert" className="mt-3 text-sm font-medium text-danger-ink">{errorVista}</p>}
 
@@ -282,9 +272,9 @@ export default function CobroPage() {
                 </div>
               )}
             </div>
-          </section>
+          </Revela>
 
-          <section aria-labelledby="paso-medio" className="rounded-panel border border-line bg-surface p-5 shadow-card sm:p-6">
+          <Revela i={4} role="region" aria-labelledby="paso-medio" className="rounded-panel border border-line bg-surface p-5 shadow-card sm:p-6">
             <Paso n={2} id="paso-medio" titulo="¿Con qué paga?" detalle="Puedes combinar medios en cualquier orden. Lo digital solo cuenta cuando está confirmado." />
             <div role="radiogroup" aria-label="Medio de pago" className="mt-5 grid grid-cols-3 gap-2.5">
               {MEDIOS.map(({ id: m, nombre, icono: Icono }) => {
@@ -351,10 +341,10 @@ export default function CobroPage() {
                 </ul>
               </div>
             )}
-          </section>
+          </Revela>
         </div>
 
-        <aside aria-label="Resumen del cobro" className="min-w-0 xl:sticky xl:top-24">
+        <aside aria-label="Resumen del cobro" className="min-w-0 animate-revela [animation-delay:375ms] xl:sticky xl:top-24">
           <div className="overflow-hidden rounded-panel border border-line bg-surface shadow-card">
             <div className="bg-brand px-5 py-4 text-brand-ink">
               <p className="text-xs font-medium opacity-80">Importe a pagar</p>
@@ -403,8 +393,6 @@ const MEDIOS: { id: Medio; nombre: string; icono: typeof Banknote }[] = [
   { id: 'YAPE', nombre: 'Yape', icono: Smartphone },
   { id: 'TRANSFERENCIA', nombre: 'Transferencia', icono: Landmark }
 ];
-const chipActivo = 'border-teal bg-teal-soft/60 font-medium';
-const chip = 'inline-flex h-9 items-center rounded-full border border-line bg-surface px-3.5 text-sm text-ink transition-colors hover:border-teal hover:bg-teal-soft/50 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-teal/30';
 
 function Paso({ n, id, titulo, detalle }: { n: number; id: string; titulo: string; detalle: string }) {
   return (

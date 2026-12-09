@@ -1,4 +1,4 @@
-import { CargadorMarca } from '@/components/ui/loader';
+import { PantallaSesion } from '@/components/ui/pantallas-carga';
 import { ShieldAlert, WifiOff } from 'lucide-react';
 import { useState } from 'react';
 import { BrandLockup } from '@/components/layout/brand-mark';
@@ -19,7 +19,7 @@ function Marco({ children }: { children: React.ReactNode }) {
 
 /** Mientras no se sabe si hay sesión no se pinta nada protegido (ni siquiera el esqueleto de la aplicación). */
 export function PantallaCarga() {
-  return <CargadorMarca pantalla texto="Verificando tu sesión…" className="bg-canvas" />;
+  return <PantallaSesion />;
 }
 
 export function PantallaErrorSesion() {

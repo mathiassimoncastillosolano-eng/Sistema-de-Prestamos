@@ -127,10 +127,12 @@ describe('Cobro · Yape verificado y abono parcial', () => {
     const u = userEvent.setup();
     const importe = await screen.findByLabelText(/Importe a pagar/);
     await waitFor(() => expect(importe).toHaveValue('150.00'));
-    expect(screen.getByRole('button', { name: /Cuota 1/ })).toHaveAttribute('aria-pressed', 'true');
-    await u.click(screen.getByRole('button', { name: /2 cuotas/ }));
+    expect(screen.getByRole('button', { name: '1 cuota' })).toHaveAttribute('aria-pressed', 'true');
+    await u.click(screen.getByRole('button', { name: '2 cuotas' }));
     await waitFor(() => expect(importe).toHaveValue('300.00'));
-    expect(screen.getByText('Cubre 2 cuotas completas.')).toBeInTheDocument();
+    expect(screen.getByText(/Cuotas 1 a 2/)).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'Una cuota más' }));
+    await waitFor(() => expect(importe).toHaveValue('450.00'));
     await u.clear(importe);
     await u.type(importe, '400');
     expect(await screen.findByText('Cubre 2 cuotas completas y parte de la cuota 3.')).toBeInTheDocument();

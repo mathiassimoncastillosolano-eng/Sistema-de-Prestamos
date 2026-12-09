@@ -9,7 +9,8 @@ import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Textarea } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
-import { CargadorMarca } from '@/components/ui/loader';
+import { PantallaPrestamo } from '@/components/ui/pantallas-carga';
+import { Revela } from '@/components/ui/revela';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from '@/components/ui/toast';
 import { fecha } from '@/lib/dates';
@@ -42,10 +43,6 @@ function MensajeDialog({ p, open, onOpenChange }: { p: PrestamoDetalleApi; open:
       <Textarea id="msg-env" rows={5} readOnly value={msg} />
     </Modal>
   );
-}
-
-function Cargando() {
-  return <CargadorMarca texto="Cargando préstamo…" className="min-h-[60vh]" />;
 }
 
 /**
@@ -96,7 +93,7 @@ export default function LoanDetailPage() {
           : <Button variant="primary" onClick={() => setIntento((n) => n + 1)}>Reintentar</Button>} />
     );
   }
-  if (!p) return <Cargando />;
+  if (!p) return <PantallaPrestamo />;
 
   const cuotaAbierta = filas.find((c) => c.numero === numeroCuota) ?? null;
   const kpis = [
@@ -110,7 +107,7 @@ export default function LoanDetailPage() {
 
   return (
     <>
-      <PageHeader back={{ to: '/prestamos', label: 'Préstamos' }}
+      <Revela i={0}><PageHeader back={{ to: '/prestamos', label: 'Préstamos' }}
         title={<span className="flex flex-wrap items-center gap-x-3 gap-y-1">{codigoPrestamo(p.numero)}<SenalBadge senal={p.senal} className="text-[0.8125rem]" /><EtiquetaJudicial situacion={p.situacionJudicial} /></span>}
         description={<><Link to={`/clientes/${p.clienteId}`} className="font-medium text-teal-ink hover:underline">{p.clienteNombre}</Link> · {p.agenciaNombre} · Asesor {p.asesorNombre}</>}
         actions={<>
@@ -121,7 +118,7 @@ export default function LoanDetailPage() {
           <Button onClick={() => void descargar(datosPdfRegistrado(p))} loading={generando}><FileDown className="size-4" />Descargar cronograma PDF</Button>
           <BotonesContrato id={p.id} acciones={acciones} />
           <Button onClick={() => setMensaje(true)}><MessageSquareText className="size-4" />Mensaje para el cliente</Button>
-        </>} />
+        </>} /></Revela>
 
       {!p.puedeOperar && (
         <p role="note" className="mb-4 flex items-center gap-2 rounded-control bg-info-soft px-3 py-2 text-sm text-info-ink"><Eye className="size-4 shrink-0" aria-hidden />Solo consulta: registrar cobros y vouchers requiere ser asesor de la sucursal {p.agenciaNombre}.</p>
@@ -133,7 +130,7 @@ export default function LoanDetailPage() {
         </p>
       )}
 
-      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-card border border-line bg-line shadow-card lg:grid-cols-6">
+      <Revela i={2} className="grid grid-cols-2 gap-px overflow-hidden rounded-card border border-line bg-line shadow-card lg:grid-cols-6">
         {kpis.map((k) => (
           <div key={k.label} className={"bg-surface p-4 sm:p-5"}>
             <p className="text-[0.8125rem] text-ink-muted">{k.label}</p>
@@ -141,10 +138,10 @@ export default function LoanDetailPage() {
             <p className="mt-1 text-xs text-ink-muted">{k.pie}</p>
           </div>
         ))}
-      </div>
+      </Revela>
 
       <div className="mt-5 grid gap-5 lg:grid-cols-2 [&>*]:min-w-0">
-        <Card>
+        <Revela i={3}><Card>
           <CardHeader title="Condiciones" className="pb-2" />
           <CardBody className="pt-0">
             <DefinitionList items={[
@@ -159,8 +156,8 @@ export default function LoanDetailPage() {
               { label: 'Observaciones', value: p.observaciones || '—' }
             ]} />
           </CardBody>
-        </Card>
-        <Card>
+        </Card></Revela>
+        <Revela i={4}><Card>
           <CardHeader title="Historial administrativo" description="Eventos registrados por el sistema para este préstamo" className="pb-2" />
           <CardBody className="pt-1">
             {p.historial.length === 0
@@ -172,10 +169,10 @@ export default function LoanDetailPage() {
                   </li>
                 ))}</ul>}
           </CardBody>
-        </Card>
+        </Card></Revela>
       </div>
 
-      <Card className="mt-5 overflow-hidden">
+      <Revela i={5}><Card className="mt-5 overflow-hidden">
         <CardHeader title="Pagos registrados" description="Operaciones simuladas: no movieron dinero real. Cada pago tiene su comprobante." className="pb-3" />
         <CardBody className="pt-0">
           {errorPagos && <p role="alert" className="text-sm text-danger-ink">No se pudo cargar el historial de pagos.</p>}
@@ -195,12 +192,12 @@ export default function LoanDetailPage() {
             </ul>
           )}
         </CardBody>
-      </Card>
+      </Card></Revela>
 
-      <Card className="mt-5 overflow-hidden">
+      <Revela i={6}><Card className="mt-5 overflow-hidden">
         <CardHeader title="Cronograma de cuotas" description={`${p.plazoMeses} cuotas · abre una cuota para ver su detalle`} className="pb-4" />
         <ScheduleTable filas={filas} totales={{ capital: p.capital, intereses: p.totalIntereses, total: p.totalContractual }} conEstado onSelect={setNumeroCuota} />
-      </Card>
+      </Card></Revela>
 
       <VisorContratoPrestamo acciones={acciones} />
       <CuotaDialog cuota={cuotaAbierta} totalCuotas={p.plazoMeses} onClose={() => setNumeroCuota(null)} />

@@ -1,7 +1,7 @@
 import type { ComponentProps } from 'react';
 import { cn } from '@/lib/utils';
 
-/** Esqueleto con un brillo que lo recorre (sensación de contenido que está llegando). */
+/** Esqueleto premium: base que respira y un destello que lo recorre. Decorativo (el contenedor anuncia la carga). */
 export function Skeleton({ className, ...props }: ComponentProps<'div'>) {
-  return <div aria-hidden className={cn('skeleton-brillo animate-shimmer rounded-lg bg-line-strong/35', className)} {...props} />;
+  return <div aria-hidden className={cn('sk rounded-lg bg-line-strong/35', className)} {...props} />;
 }

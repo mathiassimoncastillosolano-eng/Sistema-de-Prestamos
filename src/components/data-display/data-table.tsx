@@ -5,6 +5,7 @@ import {
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
+import { Revela } from '@/components/ui/revela';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useMediaQuery } from '@/hooks/use-media-query';
 import { cn, normalizar } from '@/lib/utils';
@@ -61,9 +62,20 @@ export function DataTable<T>({ data, columns, getRowId, textoBusqueda, busqueda 
 
   if (cargando) {
     return (
-      <div className="space-y-3 p-5" role="status" aria-label={`Cargando ${unidad}`}>
-        <div className="flex items-center gap-3 pb-1 text-sm font-medium text-ink-muted"><span aria-hidden className="size-5 animate-orbit rounded-full border-2 border-line border-t-teal" />Cargando {unidad}…</div>
-        {Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-12 w-full" />)}
+      <div role="status" aria-busy="true" aria-live="polite" aria-label={`Cargando ${unidad}`}>
+        <span className="sr-only">Cargando {unidad}…</span>
+        <div aria-hidden className="flex items-center gap-4 border-b border-line bg-surface-2/70 px-5 py-3">
+          <Skeleton className="h-3.5 w-24" /><Skeleton className="hidden h-3.5 w-20 sm:block" /><Skeleton className="hidden h-3.5 w-20 md:block" /><Skeleton className="ml-auto h-3.5 w-16" />
+        </div>
+        <div className="divide-y divide-line">
+          {Array.from({ length: 7 }, (_, i) => (
+            <Revela key={i} i={i * 0.6} aria-hidden className="flex items-center gap-4 px-5 py-3.5">
+              <Skeleton className="size-9 shrink-0 rounded-full" />
+              <div className="min-w-0 flex-1 space-y-2"><Skeleton className={i % 3 === 0 ? 'h-4 w-2/5' : i % 3 === 1 ? 'h-4 w-1/3' : 'h-4 w-1/2'} /><Skeleton className="h-3 w-1/4" /></div>
+              <Skeleton className="hidden h-4 w-20 sm:block" /><Skeleton className="hidden h-4 w-24 md:block" /><Skeleton className="h-6 w-20 rounded-full" />
+            </Revela>
+          ))}
+        </div>
       </div>
     );
   }

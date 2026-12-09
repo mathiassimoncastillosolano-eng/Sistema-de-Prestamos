@@ -3,7 +3,8 @@ import { TriangleAlert, X } from 'lucide-react';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { Sheet } from '@/components/ui/sheet';
-import { BarraCarga, CargadorMarca } from '@/components/ui/loader';
+import { BarraCarga } from '@/components/ui/loader';
+import { PantallaModulo } from '@/components/ui/pantallas-carga';
 import { useFallosAlmacenamiento } from '@/hooks/use-db';
 import { STORAGE_KEYS } from '@/lib/config';
 import { DUR, EASE } from '@/lib/motion';
@@ -15,9 +16,9 @@ import { DesktopSidebar, SidebarContent } from './sidebar';
 
 export function PageFallback() {
   return (
-    <div aria-label="Cargando pantalla">
+    <div>
       <BarraCarga className="mb-6" />
-      <CargadorMarca texto="Cargando módulo…" className="min-h-[50vh]" />
+      <PantallaModulo etiqueta="Cargando módulo…" />
     </div>
   );
 }
