@@ -5,7 +5,8 @@ import type { SenalApi } from '@/services/prestamos-api';
 /*
  * Señales de cobranza. El color NUNCA va solo: cada señal lleva un icono de forma distinta y un texto, y los tonos salen de
  * los tokens semánticos (claro y oscuro). Cuota: negro = pagada completa · rojo = vencida con saldo · amarillo = vence hoy ·
- * verde = vence esta semana (lunes–domingo, Lima) · neutro = el resto. Préstamo: negro > rojo > amarillo > verde > neutro.
+ * verde = vence esta semana (lunes–domingo, Lima) · neutro = el resto. Préstamo: rojo > amarillo > verde > negro > neutro;
+ * negro = todo pagado o, si sigue vigente, ya pagó la cuota de este mes.
  */
 const TONOS: Record<SenalApi, { clase: string; icono: typeof Clock }> = {
   NEGRO: { clase: 'border-transparent bg-ink text-canvas', icono: CircleCheck },
@@ -22,13 +23,17 @@ export const TEXTO_SENAL_PRESTAMO: Record<SenalApi, string> = {
   NEGRO: 'Pagado', ROJO: 'Con atraso', AMARILLO: 'Vence hoy', VERDE: 'Vence esta semana', NEUTRO: 'Al día'
 };
 
-export function SenalBadge({ senal, tipo = 'prestamo', className }: { senal: SenalApi; tipo?: 'prestamo' | 'cuota'; className?: string }) {
+export function SenalBadge({ senal, tipo = 'prestamo', texto, className }: { senal: SenalApi; tipo?: 'prestamo' | 'cuota'; texto?: string; className?: string }) {
   const t = TONOS[senal];
   const Icono = t.icono;
-  const texto = (tipo === 'cuota' ? TEXTO_SENAL_CUOTA : TEXTO_SENAL_PRESTAMO)[senal];
+  texto ??= (tipo === 'cuota' ? TEXTO_SENAL_CUOTA : TEXTO_SENAL_PRESTAMO)[senal];
   return (
     <span data-senal={senal} className={cn('inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium leading-5', t.clase, className)}>
       <Icono className="size-3.5 shrink-0" aria-hidden />{texto}
     </span>
   );
 }
+
+/** Un préstamo negro que sigue vigente no está pagado del todo: solo pagó la cuota de este mes. */
+export const textoSenalPrestamo = (senal: SenalApi, estado: string) =>
+  senal === 'NEGRO' && estado !== 'Cancelado' ? 'Pagó la cuota del mes' : TEXTO_SENAL_PRESTAMO[senal];

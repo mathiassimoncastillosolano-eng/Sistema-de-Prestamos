@@ -7,6 +7,7 @@ import com.nexora.backend.pagos.dominio.CalculadoraMora.Situacion;
 import com.nexora.backend.pagos.dominio.Dinero;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.time.temporal.ChronoUnit;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
@@ -35,7 +36,8 @@ import java.util.Map;
  * Cuota: NEGRO pagada por completo · ROJO vencida con saldo · AMARILLO vence hoy · VERDE vence en la semana actual
  * (sin ser vencida ni vencer hoy) · NEUTRO los demás.
  * Préstamo, por prioridad: NEGRO totalmente pagado · ROJO alguna cuota vencida con saldo · AMARILLO sin atrasos y con
- * una cuota que vence hoy · VERDE sin anteriores y con vencimiento esta semana · NEUTRO el resto.
+ * una cuota que vence hoy · VERDE sin anteriores y con vencimiento esta semana · NEGRO si no queda nada de lo anterior
+ * y ya pagó la cuota de este mes (el amarillo o verde pasa a negro al pagarse) · NEUTRO el resto.
  */
 public final class EvaluadorCartera {
 
@@ -161,6 +163,7 @@ public final class EvaluadorCartera {
         int pagadas = 0;
         boolean venceHoy = false;
         boolean venceEstaSemana = false;
+        boolean pagoLaDelMes = false;
 
         for (CuotaGuardada g : guardadas) {
             List<Abono> suyos = abonos.getOrDefault(g.numero(), List.of());
@@ -182,6 +185,9 @@ public final class EvaluadorCartera {
             total = total.add(g.importeCuota());
             if (pagada) {
                 pagadas++;
+                if (YearMonth.from(g.fechaVencimiento()).equals(YearMonth.from(hoy))) {
+                    pagoLaDelMes = true;
+                }
             } else {
                 capitalAbierto = capitalAbierto.add(capitalPend);
                 importeAbierto = importeAbierto.add(importePendiente);
@@ -205,7 +211,18 @@ public final class EvaluadorCartera {
             return new Evaluacion(PRESTAMO_CANCELADO, total, CERO, CERO, null, 0, List.copyOf(cuotas), CERO, SENAL_NEGRO);
         }
         String estado = vencidas > 0 ? PRESTAMO_EN_MORA : PRESTAMO_VIGENTE;
-        String senal = vencidas > 0 ? SENAL_ROJO : venceHoy ? SENAL_AMARILLO : venceEstaSemana ? SENAL_VERDE : SENAL_NEUTRO;
+        String senal;
+        if (vencidas > 0) {
+            senal = SENAL_ROJO;
+        } else if (venceHoy) {
+            senal = SENAL_AMARILLO;
+        } else if (venceEstaSemana) {
+            senal = SENAL_VERDE;
+        } else if (pagoLaDelMes) {
+            senal = SENAL_NEGRO;
+        } else {
+            senal = SENAL_NEUTRO;
+        }
         return new Evaluacion(estado, total, capitalAbierto, importeAbierto, proximo, vencidas, List.copyOf(cuotas), moraTotal, senal);
     }
 }
