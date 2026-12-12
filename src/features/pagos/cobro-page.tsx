@@ -1,4 +1,4 @@
-import { Banknote, ChevronDown, CircleCheck, CircleX, CreditCard, Hourglass, Plus, RotateCcw, Smartphone, TriangleAlert, Landmark } from 'lucide-react';
+import { Banknote, ChevronDown, CircleCheck, CircleX, CreditCard, Hourglass, MonitorSmartphone, Plus, RotateCcw, Smartphone, TriangleAlert, Landmark } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { PageHeader } from '@/components/layout/page-header';
@@ -20,6 +20,12 @@ import { AvisoExtrajudicial, clienteEsExtrajudicial, esRechazoExtrajudicial } fr
 import { AvisoSimulacion, Linea, PagoConfirmado, QrDemo, TablaAplicacion } from './piezas';
 import { SelectorCuotas } from './selector-cuotas';
 import { EtiquetaProcedencia, PanelYape } from './yape-panel';
+import { crearEmisor, type EstadoPantallaCliente } from './canal-cliente';
+
+/** Abre la pantalla del cliente en otra ventana (para el segundo monitor o la laptop volteada). */
+function abrirPantallaCliente() {
+  window.open(`${window.location.pathname}#/pantalla-cliente`, 'pantalla-cliente', 'popup,width=1100,height=720');
+}
 
 const r2 = (n: number) => Math.round((Number.isFinite(n) ? n : 0) * 100) / 100;
 const num = (v: number) => (Number.isFinite(v) ? v : 0);
@@ -150,6 +156,24 @@ export default function CobroPage() {
     pagosApi.yapeReceptor(id).then((i) => { if (vigente) setYapeInfo(i); }).catch(() => { if (vigente) setYapeInfo(null); });
     return () => { vigente = false; };
   }, [id, cobro?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Pantalla del cliente: cada cambio del cobro se le envía a la otra ventana.
+  const estadoCliente = useMemo<EstadoPantallaCliente | null>(() => {
+    if (!prestamo || !(imp > 0)) return null;
+    const fase = resultado ? 'REGISTRADO' : diferencia <= 0 ? 'RECIBIDO' : 'ESPERANDO';
+    return {
+      cliente: prestamo.clienteNombre, agencia: prestamo.agenciaNombre, monto: imp, falta: Math.max(diferencia, 0), medio,
+      qrTexto: yapeInfo?.qrTexto ?? null, fase, comprobante: resultado?.comprobante ?? null
+    };
+  }, [prestamo, imp, diferencia, medio, yapeInfo, resultado]);
+  const estadoClienteRef = useRef(estadoCliente);
+  estadoClienteRef.current = estadoCliente;
+  const emisor = useRef<ReturnType<typeof crearEmisor> | null>(null);
+  useEffect(() => {
+    emisor.current = crearEmisor(() => estadoClienteRef.current);
+    return () => emisor.current?.cerrar();
+  }, []);
+  useEffect(() => { emisor.current?.enviar(); }, [estadoCliente]);
 
   // Vista previa en el servidor (mora → cuota por cuota) con el importe y el tope de cuota elegidos.
   useEffect(() => {
@@ -312,7 +336,8 @@ export default function CobroPage() {
 
   return (
     <>
-      <Revela i={0}><PageHeader back={{ to: `/prestamos/${id}`, label: codigoPrestamo(prestamo.numero) }} title={`Cobro · ${codigoPrestamo(prestamo.numero)}`} /></Revela>
+      <Revela i={0}><PageHeader back={{ to: `/prestamos/${id}`, label: codigoPrestamo(prestamo.numero) }} title={`Cobro · ${codigoPrestamo(prestamo.numero)}`}
+        actions={<Button onClick={abrirPantallaCliente}><MonitorSmartphone className="size-4" aria-hidden />Pantalla del cliente</Button>} /></Revela>
       {cobro.modoVerificacion === 'REAL' ? (
         <p role="note" className="mb-6 rounded-control border border-line bg-surface-2/60 px-3 py-2 text-sm text-ink-muted">
           <b className="font-semibold text-ink">Yape verificado con NotiPagos.</b> {cobro.aviso || 'Es evidencia de notificaciones recibidas: no es conciliación bancaria certificada ni garantía antifraude.'} La transferencia sigue siendo simulada.

@@ -7,6 +7,7 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import LoginPage from '@/features/auth/login-page';
 import { PantallaCarga, PantallaErrorSesion, PantallaRolNoReconocido } from '@/features/auth/session-screens';
 import NotFoundPage from '@/features/not-found';
+import PantallaClientePage from '@/features/pagos/pantalla-cliente-page';
 import { AuthProvider, useAuth } from '@/hooks/use-auth';
 import { rutaInicio, type Modulo } from '@/lib/permissions';
 import { ThemeProvider } from '@/hooks/use-theme';
@@ -46,6 +47,8 @@ function Rutas() {
 
   return (
     <Routes>
+      {/* Ventana que mira el cliente: sin menú ni cabecera, solo el monto y cómo pagar. */}
+      <Route path="pantalla-cliente" element={<PantallaClientePage />} />
       <Route element={<AppShell />}>
         <Route index element={<Inicio />} />
         <Route element={<Protegida modulo="clientes" />}>

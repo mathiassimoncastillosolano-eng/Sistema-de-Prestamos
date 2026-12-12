@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils';
 import type { CobroApi, ComponenteApi, ResultadoVerificacion, VerificacionYapeApi, YapeReceptorApi } from '@/services/pagos-api';
 
 /** QR real: solo se dibuja el texto que el servidor entregó desde la configuración autorizada del receptor. */
-function QrReal({ texto, className }: { texto: string; className?: string }) {
+export function QrReal({ texto, className }: { texto: string; className?: string }) {
   const svg = useMemo(() => {
     const q = qrcode(0, 'M');
     q.addData(texto);
