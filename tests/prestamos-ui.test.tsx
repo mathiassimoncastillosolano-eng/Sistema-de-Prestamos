@@ -181,6 +181,31 @@ describe('Listado de préstamos', () => {
     });
   });
 
+  it('un préstamo vigente que ya pagó la cuota del mes se ve en negro, sin decir que está pagado del todo', async () => {
+    const { SenalBadge, textoSenalPrestamo } = await import('@/features/loans/senal');
+    render(<><SenalBadge senal="NEGRO" texto={textoSenalPrestamo('NEGRO', 'Vigente')} /><SenalBadge senal="NEGRO" texto={textoSenalPrestamo('NEGRO', 'Cancelado')} /></>);
+    expect(screen.getByText('Pagó la cuota del mes').closest('[data-senal]')).toHaveAttribute('data-senal', 'NEGRO');
+    expect(screen.getByText('Pagado')).toBeInTheDocument();
+  });
+
+  it('los pagados de otra sucursal no se ven al inicio, pero el buscador sí los encuentra', async () => {
+    await conEscritorio(async () => {
+      montar('#/prestamos');
+      const u = userEvent.setup();
+      const tabla = await screen.findByRole('table', { name: 'Listado de préstamos' });
+      expect(within(tabla).queryByText('PR-1003')).not.toBeInTheDocument();
+
+      await u.type(screen.getByRole('searchbox', { name: 'Buscar préstamos' }), 'Norte Pagado');
+      const encontrada = await screen.findByText('PR-1003');
+      expect(within(screen.getByRole('table', { name: 'Listado de préstamos' })).getByText('Cliente Norte Pagado')).toBeInTheDocument();
+      expect(encontrada).toBeInTheDocument();
+      expect(screen.getByText(/búsqueda en todos los préstamos/)).toBeInTheDocument();
+
+      await u.clear(screen.getByRole('searchbox', { name: 'Buscar préstamos' }));
+      await waitFor(() => expect(screen.queryByText('PR-1003')).not.toBeInTheDocument());
+    });
+  });
+
   it('no muestra indicadores (KPI) y ofrece «Todas las agencias»', async () => {
     montar('#/prestamos');
     const u = userEvent.setup();

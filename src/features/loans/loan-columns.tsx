@@ -4,7 +4,7 @@ import { fecha } from '@/lib/dates';
 import { money } from '@/lib/format';
 import type { PrestamoListadoApi } from '@/services/prestamos-api';
 import { BadgeExtrajudicial } from './extrajudicial';
-import { SenalBadge } from './senal';
+import { SenalBadge, textoSenalPrestamo } from './senal';
 import { MenuAccionesPrestamo } from './loan-actions';
 import { codigoPrestamo } from './loan-utils';
 import type { useAccionesPrestamo } from './use-contrato';
@@ -70,7 +70,7 @@ export function columnasPrestamo(acciones: ReturnType<typeof useAccionesPrestamo
       sortingFn: (a, b) => ORDEN_SENAL.indexOf(a.original.senal) - ORDEN_SENAL.indexOf(b.original.senal),
       cell: ({ row: { original: p } }) => (
         <div className="flex flex-col items-start gap-1">
-          {p.situacionJudicial === 'EXTRAJUDICIAL' ? <BadgeExtrajudicial /> : <SenalBadge senal={p.senal} />}
+          {p.situacionJudicial === 'EXTRAJUDICIAL' ? <BadgeExtrajudicial /> : <SenalBadge senal={p.senal} texto={textoSenalPrestamo(p.senal, p.estado)} />}
           {p.cuotasVencidas > 0 && <span className="num text-xs text-ink-muted">{plural(p.cuotasVencidas)}</span>}
         </div>
       )
@@ -93,7 +93,7 @@ export function TarjetaPrestamo({ p, acciones }: { p: PrestamoListadoApi; accion
           <p className="truncate text-sm text-ink">{p.clienteNombre}</p>
           <p className="num truncate text-xs text-ink-muted">{p.clienteTipoDocumento} {p.clienteNumeroDocumento}</p>
         </div>
-        {p.situacionJudicial === 'EXTRAJUDICIAL' ? <BadgeExtrajudicial className="shrink-0" /> : <SenalBadge senal={p.senal} className="shrink-0" />}
+        {p.situacionJudicial === 'EXTRAJUDICIAL' ? <BadgeExtrajudicial className="shrink-0" /> : <SenalBadge senal={p.senal} texto={textoSenalPrestamo(p.senal, p.estado)} className="shrink-0" />}
       </div>
       <dl className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-sm">
         <div><dt className="text-xs text-ink-muted">Capital</dt><dd className="num text-ink">{money(p.capital)}</dd></div>

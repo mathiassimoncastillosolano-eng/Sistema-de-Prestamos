@@ -52,6 +52,7 @@ function Campo({ titulo, children, className }: { titulo: string; children: Reac
  * Nada se esconde sin avisar: arriba siempre se lee qué sucursal y período se ven y cuántos préstamos quedan fuera, y
  * «Todos los préstamos» muestra también pagados, futuros y extrajudiciales. El período filtra VENCIMIENTOS, no la fecha en
  * que se creó el préstamo. Ver otra sucursal es solo consulta: cobrar y registrar vouchers exige ser asesor de esa sucursal.
+ * Al escribir en el buscador se busca en todo: todas las agencias, pagados y extrajudiciales incluidos.
  */
 export default function LoansPage() {
   const navigate = useNavigate();
@@ -67,21 +68,27 @@ export default function LoansPage() {
   const [agenciaId, setAgenciaId] = useState<string | undefined>(undefined);
   const [periodo, setPeriodo] = useState<string | undefined>(undefined);
   const [alcance, setAlcance] = useState<Alcance>('CARTERA');
+  const buscando = q.trim() !== '';
 
   useEffect(() => {
     let vigente = true;
     setError(null);
     const filtro = { periodo, alcance, soloMios: solo };
-    (agenciaId === TODAS ? prestamosApi.listarTodasLasAgencias(filtro) : prestamosApi.listar({ ...filtro, agenciaId }))
+    let pedido;
+    if (buscando) pedido = prestamosApi.listarTodasLasAgencias({ alcance: 'TODOS', soloMios: solo });
+    else if (agenciaId === TODAS) pedido = prestamosApi.listarTodasLasAgencias(filtro);
+    else pedido = prestamosApi.listar({ ...filtro, agenciaId });
+    pedido
       .then((l) => { if (vigente) setDatos(l); })
       .catch((e: unknown) => { if (vigente) setError(e instanceof PrestamoApiError ? e.message : 'No se pudo cargar el listado de préstamos.'); });
     return () => { vigente = false; };
-  }, [intento, agenciaId, periodo, alcance, solo]);
+  }, [intento, agenciaId, periodo, alcance, solo, buscando]);
 
   /* Los extrajudiciales tienen su propio estado: no cuentan en los indicadores ni en los demás filtros. */
   const todas = useMemo(() => marcarExtrajudiciales(datos?.prestamos ?? [], datos?.fechaCorte), [datos]);
   const extrajudiciales = useMemo(() => todas.filter((p) => p.situacionJudicial === 'EXTRAJUDICIAL'), [todas]);
-  const filas = useMemo(() => todas.filter((p) => p.situacionJudicial !== 'EXTRAJUDICIAL'), [todas]);
+  /* Si el usuario busca, los extrajudiciales salen junto con el resto para que los encuentre. */
+  const filas = useMemo(() => (buscando ? todas : todas.filter((p) => p.situacionJudicial !== 'EXTRAJUDICIAL')), [todas, buscando]);
   const verJudicial = senal === 'EXTRAJUDICIAL';
   const hayFiltros = !!q || solo || senal !== 'todos' || alcance !== 'CARTERA';
   const filtros = useMemo(() => (senal === 'todos' || senal === 'EXTRAJUDICIAL' ? [] : [{ id: 'estado', value: senal }]), [senal]);
@@ -97,7 +104,7 @@ export default function LoansPage() {
   const todasLasAgencias = !!datos && datos.agenciaId === null;
   const hayCambios = !!q || solo || senal !== 'todos' || alcance !== 'CARTERA' || agenciaId !== undefined || periodo !== undefined;
   const limpiar = () => {
-    if (solo || alcance !== 'CARTERA' || agenciaId !== undefined || periodo !== undefined) setDatos(null);
+    if (buscando || solo || alcance !== 'CARTERA' || agenciaId !== undefined || periodo !== undefined) setDatos(null);
     setQ(''); setSolo(false); setSenal('todos'); setAlcance('CARTERA'); setAgenciaId(undefined); setPeriodo(undefined);
   };
 
@@ -111,7 +118,8 @@ export default function LoansPage() {
         <div className="space-y-4 p-4 sm:p-5">
           <div className="flex flex-wrap items-center gap-3">
             <div className="min-w-[14rem] flex-1 [&_input]:h-12 [&_input]:text-base">
-              <Input type="search" aria-label="Buscar préstamos" placeholder="Buscar por código, cliente o documento" prefix={<Search className="size-5 text-teal-ink" />} value={q} onChange={(e) => setQ(e.target.value)} />
+              <Input type="search" aria-label="Buscar préstamos" placeholder="Buscar por código, cliente o documento" prefix={<Search className="size-5 text-teal-ink" />} value={q}
+                onChange={(e) => { if ((e.target.value.trim() !== '') !== buscando) setDatos(null); setQ(e.target.value); }} />
             </div>
             {hayCambios && (
               <Button variant="ghost" onClick={limpiar} className="animate-pop"><FilterX className="size-4" aria-hidden />Limpiar filtros</Button>
@@ -163,7 +171,7 @@ export default function LoansPage() {
       </div>
 
       <p aria-live="polite" className="mb-3 min-h-5 text-sm text-ink-muted">
-        {datos && <><b className="num font-semibold text-ink">{(verJudicial ? extrajudiciales : filas.filter((p) => senal === 'todos' || p.senal === senal)).length}</b> en {todasLasAgencias ? 'todas las agencias' : datos.agenciaNombre} · {datos.alcance === 'CARTERA' ? <>vencimientos de {nombreMes(datos.periodo)} y morosos</> : 'todos los préstamos'}</>}
+        {datos && <><b className="num font-semibold text-ink">{(verJudicial ? extrajudiciales : filas.filter((p) => senal === 'todos' || p.senal === senal)).length}</b> en {todasLasAgencias ? 'todas las agencias' : datos.agenciaNombre} · {buscando ? 'búsqueda en todos los préstamos (pagados y extrajudiciales incluidos)' : datos.alcance === 'CARTERA' ? <>vencimientos de {nombreMes(datos.periodo)} y morosos</> : 'todos los préstamos'}</>}
       </p>
 
       {datos && (todasLasAgencias || !datos.puedeOperar) && (
@@ -200,7 +208,7 @@ export default function LoansPage() {
           <button type="button" onClick={() => { setDatos(null); setAlcance('TODOS'); }} className="font-medium text-teal-ink underline-offset-2 hover:underline">Ver todos</button>
         </p>
       )}
-      {!verJudicial && extrajudiciales.length > 0 && !error && (
+      {!verJudicial && !buscando && extrajudiciales.length > 0 && !error && (
         <p className="mt-2 flex flex-wrap items-center gap-x-2 text-sm text-ink-muted">
           <Scale className="size-3.5" aria-hidden /><span className="num">{extrajudiciales.length}</span> {extrajudiciales.length === 1 ? 'préstamo extrajudicial se muestra aparte.' : 'préstamos extrajudiciales se muestran aparte.'}
           <button type="button" onClick={() => setSenal('EXTRAJUDICIAL')} className="font-medium text-teal-ink underline-offset-2 hover:underline">Ver extrajudiciales</button>

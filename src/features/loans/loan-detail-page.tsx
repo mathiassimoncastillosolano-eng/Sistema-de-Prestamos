@@ -18,7 +18,7 @@ import { money } from '@/lib/format';
 import { pagosApi, type PagoListadoApi } from '@/services/pagos-api';
 import { useDescargaComprobante } from '@/features/pagos/piezas';
 import { AvisoExtrajudicial, BadgeExtrajudicial, useExtrajudicial } from './extrajudicial';
-import { SenalBadge } from './senal';
+import { SenalBadge, textoSenalPrestamo } from './senal';
 import { PrestamoApiError, prestamosApi, type PrestamoDetalleApi } from '@/services/prestamos-api';
 import { CuotaDialog } from './cuota-dialog';
 import { BotonesContrato, VisorContratoPrestamo } from './loan-actions';
@@ -110,7 +110,7 @@ export default function LoanDetailPage() {
   return (
     <>
       <Revela i={0}><PageHeader back={{ to: '/prestamos', label: 'Préstamos' }}
-        title={<span className="flex flex-wrap items-center gap-x-3 gap-y-1">{codigoPrestamo(p.numero)}{judicial ? <BadgeExtrajudicial className="text-[0.8125rem]" /> : <SenalBadge senal={p.senal} className="text-[0.8125rem]" />}</span>}
+        title={<span className="flex flex-wrap items-center gap-x-3 gap-y-1">{codigoPrestamo(p.numero)}{judicial ? <BadgeExtrajudicial className="text-[0.8125rem]" /> : <SenalBadge senal={p.senal} texto={textoSenalPrestamo(p.senal, p.estado)} className="text-[0.8125rem]" />}</span>}
         description={<><Link to={`/clientes/${p.clienteId}`} className="font-medium text-teal-ink hover:underline">{p.clienteNombre}</Link> · {p.agenciaNombre} · Asesor {p.asesorNombre}</>}
         actions={<>
           {p.puedeOperar && p.estado !== 'Cancelado' && judicial === false && <>

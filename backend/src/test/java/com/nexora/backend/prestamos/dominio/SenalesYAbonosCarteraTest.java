@@ -71,6 +71,28 @@ class SenalesYAbonosCarteraTest {
     }
 
     @Test
+    void elPrestamoQueEraAmarilloOVerdePasaANegroAlPagarLaCuotaDelMes() {
+        List<CuotaGuardada> venceHoy = List.of(cuota(1, HOY, "PENDIENTE"), cuota(2, HOY.plusDays(30), "PENDIENTE"));
+        assertEquals("AMARILLO", EvaluadorCartera.evaluar("Vigente", venceHoy, HOY).senal());
+        Map<Integer, List<Abono>> pagoHoy = Map.of(1, List.of(new Abono(HOY, d("0.00"), d("100.00"), false)));
+        Evaluacion pagado = EvaluadorCartera.evaluar("Vigente", venceHoy, pagoHoy, HOY);
+        assertEquals("NEGRO", pagado.senal());
+        assertEquals("Vigente", pagado.estado()); // sigue vigente: solo pagó la cuota del mes
+
+        List<CuotaGuardada> semana = List.of(cuota(1, HOY.plusDays(2), "PENDIENTE"), cuota(2, HOY.plusDays(32), "PENDIENTE"));
+        assertEquals("VERDE", EvaluadorCartera.evaluar("Vigente", semana, HOY).senal());
+        Map<Integer, List<Abono>> adelantado = Map.of(1, List.of(new Abono(HOY, d("0.00"), d("100.00"), false)));
+        assertEquals("NEGRO", EvaluadorCartera.evaluar("Vigente", semana, adelantado, HOY).senal());
+
+        // Un abono parcial no basta: sigue amarillo.
+        Map<Integer, List<Abono>> parcial = Map.of(1, List.of(new Abono(HOY, d("0.00"), d("40.00"), false)));
+        assertEquals("AMARILLO", EvaluadorCartera.evaluar("Vigente", venceHoy, parcial, HOY).senal());
+        // Si la cuota pagada es de otro mes, no hay nada que mostrar en negro este mes.
+        List<CuotaGuardada> mesPasado = List.of(cuota(1, HOY.minusDays(20), "PAGADA"), cuota(2, HOY.plusDays(25), "PENDIENTE"));
+        assertEquals("NEUTRO", EvaluadorCartera.evaluar("Vigente", mesPasado, HOY).senal());
+    }
+
+    @Test
     void prioridadDelPrestamo() {
         // Todo pagado → negro.
         List<CuotaGuardada> todas = List.of(cuota(1, HOY.minusDays(5), "PAGADA"), cuota(2, HOY.plusDays(1), "PAGADA"));
