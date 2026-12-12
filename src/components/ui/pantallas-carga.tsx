@@ -151,20 +151,3 @@ export function PantallaModulo({ etiqueta = 'Cargando…', anidada }: { etiqueta
     </Escena>
   );
 }
-
-/** Verificación de sesión: solo formas neutras (la estructura de la app, sin datos ni rutas protegidas). */
-export function PantallaSesion({ etiqueta = 'Verificando tu sesión…' }: { etiqueta?: string }) {
-  return (
-    <div role="status" aria-busy="true" aria-live="polite" aria-label={etiqueta} className="flex min-h-dvh bg-canvas">
-      <span className="sr-only">{etiqueta}</span>
-      <aside aria-hidden className="hidden w-80 shrink-0 space-y-4 bg-side p-6 lg:block">
-        <Revela i={0} className="flex items-center gap-3"><Skeleton className="size-11 rounded-xl bg-white/15" /><Skeleton className="h-5 w-28 bg-white/15" /></Revela>
-        {[1, 2, 3, 4].map((k) => <Revela key={k} i={k}><Skeleton className="h-11 w-full rounded-control bg-white/10" /></Revela>)}
-      </aside>
-      <div className="min-w-0 flex-1">
-        <Revela i={1} className="flex h-20 items-center justify-between border-b border-line bg-surface px-6"><Skeleton className="h-5 w-32" /><Skeleton className="h-10 w-56 rounded-full" /></Revela>
-        <div className="p-6 sm:p-8"><PantallaModulo anidada /></div>
-      </div>
-    </div>
-  );
-}

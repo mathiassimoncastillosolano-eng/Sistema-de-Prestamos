@@ -1,3 +1,4 @@
+import { AvisoExtrajudicial } from '@/features/loans/extrajudicial';
 import { PantallaCliente } from '@/components/ui/pantallas-carga';
 import { Revela } from '@/components/ui/revela';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -293,7 +294,8 @@ export default function ClientDetailPage() {
         title={<span className="flex flex-wrap items-center gap-x-3 gap-y-1">{cliente.nombre}<StatusBadge estado={cliente.estado} /></span>}
         actions={<Button variant="primary" onClick={nuevaSolicitud} disabled={!puedeSolicitar}><FilePlus2 className="size-4" />Nueva solicitud</Button>} /></Revela>
 
-      {!puedeSolicitar && (
+      {cliente.estado === 'EXTRAJUDICIAL' && <AvisoExtrajudicial className="mb-5" nombre={cliente.nombre} />}
+      {!puedeSolicitar && cliente.estado !== 'EXTRAJUDICIAL' && (
         <p role="alert" className="mb-5 rounded-control bg-danger-soft p-3 text-sm text-danger-ink">
           <b className="font-semibold">Cliente {cliente.estado}.</b> Tiene cuotas vencidas sin pagar, por lo que no puede solicitar nuevos préstamos.
         </p>

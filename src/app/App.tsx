@@ -58,7 +58,8 @@ function Rutas() {
         </Route>
         <Route element={<Protegida modulo="prestamos" />}>
           <Route path="prestamos" element={<LoansPage />} />
-          <Route path="prestamos/voucher" element={<VoucherPage />} />
+          {/* El pago con voucher se abre desde cada préstamo; la URL del antiguo módulo vuelve al listado. */}
+          <Route path="prestamos/voucher" element={<Navigate to="/prestamos" replace />} />
           <Route path="prestamos/:id" element={<LoanDetailPage />} />
           <Route path="prestamos/:id/cobro" element={<CobroPage />} />
           <Route path="prestamos/:id/voucher" element={<VoucherPage />} />

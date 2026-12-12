@@ -351,3 +351,63 @@
   background: linear-gradient(105deg, transparent 18%, color-mix(in srgb, var(--surface) 78%, transparent) 50%, transparent 82%);
   animation: sk-barrido 1.9s cubic-bezier(0.45, 0, 0.25, 1) infinite;
 }
+
+/* ---------- Pantalla de arranque (servidor frío) ---------- */
+.splash {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: radial-gradient(70rem 45rem at 50% 40%, #12395b 0%, #0b1830 55%, #060e1f 100%);
+}
+.splash-aurora {
+  position: absolute;
+  width: 46rem;
+  height: 46rem;
+  border-radius: 9999px;
+  background: conic-gradient(from 0deg, transparent, rgb(0 191 174 / 0.2), transparent 35%, rgb(81 214 197 / 0.12), transparent 70%);
+  filter: blur(60px);
+  animation: orbit 9s linear infinite;
+}
+.splash-escena { position: relative; width: 15rem; height: 15rem; }
+.splash-orbita { position: absolute; inset: 0; width: 100%; height: 100%; animation: orbit 2.4s linear infinite; }
+.splash-orbita-2 { animation-duration: 3.6s; animation-direction: reverse; }
+.splash-pista { fill: none; stroke: rgb(255 255 255 / 0.07); stroke-width: 2; }
+.splash-arco { fill: none; stroke: #2fe0c8; stroke-width: 3; stroke-linecap: round; stroke-dasharray: 0.22 0.78; filter: drop-shadow(0 0 6px rgb(47 224 200 / 0.8)); }
+.splash-arco-2 { stroke: #5b9bd5; stroke-width: 2; stroke-dasharray: 0.1 0.4; filter: none; }
+.splash-nucleo { position: absolute; inset: 2.6rem; display: grid; place-items: center; }
+.splash-logo { width: 100%; height: 100%; overflow: visible; animation: splash-flota 3.2s ease-in-out 2.4s infinite; filter: drop-shadow(0 10px 24px rgb(0 191 174 / 0.35)); }
+.splash-relleno { animation: splash-aparece 0.9s ease-out 0.95s both; }
+.splash-trazo { fill: none; stroke: #8ff5e4; stroke-width: 6; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 0; opacity: 0.55; animation: splash-dibuja 1.4s cubic-bezier(0.6, 0, 0.3, 1) both; }
+.splash-cometa { fill: none; stroke: #ffffff; stroke-width: 7; stroke-linecap: round; stroke-dasharray: 0.07 0.93; animation: splash-cometa 2.2s linear 1.5s infinite both; }
+.splash-barra { transform-box: fill-box; transform-origin: bottom; animation: splash-crece 0.6s cubic-bezier(0.3, 1.5, 0.5, 1) both, splash-late 1.6s ease-in-out infinite; }
+.splash-estela { animation: splash-barre 0.9s cubic-bezier(0.6, 0, 0.2, 1) 1.55s both; }
+.splash-nombre { margin-top: 1.75rem; animation: rise 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) 0.9s backwards; }
+.splash-barrido { background: linear-gradient(90deg, transparent, #2fe0c8, transparent); animation: bar 1.4s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+@keyframes splash-dibuja { from { stroke-dashoffset: 1; opacity: 1; } 70% { opacity: 1; } to { stroke-dashoffset: 0; } }
+@keyframes splash-aparece { from { opacity: 0; } to { opacity: 1; } }
+@keyframes splash-cometa { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes splash-crece { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@keyframes splash-late { 0%, 100% { opacity: 1; } 50% { opacity: 0.6; } }
+@keyframes splash-barre { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes splash-flota { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+@media (prefers-reduced-motion: reduce) {
+  .splash-cometa { display: none; }
+  .splash-aurora, .splash-orbita, .splash-logo, .splash-relleno, .splash-trazo, .splash-barra, .splash-estela, .splash-nombre { animation: none !important; }
+  .splash-barrido { width: 100%; animation: none; opacity: 0.6; }
+}
+
+/* Haz de lectura del voucher (lectura simulada) */
+.voucher-haz {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  height: 4.5rem;
+  background: linear-gradient(to bottom, transparent, rgb(47 224 200 / 0.28));
+  border-bottom: 2px solid #2fe0c8;
+  animation: voucher-haz 1.8s ease-in-out infinite alternate;
+}
+@keyframes voucher-haz { from { top: -4.5rem; } to { top: calc(100% - 6.5rem); } }
+@media (prefers-reduced-motion: reduce) { .voucher-haz { display: none; } }

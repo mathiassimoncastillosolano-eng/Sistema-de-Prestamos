@@ -1,5 +1,6 @@
-import { Eye, FilePlus2, Flame, Landmark, OctagonAlert, Search, SearchX, TriangleAlert, Wallet } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { Building2, CalendarCheck, CalendarClock, CircleCheck, Clock, Eye, FilePlus2, FilterX, Landmark, Layers, OctagonAlert, Scale, Search, SearchX, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { motion } from 'motion/react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { DataTable } from '@/components/data-display/data-table';
 import { PageHeader } from '@/components/layout/page-header';
@@ -8,34 +9,40 @@ import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
 import { Segmented } from '@/components/ui/segmented';
-import { MonthPicker } from '@/components/ui/month-picker';
+import { MonthPicker, nombreMes } from '@/components/ui/month-picker';
 import { Select } from '@/components/ui/select';
-import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { useUsuario } from '@/hooks/use-auth';
-import { money } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { PrestamoApiError, prestamosApi, type ListadoCarteraApi, type SenalApi } from '@/services/prestamos-api';
+import { marcarExtrajudiciales } from './extrajudicial';
 import { VisorContratoPrestamo } from './loan-actions';
 import { TarjetaPrestamo, columnasPrestamo, textoBusquedaPrestamo } from './loan-columns';
 import { TEXTO_SENAL_PRESTAMO } from './senal';
 import { useAccionesPrestamo } from './use-contrato';
 
-type FiltroSenal = 'todos' | SenalApi;
+type FiltroSenal = 'todos' | SenalApi | 'EXTRAJUDICIAL';
 type Alcance = 'CARTERA' | 'TODOS';
 
 const SENALES: SenalApi[] = ['ROJO', 'AMARILLO', 'VERDE', 'NEUTRO', 'NEGRO'];
-const PUNTO: Record<SenalApi, string> = { ROJO: 'bg-danger', AMARILLO: 'bg-warning', VERDE: 'bg-success', NEUTRO: 'bg-neutral', NEGRO: 'bg-ink' };
+const TODAS = 'todas';
 
-function Indicador({ icono: Icono, etiqueta, valor, pie, tono }: { icono: typeof Landmark; etiqueta: string; valor: string | null; pie: string; tono?: 'alerta' }) {
+/* Cada filtro usa el mismo icono que su etiqueta en la tabla: el color nunca va solo. */
+const CHIP: Record<FiltroSenal, { icono: LucideIcon; icon: string; activo: string }> = {
+  todos: { icono: Layers, icon: 'text-teal-ink', activo: 'border-brand bg-brand text-brand-ink' },
+  ROJO: { icono: OctagonAlert, icon: 'text-danger-ink', activo: 'border-danger bg-danger-soft text-danger-ink' },
+  AMARILLO: { icono: Clock, icon: 'text-warning-ink', activo: 'border-warning bg-warning-soft text-warning-ink' },
+  VERDE: { icono: CalendarClock, icon: 'text-success-ink', activo: 'border-success bg-success-soft text-success-ink' },
+  NEUTRO: { icono: CalendarCheck, icon: 'text-neutral-ink', activo: 'border-neutral bg-neutral-soft text-neutral-ink' },
+  NEGRO: { icono: CircleCheck, icon: 'text-ink', activo: 'border-ink bg-surface-2 text-ink' },
+  EXTRAJUDICIAL: { icono: Scale, icon: 'text-ink', activo: 'border-ink bg-ink text-canvas' }
+};
+
+function Campo({ titulo, children, className }: { titulo: string; children: ReactNode; className?: string }) {
   return (
-    <div className="rounded-card border border-line bg-surface p-4 shadow-card">
-      <div className="flex items-center gap-2.5">
-        <span aria-hidden className={cn('grid size-8 place-items-center rounded-lg', tono === 'alerta' ? 'bg-danger-soft text-danger-ink' : 'bg-teal-soft text-teal-ink')}><Icono className="size-4" /></span>
-        <p className="text-xs font-medium text-ink-muted">{etiqueta}</p>
-      </div>
-      {valor === null ? <Skeleton className="mt-3 h-7 w-28" /> : <p className="num mt-2.5 text-[1.375rem] font-semibold leading-7 tracking-tight text-ink">{valor}</p>}
-      <p className="mt-0.5 truncate text-xs text-ink-muted">{pie || '\u00a0'}</p>
+    <div className={cn('min-w-0', className)}>
+      <p aria-hidden className="mb-1.5 text-[0.6875rem] font-semibold uppercase tracking-[0.1em] text-ink-muted">{titulo}</p>
+      {children}
     </div>
   );
 }
@@ -64,84 +71,121 @@ export default function LoansPage() {
   useEffect(() => {
     let vigente = true;
     setError(null);
-    prestamosApi.listar({ agenciaId, periodo, alcance, soloMios: solo })
+    const filtro = { periodo, alcance, soloMios: solo };
+    (agenciaId === TODAS ? prestamosApi.listarTodasLasAgencias(filtro) : prestamosApi.listar({ ...filtro, agenciaId }))
       .then((l) => { if (vigente) setDatos(l); })
       .catch((e: unknown) => { if (vigente) setError(e instanceof PrestamoApiError ? e.message : 'No se pudo cargar el listado de préstamos.'); });
     return () => { vigente = false; };
   }, [intento, agenciaId, periodo, alcance, solo]);
 
-  const filas = datos?.prestamos ?? [];
+  /* Los extrajudiciales tienen su propio estado: no cuentan en los indicadores ni en los demás filtros. */
+  const todas = useMemo(() => marcarExtrajudiciales(datos?.prestamos ?? [], datos?.fechaCorte), [datos]);
+  const extrajudiciales = useMemo(() => todas.filter((p) => p.situacionJudicial === 'EXTRAJUDICIAL'), [todas]);
+  const filas = useMemo(() => todas.filter((p) => p.situacionJudicial !== 'EXTRAJUDICIAL'), [todas]);
+  const verJudicial = senal === 'EXTRAJUDICIAL';
   const hayFiltros = !!q || solo || senal !== 'todos' || alcance !== 'CARTERA';
-  const filtros = useMemo(() => (senal === 'todos' ? [] : [{ id: 'estado', value: senal }]), [senal]);
+  const filtros = useMemo(() => (senal === 'todos' || senal === 'EXTRAJUDICIAL' ? [] : [{ id: 'estado', value: senal }]), [senal]);
   const opciones = useMemo(() => [
     { value: 'todos' as const, label: <>Todos <span className="num text-xs opacity-70">{filas.length}</span></> },
-    ...SENALES.map((s) => ({ value: s, label: <>{TEXTO_SENAL_PRESTAMO[s]} <span className="num text-xs opacity-70">{filas.filter((p) => p.senal === s).length}</span></> }))
-  ], [filas]);
+    ...SENALES.map((s) => ({ value: s, label: <>{TEXTO_SENAL_PRESTAMO[s]} <span className="num text-xs opacity-70">{filas.filter((p) => p.senal === s).length}</span></> })),
+    { value: 'EXTRAJUDICIAL' as const, label: <>Extrajudicial <span className="num text-xs opacity-70">{extrajudiciales.length}</span></> }
+  ], [filas, extrajudiciales]);
   const periodoActual = datos?.periodo ?? periodo ?? '';
   const cargando = datos === null && !error;
 
-  const totales = useMemo(() => ({
-    deuda: filas.reduce((a, p) => a + p.deudaTotal, 0),
-    mora: filas.reduce((a, p) => a + p.moraPendiente, 0),
-    atraso: filas.filter((p) => p.senal === 'ROJO').length
-  }), [filas]);
   const fuera = datos ? datos.totalSucursal - datos.mostrados : 0;
+  const todasLasAgencias = !!datos && datos.agenciaId === null;
+  const hayCambios = !!q || solo || senal !== 'todos' || alcance !== 'CARTERA' || agenciaId !== undefined || periodo !== undefined;
+  const limpiar = () => {
+    if (solo || alcance !== 'CARTERA' || agenciaId !== undefined || periodo !== undefined) setDatos(null);
+    setQ(''); setSolo(false); setSenal('todos'); setAlcance('CARTERA'); setAgenciaId(undefined); setPeriodo(undefined);
+  };
 
   return (
     <>
       <PageHeader title="Préstamos" description="Seguimiento de cobranza de tu cartera."
         actions={<Button variant="primary" onClick={() => navigate('/solicitud')}><FilePlus2 className="size-4" />Nueva solicitud</Button>} />
 
-      <section aria-label="Resumen de la cartera" className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Indicador icono={Landmark} etiqueta="Préstamos" valor={cargando ? null : String(filas.length)} pie={datos ? (datos.alcance === 'CARTERA' ? 'En el período y morosos' : 'Todos los registrados') : ''} />
-        <Indicador icono={Wallet} etiqueta="Deuda total" valor={cargando ? null : money(totales.deuda)} pie="Cuotas + mora" />
-        <Indicador icono={Flame} tono="alerta" etiqueta="Mora pendiente" valor={cargando ? null : money(totales.mora)} pie="Devengada hasta ayer" />
-        <Indicador icono={OctagonAlert} tono="alerta" etiqueta="Con atraso" valor={cargando ? null : String(totales.atraso)} pie="Préstamos con cuotas vencidas" />
-      </section>
+      <div role="search" aria-label="Filtros de la cartera" className="mb-4 overflow-hidden rounded-panel border border-line bg-surface shadow-card">
+        <div aria-hidden className="h-1 bg-gradient-to-r from-brand via-teal to-teal/20" />
+        <div className="space-y-4 p-4 sm:p-5">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="min-w-[14rem] flex-1 [&_input]:h-12 [&_input]:text-base">
+              <Input type="search" aria-label="Buscar préstamos" placeholder="Buscar por código, cliente o documento" prefix={<Search className="size-5 text-teal-ink" />} value={q} onChange={(e) => setQ(e.target.value)} />
+            </div>
+            {hayCambios && (
+              <Button variant="ghost" onClick={limpiar} className="animate-pop"><FilterX className="size-4" aria-hidden />Limpiar filtros</Button>
+            )}
+          </div>
 
-      <div role="search" aria-label="Filtros de la cartera" className="mb-3 flex flex-wrap items-center gap-2.5">
-        <div className="min-w-[14rem] flex-1 basis-64">
-          <Input type="search" aria-label="Buscar préstamos" placeholder="Buscar por código, cliente o documento" prefix={<Search className="size-4" />} value={q} onChange={(e) => setQ(e.target.value)} className="sm:h-10" />
+          <div className="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1.1fr)_auto_auto]">
+            <Campo titulo="Agencia">
+              <div className="relative [&_button]:h-11 [&_button]:pl-10 sm:[&_button]:h-11">
+                <Building2 aria-hidden className="pointer-events-none absolute left-3.5 top-1/2 z-10 size-4 -translate-y-1/2 text-teal-ink" />
+                <Select id="filtro-sucursal" aria-label="Sucursal" value={agenciaId === TODAS || todasLasAgencias ? TODAS : datos?.agenciaId ?? ''} loading={cargando}
+                  onChange={(e) => { setDatos(null); setAgenciaId(e.target.value); }} placeholder="Cargando agencias…">
+                  <option value={TODAS}>Todas las agencias</option>
+                  {datos?.agencias.map((a) => <option key={a.id} value={a.id}>{a.nombre}</option>)}
+                </Select>
+              </div>
+            </Campo>
+            <Campo titulo="Período de vencimiento">
+              <MonthPicker className="h-11 w-full" value={periodoActual} hoy={datos?.fechaCorte.slice(0, 7)} disabled={!periodoActual}
+                onChange={(p) => { setDatos(null); setPeriodo(p); }} />
+            </Campo>
+            <Campo titulo="Mostrar">
+              <Segmented<Alcance> aria-label="Qué mostrar" fill className="xl:w-56" value={alcance} onValueChange={(a) => { setDatos(null); setAlcance(a); }}
+                options={[{ value: 'CARTERA' as const, label: 'Del período' }, { value: 'TODOS' as const, label: 'Todos' }]} />
+            </Campo>
+            <Campo titulo="Asesor">
+              <Switch className="h-11 w-full" checked={solo} onChange={(e) => { setDatos(null); setSolo(e.target.checked); }}>Solo mis préstamos</Switch>
+            </Campo>
+          </div>
         </div>
-        <div className="w-full sm:w-56">
-          <Select id="filtro-sucursal" aria-label="Sucursal" value={datos?.agenciaId ?? ''} loading={cargando} className="sm:h-10"
-            onChange={(e) => { setDatos(null); setAgenciaId(e.target.value || undefined); }} placeholder="Todas las sucursales">
-            {datos?.agencias.map((a) => <option key={a.id} value={a.id}>{a.nombre}</option>)}
-          </Select>
+
+        <div className="border-t border-line bg-surface-2/50 px-4 py-3 sm:px-5">
+          <div role="radiogroup" aria-label="Filtrar por señal" className="flex flex-wrap gap-2">
+            {opciones.map((o) => {
+              const activo = senal === o.value;
+              const { icono: Icono, icon, activo: tono } = CHIP[o.value];
+              return (
+                <motion.button key={o.value} type="button" role="radio" aria-checked={activo} onClick={() => setSenal(o.value)}
+                  whileHover={{ y: -2 }} whileTap={{ scale: 0.96 }}
+                  className={cn('inline-flex h-10 items-center gap-2 rounded-full border px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-teal/30',
+                    activo ? cn(tono, 'font-semibold shadow-pop') : 'border-line bg-surface text-ink-muted shadow-card hover:border-line-strong hover:text-ink')}>
+                  <Icono aria-hidden className={cn('size-4', !activo && icon)} />
+                  {o.label}
+                </motion.button>
+              );
+            })}
+          </div>
         </div>
-        <MonthPicker value={periodoActual} hoy={datos?.fechaCorte.slice(0, 7)} disabled={!periodoActual}
-          onChange={(p) => { setDatos(null); setPeriodo(p); }} />
-        <Segmented<Alcance> aria-label="Qué mostrar" size="sm" value={alcance} onValueChange={(a) => { setDatos(null); setAlcance(a); }}
-          options={[{ value: 'CARTERA' as const, label: 'Del período' }, { value: 'TODOS' as const, label: 'Todos' }]} />
-        <Switch checked={solo} onChange={(e) => { setDatos(null); setSolo(e.target.checked); }}>Solo mis préstamos</Switch>
       </div>
 
-      {datos && !datos.puedeOperar && (
+      <p aria-live="polite" className="mb-3 min-h-5 text-sm text-ink-muted">
+        {datos && <><b className="num font-semibold text-ink">{(verJudicial ? extrajudiciales : filas.filter((p) => senal === 'todos' || p.senal === senal)).length}</b> en {todasLasAgencias ? 'todas las agencias' : datos.agenciaNombre} · {datos.alcance === 'CARTERA' ? <>vencimientos de {nombreMes(datos.periodo)} y morosos</> : 'todos los préstamos'}</>}
+      </p>
+
+      {datos && (todasLasAgencias || !datos.puedeOperar) && (
         <p role="note" className="mb-3 flex items-center gap-2 rounded-control bg-info-soft px-3 py-2 text-sm text-info-ink">
           <Eye className="size-4 shrink-0" aria-hidden />
-          {usuario.rol === 'gerencia' ? 'Gerencia consulta la cartera: no registra cobros ni vouchers.' : 'Estás consultando otra sucursal: puedes ver préstamos, contratos y comprobantes, pero no modificarlos.'}
+          {usuario.rol === 'gerencia' ? 'Gerencia consulta la cartera: no registra cobros ni vouchers.'
+            : todasLasAgencias ? 'Estás viendo todas las agencias: solo puedes cobrar y registrar vouchers en la tuya.'
+              : 'Estás consultando otra sucursal: puedes ver préstamos, contratos y comprobantes, pero no modificarlos.'}
         </p>
       )}
 
-      <div role="radiogroup" aria-label="Filtrar por señal" className="mb-4 flex flex-wrap gap-2">
-        {opciones.map((o) => {
-          const activo = senal === o.value;
-          return (
-            <button key={o.value} type="button" role="radio" aria-checked={activo} onClick={() => setSenal(o.value)}
-              className={cn('inline-flex h-9 items-center gap-1.5 rounded-full border px-3.5 text-sm font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-teal/30',
-                activo ? 'border-transparent bg-brand text-brand-ink shadow-card' : 'border-line bg-surface text-ink-muted hover:border-line-strong hover:text-ink')}>
-              {o.value !== 'todos' && <span aria-hidden className={cn('size-2 rounded-full', PUNTO[o.value as SenalApi])} />}
-              {o.label}
-            </button>
-          );
-        })}
-      </div>
+      {verJudicial && (
+        <p role="note" className="mb-3 flex items-center gap-2 rounded-control border border-line-strong bg-surface px-3 py-2 text-sm text-ink">
+          <Scale className="size-4 shrink-0" aria-hidden />Clientes con más de 12 meses de impago: solo consulta. No admiten cobros, vouchers ni nuevos préstamos.
+        </p>
+      )}
 
       <Card className="overflow-hidden">
         {error ? (
           <EmptyState icon={TriangleAlert} title="No se pudo cargar el listado" description={error} action={<Button variant="primary" onClick={() => setIntento((n) => n + 1)}>Reintentar</Button>} />
         ) : (
-          <DataTable data={filas} columns={columnas} getRowId={(p) => p.id} busqueda={q} filtros={filtros} tamanoPagina={10} cargando={cargando}
+          <DataTable data={verJudicial ? extrajudiciales : filas} columns={columnas} getRowId={(p) => p.id} busqueda={q} filtros={filtros} tamanoPagina={10} cargando={cargando}
             textoBusqueda={textoBusquedaPrestamo}
             ordenInicial={[{ id: 'estado', desc: false }]} alAbrir={(p) => navigate(`/prestamos/${p.id}`)} tarjeta={(p) => <TarjetaPrestamo p={p} acciones={acciones} />}
             etiqueta="Listado de préstamos" unidad="préstamos"
@@ -154,6 +198,12 @@ export default function LoansPage() {
         <p className="mt-3 flex flex-wrap items-center gap-x-2 text-sm text-ink-muted">
           <span className="num">{fuera}</span> {fuera === 1 ? 'préstamo más queda fuera' : 'préstamos más quedan fuera'} del período (pagados, futuros o sin vencimiento este mes).
           <button type="button" onClick={() => { setDatos(null); setAlcance('TODOS'); }} className="font-medium text-teal-ink underline-offset-2 hover:underline">Ver todos</button>
+        </p>
+      )}
+      {!verJudicial && extrajudiciales.length > 0 && !error && (
+        <p className="mt-2 flex flex-wrap items-center gap-x-2 text-sm text-ink-muted">
+          <Scale className="size-3.5" aria-hidden /><span className="num">{extrajudiciales.length}</span> {extrajudiciales.length === 1 ? 'préstamo extrajudicial se muestra aparte.' : 'préstamos extrajudiciales se muestran aparte.'}
+          <button type="button" onClick={() => setSenal('EXTRAJUDICIAL')} className="font-medium text-teal-ink underline-offset-2 hover:underline">Ver extrajudiciales</button>
         </p>
       )}
       <VisorContratoPrestamo acciones={acciones} />

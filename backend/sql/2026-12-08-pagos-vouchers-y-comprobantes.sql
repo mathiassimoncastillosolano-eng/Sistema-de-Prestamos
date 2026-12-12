@@ -22,7 +22,9 @@
 -- ------------------------------------------------------------------------------------------------ cobros en curso
 create table if not exists public.cobros (
     id            uuid        primary key default gen_random_uuid(),
-    prestamo_id   uuid        not null references public.prestamos (id) on update no action on delete restrict,
+    prestamo_id   uuid        not null references public.prestamos (id) on update no action on delete restr
+    
+    ict,
     creado_por    uuid        not null references public.perfiles (id) on update no action on delete restrict,
     creado_en     timestamptz not null default now(),
     estado        text        not null default 'ABIERTO',

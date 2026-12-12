@@ -1,5 +1,4 @@
-import { CalendarCheck, CalendarClock, CircleCheck, Clock, OctagonAlert, Scale } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { CalendarCheck, CalendarClock, CircleCheck, Clock, OctagonAlert } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import type { SenalApi } from '@/services/prestamos-api';
 
@@ -30,16 +29,6 @@ export function SenalBadge({ senal, tipo = 'prestamo', className }: { senal: Sen
   return (
     <span data-senal={senal} className={cn('inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-medium leading-5', t.clase, className)}>
       <Icono className="size-3.5 shrink-0" aria-hidden />{texto}
-    </span>
-  );
-}
-
-/** Etiqueta INDEPENDIENTE del color: solo se afirma lo que el sistema registra (no se inventa un proceso judicial). */
-export function EtiquetaJudicial({ situacion, className }: { situacion: 'EXTRAJUDICIAL' | 'SIN_PROCESO'; className?: string }): ReactNode {
-  if (situacion === 'SIN_PROCESO') return null;
-  return (
-    <span className={cn('inline-flex items-center gap-1 whitespace-nowrap rounded-control border border-line-strong bg-surface px-1.5 py-0.5 text-xs font-medium text-ink', className)}>
-      <Scale className="size-3.5" aria-hidden />Extrajudicial
     </span>
   );
 }

@@ -48,8 +48,8 @@ describe('permisos por rol', () => {
 
 describe('menú lateral', () => {
   const etiquetas = (rol: string) => gruposPara((m) => puedeAccederAModulo(rol, m)).flatMap((g) => g.items.map((i) => i.label));
-  it('asesor: Préstamos, Pago con voucher y Clientes, sin Dashboard ni caja', () => {
-    expect(etiquetas('asesor')).toEqual(['Préstamos', 'Pago con voucher', 'Clientes', 'Nueva solicitud']);
+  it('asesor: Préstamos y Clientes, sin Dashboard ni caja', () => {
+    expect(etiquetas('asesor')).toEqual(['Préstamos', 'Clientes', 'Nueva solicitud']);
   });
   it('gerencia: Dashboard y Préstamos (consulta), sin grupos vacíos ni caja', () => {
     expect(etiquetas('gerencia')).toEqual(['Dashboard', 'Préstamos']);

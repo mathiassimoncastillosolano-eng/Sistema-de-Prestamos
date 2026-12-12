@@ -20,19 +20,20 @@ interface Props {
   hoy?: string;
   disabled?: boolean;
   'aria-label'?: string;
+  className?: string;
 }
 
 /**
  * Selector de mes: flechas para ir al mes anterior o siguiente y, al abrir el centro, una rejilla de 12 meses con
  * navegación por año. Sustituye al calendario de días, que no aporta nada para elegir un período de vencimientos.
  */
-export function MonthPicker({ value, onChange, hoy, disabled, 'aria-label': ariaLabel = 'Elegir el mes del período' }: Props) {
+export function MonthPicker({ value, onChange, hoy, disabled, 'aria-label': ariaLabel = 'Elegir el mes del período', className }: Props) {
   const [abierto, setAbierto] = useState(false);
   const [anio, setAnio] = useState(() => Number(value.slice(0, 4)) || new Date().getFullYear());
   const elegido = value.slice(0, 7);
 
   return (
-    <div className="inline-flex h-10 items-stretch rounded-control border border-line-strong bg-surface shadow-[0_1px_0_rgb(0_0_0/0.02)] transition-colors focus-within:border-teal focus-within:ring-[3px] focus-within:ring-teal/25">
+    <div className={cn('inline-flex h-10 items-stretch rounded-control border border-line-strong bg-surface shadow-[0_1px_0_rgb(0_0_0/0.02)] transition-colors focus-within:border-teal focus-within:ring-[3px] focus-within:ring-teal/25', className)}>
       <button type="button" aria-label="Mes anterior" disabled={disabled || !elegido} onClick={() => onChange(moverMes(elegido, -1))}
         className="grid w-9 place-items-center rounded-l-control text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink focus-visible:outline-none disabled:opacity-40">
         <ChevronLeft className="size-4" aria-hidden />
@@ -40,7 +41,7 @@ export function MonthPicker({ value, onChange, hoy, disabled, 'aria-label': aria
       <Popover.Root open={abierto} onOpenChange={(o) => { setAbierto(o); if (o && elegido) setAnio(Number(elegido.slice(0, 4))); }}>
         <Popover.Trigger asChild>
           <button type="button" aria-label={ariaLabel} disabled={disabled}
-            className="flex min-w-[10.5rem] items-center justify-center gap-2 border-x border-line px-3 text-sm font-medium capitalize text-ink transition-colors hover:bg-surface-2 focus-visible:outline-none">
+            className="flex min-w-[10.5rem] flex-1 items-center justify-center gap-2 border-x border-line px-3 text-sm font-medium capitalize text-ink transition-colors hover:bg-surface-2 focus-visible:outline-none">
             <CalendarDays className="size-4 text-teal-ink" aria-hidden />{elegido ? nombreMes(elegido) : 'Elegir mes'}
           </button>
         </Popover.Trigger>

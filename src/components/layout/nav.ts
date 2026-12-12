@@ -1,4 +1,4 @@
-import { FilePlus2, Landmark, ReceiptText, LayoutDashboard, Users, type LucideIcon } from 'lucide-react';
+import { FilePlus2, Landmark, LayoutDashboard, Users, type LucideIcon } from 'lucide-react';
 import { BRAND } from '@/lib/config';
 import type { Modulo } from '@/lib/permissions';
 
@@ -9,7 +9,7 @@ export interface NavGroup { titulo: string; items: NavItem[] }
 
 export const NAV_GROUPS: NavGroup[] = [
   { titulo: 'Resumen', items: [{ to: '/', label: 'Dashboard', icon: LayoutDashboard, modulo: 'dashboard', end: true }] },
-  { titulo: 'Cartera', items: [{ to: '/prestamos', label: 'Préstamos', icon: Landmark, modulo: 'prestamos', end: true }, { to: '/prestamos/voucher', label: 'Pago con voucher', icon: ReceiptText, modulo: 'cobranza' }] },
+  { titulo: 'Cartera', items: [{ to: '/prestamos', label: 'Préstamos', icon: Landmark, modulo: 'prestamos', end: true }] },
   { titulo: 'Clientes', items: [{ to: '/clientes', label: 'Clientes', icon: Users, modulo: 'clientes' }, { to: '/solicitud', label: 'Nueva solicitud', icon: FilePlus2, modulo: 'solicitud' }] }
 ];
 

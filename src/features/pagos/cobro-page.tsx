@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils';
 import { pagosApi, nuevaClave, type CobroApi, type ComponenteApi, type PagoRegistradoApi, type VistaPreviaApi, type YapeReceptorApi } from '@/services/pagos-api';
 import { PrestamoApiError, prestamosApi, type PrestamoDetalleApi } from '@/services/prestamos-api';
 import { codigoPrestamo } from '@/features/loans/loan-utils';
+import { AvisoExtrajudicial, clienteEsExtrajudicial } from '@/features/loans/extrajudicial';
 import { AvisoSimulacion, Linea, PagoConfirmado, QrDemo, TablaAplicacion } from './piezas';
 import { SelectorCuotas } from './selector-cuotas';
 import { EtiquetaProcedencia, PanelYape } from './yape-panel';
@@ -88,14 +89,21 @@ export default function CobroPage() {
   const [yapeInfo, setYapeInfo] = useState<YapeReceptorApi | null>(null);
   /** «Registrar abono recibido»: el objetivo de esta atención pasa a ser SOLO lo confirmado (no la deuda ni la cuota). */
   const [soloRecibido, setSoloRecibido] = useState(false);
+  const [bloqueado, setBloqueado] = useState<PrestamoDetalleApi | null>(null);
   const clave = useRef(nuevaClave());
   const enviando = useRef(false);
 
   useEffect(() => {
     let vigente = true;
     setError(null);
-    Promise.all([prestamosApi.consultar(id), pagosApi.abrirCobro(id)])
-      .then(([p, c]) => { if (vigente) { setPrestamo(p); setCobro(c); } })
+    setBloqueado(null);
+    // Primero el préstamo: a un cliente extrajudicial no se le abre ningún cobro.
+    prestamosApi.consultar(id)
+      .then(async (p) => {
+        if (await clienteEsExtrajudicial(p)) { if (vigente) setBloqueado(p); return; }
+        const c = await pagosApi.abrirCobro(id);
+        if (vigente) { setPrestamo(p); setCobro(c); }
+      })
       .catch((e: unknown) => { if (vigente) setError(e instanceof PrestamoApiError ? e : new PrestamoApiError('DESCONOCIDO', 'No se pudo preparar el cobro.')); });
     return () => { vigente = false; };
   }, [id, intento]);
@@ -205,6 +213,15 @@ export default function CobroPage() {
         action={<div className="flex gap-2"><Button asChild><Link to={`/prestamos/${id}`}>Volver al préstamo</Link></Button>{!sinPermiso && <Button variant="primary" onClick={() => setIntento((n) => n + 1)}>Reintentar</Button>}</div>} />
     );
   }
+  if (bloqueado) {
+    return (
+      <>
+        <PageHeader back={{ to: `/prestamos/${id}`, label: codigoPrestamo(bloqueado.numero) }} title="Cobro bloqueado" />
+        <AvisoExtrajudicial nombre={bloqueado.clienteNombre} desde={bloqueado.proximoVencimiento}
+          acciones={<Button asChild><Link to={`/prestamos/${id}`}>Volver al préstamo</Link></Button>} />
+      </>
+    );
+  }
   if (!prestamo || !cobro) return <PantallaCobro />;
   if (resultado) return (<><PageHeader back={{ to: `/prestamos/${id}`, label: codigoPrestamo(prestamo.numero) }} title="Cobro registrado" /><PagoConfirmado r={resultado} prestamoId={id} /></>);
 
@@ -247,7 +264,8 @@ export default function CobroPage() {
             <div className="mt-5">
               <SelectorCuotas cuotas={cuotasConDeuda} vencidas={vencidas} seleccion={soloRecibido ? null : cuotasSel} sugerida={Math.max(1, cobertura.completas)} onElegir={elegirCuotas} />
             </div>
-            <div className="mt-4 [&_input]:h-14 [&_input]:text-2xl [&_input]:font-semibold">
+            <div aria-hidden className="mt-5 flex items-center gap-3 text-xs font-medium text-ink-muted"><span className="h-px flex-1 bg-line" />o ingresa otro monto<span className="h-px flex-1 bg-line" /></div>
+            <div className="mt-3 rounded-panel border border-teal/30 bg-teal-soft/30 p-4 [&_input]:h-16 [&_input]:text-3xl [&_input]:font-bold [&_input]:tracking-tight">
               <Field label="Importe a pagar" error={excede ? `Supera la deuda hasta la cuota ${vista?.hastaCuota}: ${money(vista?.deudaHastaCuota ?? 0)}.` : undefined}>
                 <NumericInput value={soloRecibido ? confirmadoTotal : importe} onValueChange={(v) => { importeTocado.current = true; setSoloRecibido(false); setCuotasSel(null); setHastaCuota(undefined); setImporte(v); }} decimals={2} maxIntegerDigits={6} prefix="S/" placeholder="0.00" />
               </Field>

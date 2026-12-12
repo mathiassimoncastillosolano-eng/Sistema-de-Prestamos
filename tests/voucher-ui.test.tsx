@@ -45,13 +45,15 @@ describe('Voucher simulado', () => {
     const { confirmar } = montar(false);
     const u = userEvent.setup();
     await adjuntar(u);
-    expect(await screen.findByLabelText('Titular de origen', undefined, { timeout: 4000 })).toHaveValue('Cliente de prueba');
+    expect(await screen.findByText('Transacción realizada', undefined, { timeout: 4000 })).toBeInTheDocument();
+    expect(screen.getByText('Cliente de prueba')).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'Continuar' }));
     expect(confirmar).not.toHaveBeenCalled();
     expect(screen.getAllByText(/simulad/i).length).toBeGreaterThan(0);
 
     await u.click(screen.getByRole('button', { name: 'Confirmar pago' }));
     await waitFor(() => expect(confirmar).toHaveBeenCalledTimes(1));
-    expect(confirmar.mock.calls[0][0]).toMatchObject({ titularOrigen: 'Cliente de prueba', numeroOperacion: 'OP123456', monto: 100, medioPago: 'YAPE', fechaEfectiva: '2026-10-18' });
+    expect(confirmar.mock.calls[0][0]).toMatchObject({ titularOrigen: 'Cliente de prueba', numeroOperacion: 'OP123456', monto: 100, medioPago: 'YAPE', fechaEfectiva: '2026-10-17' });
     expect(confirmar.mock.calls[0][0].claveIdempotencia).toBeTruthy();
   });
 
@@ -67,11 +69,21 @@ describe('Voucher simulado', () => {
     const { confirmar } = montar(true);
     const u = userEvent.setup();
     await adjuntar(u);
-    await screen.findByLabelText('Titular de origen', undefined, { timeout: 4000 });
+    await u.click(await screen.findByRole('button', { name: 'Continuar' }, { timeout: 4000 }));
     await u.click(screen.getByRole('button', { name: 'Confirmar pago' }));
     await waitFor(() => expect(confirmar).toHaveBeenCalled());
     expect(await screen.findByText('El titular no coincide con el cliente.')).toBeInTheDocument();
     expect(screen.getByLabelText('Titular de origen')).toHaveValue('Cliente de prueba');
-    expect(screen.getByRole('button', { name: 'Confirmar pago' })).toBeEnabled(); // sigue en revisión: nada se registró
+    expect(screen.getByRole('button', { name: 'Continuar' })).toBeEnabled(); // sigue en revisión: nada se registró
+  });
+
+  it('un voucher sin transacción que lo respalde no permite pagar', async () => {
+    const { confirmar } = montar(false);
+    const u = userEvent.setup();
+    const entrada = await screen.findByLabelText('Archivo del voucher');
+    await u.upload(entrada, new File([new Uint8Array([137, 80, 78, 71])], 'voucher-falso.png', { type: 'image/png' }));
+    expect(await screen.findByText('Transacción no encontrada', undefined, { timeout: 4000 })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Confirmar pago' })).not.toBeInTheDocument();
+    expect(confirmar).not.toHaveBeenCalled();
   });
 });

@@ -470,6 +470,22 @@ export const prestamosApi = {
     const t = q.toString();
     return llamar<ListadoCarteraApi>(t ? `?${t}` : '', { method: 'GET' });
   },
+  /**
+   * Todas las agencias. El servidor solo filtra por una sucursal (y sin indicarla usa la del asesor), así que se piden
+   * una por una y se unen. Para gerencia sin sucursal la primera respuesta ya las trae todas.
+   */
+  async listarTodasLasAgencias(f: Omit<FiltroCarteraApi, 'agenciaId'> = {}): Promise<ListadoCarteraApi> {
+    const base = await this.listar(f);
+    if (base.agenciaId === null) return base;
+    const otras = await Promise.all(base.agencias.filter((a) => a.id !== base.agenciaId).map((a) => this.listar({ ...f, agenciaId: a.id })));
+    const todas = [base, ...otras];
+    return {
+      ...base, agenciaId: null, agenciaNombre: null,
+      totalSucursal: todas.reduce((n, l) => n + l.totalSucursal, 0),
+      mostrados: todas.reduce((n, l) => n + l.mostrados, 0),
+      prestamos: todas.flatMap((l) => l.prestamos)
+    };
+  },
   /** Préstamos de un cliente en todas las agencias, del más reciente al más antiguo. */
   listarPorCliente(clienteId: string): Promise<PrestamoResumenApi[]> {
     return llamar<PrestamoResumenApi[]>(`?clienteId=${encodeURIComponent(clienteId)}`, { method: 'GET' });

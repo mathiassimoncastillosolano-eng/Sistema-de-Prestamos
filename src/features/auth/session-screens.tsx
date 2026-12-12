@@ -1,4 +1,4 @@
-import { PantallaSesion } from '@/components/ui/pantallas-carga';
+import { SplashMarca } from '@/components/brand/splash';
 import { ShieldAlert, WifiOff } from 'lucide-react';
 import { useState } from 'react';
 import { BrandLockup } from '@/components/layout/brand-mark';
@@ -17,9 +17,9 @@ function Marco({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** Mientras no se sabe si hay sesión no se pinta nada protegido (ni siquiera el esqueleto de la aplicación). */
+/** Mientras no se sabe si hay sesión no se pinta nada protegido: solo la marca, animada. */
 export function PantallaCarga() {
-  return <PantallaSesion />;
+  return <SplashMarca />;
 }
 
 export function PantallaErrorSesion() {

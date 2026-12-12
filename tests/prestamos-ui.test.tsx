@@ -181,6 +181,15 @@ describe('Listado de préstamos', () => {
     });
   });
 
+  it('no muestra indicadores (KPI) y ofrece «Todas las agencias»', async () => {
+    montar('#/prestamos');
+    const u = userEvent.setup();
+    const sucursal = await screen.findByRole('combobox', { name: 'Sucursal' });
+    expect(screen.queryByRole('region', { name: 'Resumen de la cartera' })).not.toBeInTheDocument();
+    await u.click(sucursal);
+    expect(await screen.findByRole('option', { name: 'Todas las agencias' })).toBeInTheDocument();
+  });
+
   it('«Solo mis préstamos» se apoya en el dato real `propio`', async () => {
     await conEscritorio(async () => {
       montar('#/prestamos');

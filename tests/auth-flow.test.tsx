@@ -30,7 +30,7 @@ describe('A · login correcto como asesor', () => {
     montar();
     await iniciarSesion(ASESORA);
 
-    await waitFor(() => expect(etiquetasMenu()).toEqual(['Préstamos', 'Pago con voucher', 'Clientes', 'Nueva solicitud']));
+    await waitFor(() => expect(etiquetasMenu()).toEqual(['Préstamos', 'Clientes', 'Nueva solicitud']));
     // El asesor no tiene dashboard: entra directo a Préstamos.
     await waitFor(() => expect(window.location.hash).toBe('#/prestamos'));
     expect(screen.getAllByText('Valeria Quintana').length).toBeGreaterThan(0);

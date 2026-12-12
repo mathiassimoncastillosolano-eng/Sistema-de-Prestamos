@@ -17,7 +17,8 @@ import { fecha } from '@/lib/dates';
 import { money } from '@/lib/format';
 import { pagosApi, type PagoListadoApi } from '@/services/pagos-api';
 import { useDescargaComprobante } from '@/features/pagos/piezas';
-import { EtiquetaJudicial, SenalBadge } from './senal';
+import { AvisoExtrajudicial, BadgeExtrajudicial, useExtrajudicial } from './extrajudicial';
+import { SenalBadge } from './senal';
 import { PrestamoApiError, prestamosApi, type PrestamoDetalleApi } from '@/services/prestamos-api';
 import { CuotaDialog } from './cuota-dialog';
 import { BotonesContrato, VisorContratoPrestamo } from './loan-actions';
@@ -61,6 +62,7 @@ export default function LoanDetailPage() {
   const [pagos, setPagos] = useState<PagoListadoApi[] | null>(null);
   const [errorPagos, setErrorPagos] = useState(false);
   const comprobante = useDescargaComprobante();
+  const judicial = useExtrajudicial(p);
 
   useEffect(() => {
     let vigente = true;
@@ -108,10 +110,10 @@ export default function LoanDetailPage() {
   return (
     <>
       <Revela i={0}><PageHeader back={{ to: '/prestamos', label: 'Préstamos' }}
-        title={<span className="flex flex-wrap items-center gap-x-3 gap-y-1">{codigoPrestamo(p.numero)}<SenalBadge senal={p.senal} className="text-[0.8125rem]" /><EtiquetaJudicial situacion={p.situacionJudicial} /></span>}
+        title={<span className="flex flex-wrap items-center gap-x-3 gap-y-1">{codigoPrestamo(p.numero)}{judicial ? <BadgeExtrajudicial className="text-[0.8125rem]" /> : <SenalBadge senal={p.senal} className="text-[0.8125rem]" />}</span>}
         description={<><Link to={`/clientes/${p.clienteId}`} className="font-medium text-teal-ink hover:underline">{p.clienteNombre}</Link> · {p.agenciaNombre} · Asesor {p.asesorNombre}</>}
         actions={<>
-          {p.puedeOperar && p.estado !== 'Cancelado' && <>
+          {p.puedeOperar && p.estado !== 'Cancelado' && judicial === false && <>
             <Button variant="primary" asChild><Link to={`/prestamos/${p.id}/cobro`}><ReceiptText className="size-4" />Registrar cobro</Link></Button>
             <Button asChild><Link to={`/prestamos/${p.id}/voucher`}><Smartphone className="size-4" />Pago con voucher</Link></Button>
           </>}
@@ -123,7 +125,8 @@ export default function LoanDetailPage() {
       {!p.puedeOperar && (
         <p role="note" className="mb-4 flex items-center gap-2 rounded-control bg-info-soft px-3 py-2 text-sm text-info-ink"><Eye className="size-4 shrink-0" aria-hidden />Solo consulta: registrar cobros y vouchers requiere ser asesor de la sucursal {p.agenciaNombre}.</p>
       )}
-      {p.cuotasVencidas > 0 && (
+      {judicial && <AvisoExtrajudicial className="mb-5" nombre={p.clienteNombre} desde={p.proximoVencimiento} />}
+      {p.cuotasVencidas > 0 && !judicial && (
         <p role="status" className="mb-4 flex items-start gap-2 rounded-control bg-danger-soft px-3 py-2.5 text-sm text-danger-ink">
           <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
           <span>{p.cuotasVencidas === 1 ? 'Tiene 1 cuota vencida' : `Tiene ${p.cuotasVencidas} cuotas vencidas`} a la fecha de hoy (Lima).</span>
