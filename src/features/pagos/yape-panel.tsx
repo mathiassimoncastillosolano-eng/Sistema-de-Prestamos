@@ -27,6 +27,9 @@ const TONO: Record<ResultadoVerificacion, 'ok' | 'aviso' | 'error'> = {
 };
 
 export function EtiquetaProcedencia({ c }: { c: ComponenteApi }) {
+  if (c.procedencia === 'POS') {
+    return <span className="inline-flex items-center rounded-full border border-line px-2 py-0.5 text-xs font-medium text-ink-muted">POS de la agencia</span>;
+  }
   const real = c.procedencia === 'NOTIPAGOS';
   return (
     <span className={cn('inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium', real ? 'border-success/40 bg-success-soft text-success-ink' : 'border-warning/40 bg-warning-soft text-warning-ink')}>

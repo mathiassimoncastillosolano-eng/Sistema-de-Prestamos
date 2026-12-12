@@ -37,7 +37,8 @@ function montar() {
     if (ruta.startsWith(`/api/prestamos/${DETALLE.id}/pagos/vista-previa`)) return json(200, vista(Number(new URL(ruta, 'http://x').searchParams.get('importe') ?? 0)));
     if (ruta === `/api/prestamos/${DETALLE.id}/cobros` && metodo === 'POST') return json(200, estadoCobro());
     if (ruta === `/api/cobros/${COBRO_ID}/componentes` && metodo === 'POST') {
-      componentes = [...componentes, { id: 'k1', medio: cuerpo.medio, importe: cuerpo.importe, referencia: 'SIM-YAPE-ABCD1234', estado: 'EN_ESPERA', creadoEn: '2026-10-18T10:00:00-05:00', resueltoEn: null, qrDemostracion: 'SIMULACION-NO-COBRA|SIM-YAPE-ABCD1234|S/ 100.00' }];
+      const tarjeta = cuerpo.medio === 'TARJETA';
+      componentes = [...componentes, { id: 'k1', medio: cuerpo.medio, importe: cuerpo.importe, referencia: tarjeta ? cuerpo.numeroOperacion : 'SIM-YAPE-ABCD1234', estado: 'EN_ESPERA', creadoEn: '2026-10-18T10:00:00-05:00', resueltoEn: null, qrDemostracion: tarjeta ? null : 'SIMULACION-NO-COBRA|SIM-YAPE-ABCD1234|S/ 100.00', procedencia: tarjeta ? 'POS' : 'SIMULADA' }];
       return json(200, estadoCobro());
     }
     if (ruta === `/api/cobros/${COBRO_ID}/componentes/k1/resolver`) {
@@ -115,5 +116,32 @@ describe('Cobro · efectivo, Yape simulado y doble clic', () => {
     const resumen = await screen.findByLabelText('Resumen del cobro');
     await waitFor(() => expect(within(resumen).getByRole('button', { name: 'Confirmar pago' })).toBeDisabled());
     expect(campo(/Importe a pagar/)).toHaveValue('100.00');
+  });
+});
+
+describe('Cobro · tarjeta en el POS de la agencia', () => {
+  beforeEach(() => { window.location.hash = ''; });
+
+  it('registra el voucher del POS, solo cuenta cuando el asesor lo marca aprobado y luego confirma el pago', async () => {
+    const { confirmar } = montar();
+    const u = userEvent.setup();
+    await screen.findByLabelText(/Importe a pagar/);
+    await u.clear(campo(/Importe a pagar/));
+    await u.type(campo(/Importe a pagar/), '75');
+    await u.click(screen.getByRole('radio', { name: /Tarjeta/ }));
+    await u.type(campo('Importe cobrado en el POS'), '75');
+    await u.type(campo('N.º de operación del voucher'), '004512');
+    await u.click(screen.getByRole('button', { name: /Agregar pago con tarjeta/ }));
+
+    const resumen = await screen.findByLabelText('Resumen del cobro');
+    const boton = within(resumen).getByRole('button', { name: 'Confirmar pago' });
+    await screen.findByText('004512');
+    expect(boton).toBeDisabled(); // en espera: todavía no es dinero recibido
+
+    await u.click(screen.getByRole('button', { name: 'Voucher aprobado' }));
+    await waitFor(() => expect(boton).toBeEnabled());
+    await u.click(boton);
+    await waitFor(() => expect(confirmar).toHaveBeenCalledTimes(1));
+    expect(confirmar.mock.calls[0][0]).toMatchObject({ importe: 75, efectivoAplicado: 0 });
   });
 });

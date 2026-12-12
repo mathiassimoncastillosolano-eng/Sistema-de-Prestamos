@@ -67,7 +67,7 @@ public final class PagoDtos {
             String resueltoEn,
             /** Texto del QR de demostración (sin destino real de cobro). Solo para Yape simulado en espera. */
             String qrDemostracion,
-            /** SIMULADA | NOTIPAGOS: procedencia propia del componente (nunca se hereda del cobro). */
+            /** SIMULADA | NOTIPAGOS | POS: procedencia propia del componente (nunca se hereda del cobro). */
             String procedencia,
             /** Evidencia verificada (solo Yape verificado): datos mínimos visibles para el asesor. */
             EvidenciaVista evidencia) { }
@@ -96,7 +96,8 @@ public final class PagoDtos {
             /** Modo con el que opera ESTE proceso: SIMULADO | REAL | MAL_CONFIGURADO. */
             String modoVerificacion) { }
 
-    public record SolicitudComponente(String medio, BigDecimal importe) { }
+    /** {@code numeroOperacion}: solo para TARJETA, el número que imprime el POS en el voucher. */
+    public record SolicitudComponente(String medio, BigDecimal importe, String numeroOperacion) { }
 
     /**
      * Confirma el cobro: lo digital sale de los componentes YA confirmados; el efectivo se declara aquí. {@code claveIdempotencia}
