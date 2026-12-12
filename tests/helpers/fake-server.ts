@@ -271,14 +271,23 @@ export const LISTADO = [
   { id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', numero: 1002, clienteId: 'c2', clienteNombre: 'Otra Persona Prueba', clienteTipoDocumento: 'DNI', clienteNumeroDocumento: '88888882', agenciaNombre: 'Sur Prueba', asesorNombre: 'Colega Prueba', propio: false, capital: 2000, plazoMeses: 4, fechaDesembolso: '2026-10-01', estado: 'Vigente', totalContractual: 2200, capitalPendiente: 2000, totalPendiente: 2200, proximoVencimiento: '2026-10-30', cuotasVencidas: 0, ...extraListado, deudaTotal: 2200 }
 ];
 
-/** Respuesta de GET /api/prestamos (cartera): aplica soloMios y alcance como lo haría el servidor. */
+/** Préstamo ya pagado de otra sucursal: solo sale con alcance TODOS en la agencia a2. */
+export const PAGADO_OTRA_AGENCIA = {
+  ...LISTADO[1], id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', numero: 1003, clienteId: 'c3', clienteNombre: 'Cliente Norte Pagado',
+  clienteNumeroDocumento: '77777773', agenciaId: 'a2', agenciaNombre: 'Norte Prueba', propio: false, estado: 'Cancelado',
+  capitalPendiente: 0, totalPendiente: 0, deudaTotal: 0, proximoVencimiento: null, senal: 'NEGRO', venceEnPeriodo: false, puedeOperar: false
+};
+
+/** Respuesta de GET /api/prestamos (cartera): aplica agencia, soloMios y alcance como lo haría el servidor. */
 export function listadoCartera(q: URLSearchParams) {
   const solo = q.get('soloMios') === 'true';
   const alcance = (q.get('alcance') ?? 'CARTERA') as 'CARTERA' | 'TODOS';
-  const filas = LISTADO.filter((p) => !solo || p.propio);
+  const norte = q.get('agenciaId') === 'a2';
+  const base = norte ? (alcance === 'TODOS' ? [PAGADO_OTRA_AGENCIA] : []) : LISTADO;
+  const filas = base.filter((p) => !solo || p.propio);
   return {
-    agenciaId: 'a1', agenciaNombre: 'Sur Prueba', periodo: q.get('periodo') ?? '2026-10', alcance, soloMios: solo, fechaCorte: HOY_PRUEBA,
-    semanaDesde: '2026-10-12', semanaHasta: '2026-10-18', totalSucursal: LISTADO.length, mostrados: filas.length, puedeOperar: true,
+    agenciaId: norte ? 'a2' : 'a1', agenciaNombre: norte ? 'Norte Prueba' : 'Sur Prueba', periodo: q.get('periodo') ?? '2026-10', alcance, soloMios: solo, fechaCorte: HOY_PRUEBA,
+    semanaDesde: '2026-10-12', semanaHasta: '2026-10-18', totalSucursal: base.length, mostrados: filas.length, puedeOperar: !norte,
     agencias: [{ id: 'a1', nombre: 'Sur Prueba', propia: true }, { id: 'a2', nombre: 'Norte Prueba', propia: false }], prestamos: filas
   };
 }
