@@ -65,15 +65,17 @@ public class PrestamoControlador {
 
     /**
      * Cartera por sucursal y período. Sin parámetros: la sucursal del usuario, el mes actual (America/Lima), alcance CARTERA
-     * (vencimientos del mes + todos los morosos) y SIN «solo mis préstamos». {@code alcance=TODOS} no excluye nada.
+     * (vencimientos del mes + todos los morosos) y SIN «solo mis préstamos». {@code estado} (Vigente, En mora, Cancelado) filtra 
+     * por el estado calculado del préstamo.
      */
     @GetMapping
     public ListadoCartera listar(HttpServletRequest request,
                                  @RequestParam(required = false) UUID agenciaId,
                                  @RequestParam(required = false) String periodo,
                                  @RequestParam(required = false) String alcance,
-                                 @RequestParam(required = false, defaultValue = "false") boolean soloMios) {
-        return consultas.listarCartera(perfilDe(request), agenciaId, periodo, alcance, soloMios);
+                                 @RequestParam(required = false, defaultValue = "false") boolean soloMios,
+                                 @RequestParam(required = false) String estado) {
+        return consultas.listarCartera(perfilDe(request), agenciaId, periodo, alcance, soloMios, estado);
     }
 
     /** Préstamos de un cliente (detalle del cliente). Cualquier usuario autenticado, igual que la consulta. */

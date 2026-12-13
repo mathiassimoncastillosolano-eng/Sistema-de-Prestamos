@@ -71,7 +71,13 @@ public class PrestamoConsultaServicio {
     }
 
     public static final String ALCANCE_CARTERA = "CARTERA";
-    public static final String ALCANCE_TODOS = "TODOS";
+        public static final String ALCANCE_TODOS = "TODOS";
+
+    /** Atajo sin filtro por estado del préstamo (lo usan las pruebas y otros llamadores). */
+    public ListadoCartera listarCartera(Perfil perfil, UUID agenciaSolicitada, String periodoTexto, String alcanceTexto,
+                                        boolean soloMios) {
+        return listarCartera(perfil, agenciaSolicitada, periodoTexto, alcanceTexto, soloMios, null);
+    }
 
     /**
      * Cartera por sucursal y período. Todo trabajador autenticado puede CONSULTAR cualquier sucursal (solo lectura); las
@@ -82,11 +88,13 @@ public class PrestamoConsultaServicio {
      * más TODOS los morosos de la sucursal aunque sus vencimientos sean anteriores. Alcance TODOS: sin ninguna exclusión
      * (pagados, futuros, extrajudiciales). El período filtra VENCIMIENTOS, no la fecha en que se creó el préstamo.
      *
+     * <p>{@code estadoTexto} (opcional: Vigente, En mora o Cancelado) filtra por el estado ya calculado del préstamo.
+     *
      * @param agenciaSolicitada null = la sucursal del usuario (gerencia, sin sucursal: todas)
      */
     @Transactional(readOnly = true)
     public ListadoCartera listarCartera(Perfil perfil, UUID agenciaSolicitada, String periodoTexto, String alcanceTexto,
-                                        boolean soloMios) {
+                                        boolean soloMios, String estadoTexto) {
         exigirPerfil(perfil);
         if ("asesor".equals(perfil.getRol()) && perfil.getAgencia() == null) {
             throw new PrestamoException(Codigo.SIN_PERMISO, "Tu usuario no tiene una sucursal asignada.");
@@ -94,6 +102,7 @@ public class PrestamoConsultaServicio {
         LocalDate hoy = LocalDate.now(reloj);
         YearMonth periodo = periodo(periodoTexto, hoy);
         String alcance = alcance(alcanceTexto);
+        String estadoFiltro = estadoPrestamo(estadoTexto);
 
         List<AgenciaFila> activas = repositorio.agenciasActivas();
         UUID propia = perfil.getAgencia() == null ? null : perfil.getAgencia().getId();
@@ -122,6 +131,10 @@ public class PrestamoConsultaServicio {
                 continue;
             }
             if (ALCANCE_CARTERA.equals(alcance) && !enCartera) {
+                continue;
+            }
+            // Estado YA calculado (EvaluadorCartera), no el guardado en la base.
+            if (estadoFiltro != null && !estadoFiltro.equals(e.estado())) {
                 continue;
             }
             String estadoCliente = estadosClientes.getOrDefault(c.clienteId(), EstadoCliente.ACTIVO);
@@ -179,6 +192,22 @@ public class PrestamoConsultaServicio {
             throw new PrestamoException(Codigo.DATOS_INVALIDOS, "El alcance debe ser CARTERA o TODOS.");
         }
         return a;
+    }
+
+    
+    /** null o vacío = sin filtro. Acepta Vigente, En mora o Cancelado (sin importar mayúsculas); otro valor es 400. */
+    private static String estadoPrestamo(String texto) {
+        if (texto == null || texto.isBlank()) {
+            return null;
+        }
+        String buscado = texto.trim();
+        for (String valido : List.of(EvaluadorCartera.PRESTAMO_VIGENTE, EvaluadorCartera.PRESTAMO_EN_MORA,
+                EvaluadorCartera.PRESTAMO_CANCELADO)) {
+            if (valido.equalsIgnoreCase(buscado)) {
+                return valido;
+            }
+        }
+        throw new PrestamoException(Codigo.DATOS_INVALIDOS, "El estado debe ser Vigente, En mora o Cancelado.");
     }
 
     private static void exigirPerfil(Perfil perfil) {
