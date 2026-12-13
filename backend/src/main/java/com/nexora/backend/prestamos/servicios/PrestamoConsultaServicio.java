@@ -7,6 +7,7 @@ import com.nexora.backend.prestamos.dominio.DeudaConsolidada;
 import com.nexora.backend.prestamos.dominio.DeudaConsolidada.Aporte;
 import com.nexora.backend.prestamos.dominio.DeudaConsolidada.Integrante;
 import com.nexora.backend.prestamos.dominio.EstadoCliente;
+import com.nexora.backend.prestamos.dominio.EstadoCliente.Situacion;
 import com.nexora.backend.prestamos.dominio.EvaluadorCartera;
 import com.nexora.backend.prestamos.dominio.EvaluadorCartera.CuotaEvaluada;
 import com.nexora.backend.prestamos.dominio.EvaluadorCartera.CuotaGuardada;
@@ -40,6 +41,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
@@ -199,7 +201,7 @@ public class PrestamoConsultaServicio {
         Map<Integer, List<Abono>> abonosDelPrestamo = abonosPorPrestamo(repositorio.abonos(filtro)).getOrDefault(id, Map.of());
         Evaluacion e = EvaluadorCartera.evaluar(c.estado(), guardadas, abonosDelPrestamo, hoy);
         // Calculado al momento con todos sus préstamos: el guardado puede estar atrasado si el servidor estuvo dormido.
-        String estadoCliente = estadoCliente(c.clienteId());
+        Situacion cliente = situacionCliente(c.clienteId());
 
         List<CuotaDetalle> cuotas = e.cuotas().stream().map(PrestamoConsultaServicio::aDetalle).toList();
         BigDecimal totalIntereses = guardadas.stream().map(CuotaGuardada::interes).reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -215,7 +217,8 @@ public class PrestamoConsultaServicio {
                 cuotas.get(cuotas.size() - 1).fechaVencimiento(), e.estado(), c.observaciones(), cuotaMensual,
                 totalIntereses, e.totalContractual(), e.capitalPendiente(), e.totalPendiente(), e.proximoVencimiento(),
                 e.cuotasVencidas(), cuotas, historial, c.agenciaId(), c.registradoEn(), e.moraPendiente(), e.deudaTotal(),
-                e.senal(), estadoCliente, situacionJudicial(estadoCliente), puedeOperar(perfil, c.agenciaId()), hoy);
+                e.senal(), cliente.estado(), situacionJudicial(cliente.estado()), cliente.extrajudicialDesde(),
+                puedeOperar(perfil, c.agenciaId()), hoy);
     }
 
     /** Préstamos de un cliente en todas las agencias (detalle del cliente): mismos saldos y estados que el listado. */
@@ -346,17 +349,26 @@ public class PrestamoConsultaServicio {
     /** Estado del cliente (ACTIVO, MOROSO o EXTRAJUDICIAL) con sus préstamos de TODAS las agencias. No escribe nada. */
     @Transactional(readOnly = true)
     public String estadoCliente(UUID clienteId) {
-        LocalDate hoy = LocalDate.now(reloj);
-        return EstadoCliente.de(evaluarPrestamosDe(clienteId).stream().map(PrestamoEvaluado::evaluacion).toList(), hoy);
+        return situacionCliente(clienteId).estado();
+    }
+
+    /** Estado del cliente y, si es extrajudicial, desde cuándo (la fecha guardada o la que corresponde hoy). */
+    @Transactional(readOnly = true)
+    public Situacion situacionCliente(UUID clienteId) {
+        List<PrestamoEvaluado> prestamos = evaluarPrestamosDe(clienteId);
+        LocalDate extrajudicialDesde = prestamos.stream().map(p -> p.cabecera().clienteExtrajudicialDesde())
+                .filter(Objects::nonNull).findFirst().orElse(null);
+        return EstadoCliente.evaluar(prestamos.stream().map(PrestamoEvaluado::evaluacion).toList(), LocalDate.now(reloj),
+                extrajudicialDesde);
     }
 
     /**
-     * Estado de cada cliente que tiene préstamos, en dos consultas para toda la cartera. Un cliente que no aparece
+     * Situación de cada cliente que tiene préstamos, en tres consultas para toda la cartera. Un cliente que no aparece
      * no tiene préstamos y está ACTIVO. No escribe nada.
      */
     @Transactional(readOnly = true)
-    public Map<UUID, String> estadosDeClientes() {
-        return estadosPorCliente(Filtro.todos());
+    public Map<UUID, Situacion> situacionesDeClientes() {
+        return situacionesPorCliente(Filtro.todos());
     }
 
     /**
@@ -364,22 +376,32 @@ public class PrestamoConsultaServicio {
      * Un cliente sin préstamos no aparece: está ACTIVO. No escribe nada.
      */
     private Map<UUID, String> estadosDe(List<UUID> clienteIds) {
-        return clienteIds.isEmpty() ? Map.of() : estadosPorCliente(Filtro.deClientes(clienteIds));
+        if (clienteIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, String> estados = new HashMap<>();
+        situacionesPorCliente(Filtro.deClientes(clienteIds)).forEach((id, situacion) -> estados.put(id, situacion.estado()));
+        return estados;
     }
 
-    private Map<UUID, String> estadosPorCliente(Filtro filtro) {
+    private Map<UUID, Situacion> situacionesPorCliente(Filtro filtro) {
         LocalDate hoy = LocalDate.now(reloj);
         Map<UUID, List<CuotaGuardada>> cuotas = cuotasPorPrestamo(repositorio.cuotas(filtro));
         Map<UUID, Map<Integer, List<Abono>>> abonos = abonosPorPrestamo(repositorio.abonos(filtro));
-        Map<UUID, List<Evaluacion>> porCliente = new HashMap<>();
+        Map<UUID, List<Evaluacion>> prestamosPorCliente = new HashMap<>();
+        Map<UUID, LocalDate> extrajudicialDesde = new HashMap<>();
         for (CabeceraPrestamo c : repositorio.cabeceras(filtro)) {
-            porCliente.computeIfAbsent(c.clienteId(), k -> new ArrayList<>())
+            prestamosPorCliente.computeIfAbsent(c.clienteId(), k -> new ArrayList<>())
                     .add(EvaluadorCartera.evaluar(c.estado(), cuotas.getOrDefault(c.id(), List.of()),
                             abonos.getOrDefault(c.id(), Map.of()), hoy));
+            if (c.clienteExtrajudicialDesde() != null) {
+                extrajudicialDesde.put(c.clienteId(), c.clienteExtrajudicialDesde());
+            }
         }
-        Map<UUID, String> estados = new HashMap<>();
-        porCliente.forEach((clienteId, prestamos) -> estados.put(clienteId, EstadoCliente.de(prestamos, hoy)));
-        return estados;
+        Map<UUID, Situacion> situaciones = new HashMap<>();
+        prestamosPorCliente.forEach((clienteId, prestamos) ->
+                situaciones.put(clienteId, EstadoCliente.evaluar(prestamos, hoy, extrajudicialDesde.get(clienteId))));
+        return situaciones;
     }
 
     /**

@@ -86,8 +86,8 @@ export function AvisoExtrajudicial({ nombre, desde, acciones, className }: { nom
           <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#ff9d93]">Cobranza extrajudicial</p>
           <h2 className="mt-1 text-lg font-semibold">{nombre} es un cliente extrajudicial</h2>
           <p className="mt-1 max-w-2xl text-sm text-[#b9c9dc]">
-            Acumula más de 12 meses con una cuota sin pagar{desde ? <> (vencida desde el <b className="font-semibold text-white">{fecha(desde)}</b>)</> : null}.
-            Su deuda pasó a gestión extrajudicial: no puede solicitar nuevos préstamos y los pagos de su cuenta están bloqueados.
+            {desde ? <>Pasó a cobranza extrajudicial el <b className="font-semibold text-white">{fecha(desde)}</b>, tras más de 12 meses con una cuota sin pagar.</> : <>Pasó a cobranza extrajudicial tras más de 12 meses con una cuota sin pagar.</>}
+            {' '}Su caso ya no lo gestiona el asesor y no cambia aunque pague: no puede solicitar nuevos préstamos y los pagos de su cuenta están bloqueados.
           </p>
           <ul className="mt-3.5 flex flex-wrap gap-2" aria-label="Operaciones bloqueadas">
             {BLOQUEOS.map(({ icono: Icono, texto }) => (

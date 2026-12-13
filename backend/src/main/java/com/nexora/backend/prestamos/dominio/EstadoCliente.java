@@ -15,8 +15,9 @@ import java.util.List;
  *   <li>MOROSO: al menos una cuota VENCIDA en un préstamo no cancelado.</li>
  *   <li>EXTRAJUDICIAL: desde el vencimiento de su primera cuota impaga ha pasado un año o más.</li>
  * </ul>
- * Aún no existe registro de pagos ni abonos: lo único que cubre una cuota es {@code cuotas.estado = 'PAGADA'}. Al marcar
- * cuotas como PAGADA se recalcula la primera impaga, de modo que el cliente baja a MOROSO o a ACTIVO según lo que quede.
+ * EXTRAJUDICIAL es PARA SIEMPRE: aunque después pague, el cliente nunca vuelve a MOROSO ni a ACTIVO (su caso ya no lo
+ * gestiona el asesor). Las cuotas no tienen memoria, así que la fecha en que pasó se guarda en
+ * {@code clientes.extrajudicial_desde} y se recibe en {@link #evaluar}.
  */
 public final class EstadoCliente {
 
@@ -30,7 +31,36 @@ public final class EstadoCliente {
     private EstadoCliente() {
     }
 
+    /** Estado del cliente y, si es extrajudicial, desde cuándo. */
+    public record Situacion(String estado, LocalDate extrajudicialDesde) { }
+
+    /**
+     * Estado según sus préstamos, recordando si ya fue extrajudicial.
+     *
+     * @param extrajudicialDesdeGuardado fecha guardada en {@code clientes.extrajudicial_desde}, o null si nunca lo fue.
+     *                                   Si existe, el cliente sigue EXTRAJUDICIAL aunque ya no deba nada.
+     */
+    public static Situacion evaluar(List<Evaluacion> prestamos, LocalDate hoy, LocalDate extrajudicialDesdeGuardado) {
+        if (extrajudicialDesdeGuardado != null) {
+            return new Situacion(EXTRAJUDICIAL, extrajudicialDesdeGuardado);
+        }
+        LocalDate primeraImpaga = primeraCuotaImpaga(prestamos);
+        if (primeraImpaga == null) {
+            return new Situacion(ACTIVO, null);
+        }
+        LocalDate inicioExtrajudicial = primeraImpaga.plusYears(ANIOS_EXTRAJUDICIAL);
+        return hoy.isBefore(inicioExtrajudicial)
+                ? new Situacion(MOROSO, null)
+                : new Situacion(EXTRAJUDICIAL, inicioExtrajudicial);
+    }
+
+    /** Estado calculado SOLO con las cuotas, sin recordar si ya fue extrajudicial. */
     public static String de(List<Evaluacion> prestamos, LocalDate hoy) {
+        return evaluar(prestamos, hoy, null).estado();
+    }
+
+    /** Vencimiento más antiguo entre las cuotas VENCIDAS de sus préstamos no cancelados; null si no tiene ninguna. */
+    private static LocalDate primeraCuotaImpaga(List<Evaluacion> prestamos) {
         LocalDate primeraImpaga = null;
         for (Evaluacion e : prestamos) {
             if (EvaluadorCartera.PRESTAMO_CANCELADO.equals(e.estado())) {
@@ -43,10 +73,7 @@ public final class EstadoCliente {
                 }
             }
         }
-        if (primeraImpaga == null) {
-            return ACTIVO;
-        }
-        return hoy.isBefore(primeraImpaga.plusYears(ANIOS_EXTRAJUDICIAL)) ? MOROSO : EXTRAJUDICIAL;
+        return primeraImpaga;
     }
 
     /** Solo un cliente ACTIVO puede recibir un préstamo nuevo. */

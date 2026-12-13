@@ -5,6 +5,7 @@ import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
@@ -76,6 +77,10 @@ public class Cliente {
     /** ACTIVO | MOROSO | EXTRAJUDICIAL. La BD pone ACTIVO al registrar; solo EstadoClienteServicio lo actualiza. */
     @Column(name = "estado", insertable = false, updatable = false)
     private String estado;
+
+    /** Fecha en que pasó a cobranza extrajudicial; null si nunca lo fue. Una vez puesta no se borra. Solo la escribe EstadoClienteServicio. */
+    @Column(name = "extrajudicial_desde", insertable = false, updatable = false)
+    private LocalDate extrajudicialDesde;
 
     // Constructor requerido por JPA
     protected Cliente() {

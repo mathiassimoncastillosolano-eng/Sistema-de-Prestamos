@@ -125,7 +125,7 @@ export default function LoanDetailPage() {
       {!p.puedeOperar && (
         <p role="note" className="mb-4 flex items-center gap-2 rounded-control bg-info-soft px-3 py-2 text-sm text-info-ink"><Eye className="size-4 shrink-0" aria-hidden />Solo consulta: registrar cobros y vouchers requiere ser asesor de la sucursal {p.agenciaNombre}.</p>
       )}
-      {judicial && <AvisoExtrajudicial className="mb-5" nombre={p.clienteNombre} desde={p.proximoVencimiento} />}
+      {judicial && <AvisoExtrajudicial className="mb-5" nombre={p.clienteNombre} desde={p.extrajudicialDesde} />}
       {p.cuotasVencidas > 0 && !judicial && (
         <p role="status" className="mb-4 flex items-start gap-2 rounded-control bg-danger-soft px-3 py-2.5 text-sm text-danger-ink">
           <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />

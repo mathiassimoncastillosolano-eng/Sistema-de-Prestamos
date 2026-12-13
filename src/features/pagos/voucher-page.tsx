@@ -64,7 +64,7 @@ function FlujoVoucher({ id }: { id: string }) {
   if (!prestamo) return <div role="status" aria-label="Cargando préstamo" className="space-y-4"><Skeleton className="h-10 w-72" /><Skeleton className="h-64 w-full" /></div>;
   const volver = { to: `/prestamos/${id}`, label: codigoPrestamo(prestamo.numero) };
   const alPrestamo = <Button asChild><Link to={`/prestamos/${id}`}>Volver al préstamo</Link></Button>;
-  if (judicial || esRechazoExtrajudicial(activa?.error)) return (<><PageHeader back={volver} title="Pago con voucher bloqueado" /><AvisoExtrajudicial nombre={prestamo.clienteNombre} desde={prestamo.proximoVencimiento} acciones={alPrestamo} /></>);
+  if (judicial || esRechazoExtrajudicial(activa?.error)) return (<><PageHeader back={volver} title="Pago con voucher bloqueado" /><AvisoExtrajudicial nombre={prestamo.clienteNombre} desde={prestamo.extrajudicialDesde} acciones={alPrestamo} /></>);
   if (!prestamo.puedeOperar) return <EmptyState icon={TriangleAlert} title="Solo consulta" description="Leer vouchers requiere ser asesor de la sucursal del préstamo." action={alPrestamo} />;
 
   return (

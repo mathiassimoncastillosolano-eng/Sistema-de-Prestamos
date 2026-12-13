@@ -340,6 +340,8 @@ export interface PrestamoDetalleApi {
   senal: SenalApi;
   estadoCliente: string;
   situacionJudicial: 'EXTRAJUDICIAL' | 'SIN_PROCESO';
+  /** Fecha en que el cliente pasó a cobranza extrajudicial; null si no lo es. */
+  extrajudicialDesde?: string | null;
   puedeOperar: boolean;
   fechaCorte: string;
 }
