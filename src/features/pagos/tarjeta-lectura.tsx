@@ -57,10 +57,15 @@ function Campo({ k, v, destacado }: { k: string; v: string | null; destacado?: b
   );
 }
 
+const iniciales = (nombre: string | null) => (nombre ?? '').split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]!.toUpperCase()).join('') || '?';
+
 function Parte({ titulo, filas }: { titulo: string; filas: Fila[] }) {
   return (
-    <section aria-label={titulo} className="rounded-card border border-line bg-surface-2/50 px-4 py-3">
-      <h3 className="text-xs font-semibold uppercase tracking-wider text-teal-ink">{titulo}</h3>
+    <section aria-label={titulo} className="rounded-card border border-line bg-gradient-to-b from-teal-soft/50 to-transparent px-4 py-3.5 transition-shadow hover:shadow-pop">
+      <div className="flex items-center gap-3">
+        <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-brand text-sm font-bold text-brand-ink">{iniciales(filas[0]?.[1] ?? null)}</span>
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-teal-ink">{titulo}</h3>
+      </div>
       <dl className="mt-1 divide-y divide-line">{filas.map(([k, v]) => <Campo key={k} k={k} v={v} />)}</dl>
     </section>
   );
