@@ -276,7 +276,7 @@ export interface ListadoCarteraApi {
   prestamos: PrestamoListadoApi[];
 }
 
-export interface FiltroCarteraApi { agenciaId?: string; periodo?: string; alcance?: 'CARTERA' | 'TODOS'; soloMios?: boolean }
+export interface FiltroCarteraApi { agenciaId?: string; periodo?: string; alcance?: 'CARTERA' | 'TODOS'; soloMios?: boolean; estado?: EstadoPrestamoApi }
 
 export interface CuotaDetalleApi extends CuotaApi {
   estado: EstadoCuotaApi;
@@ -472,6 +472,7 @@ export const prestamosApi = {
     if (f.periodo) q.set('periodo', f.periodo);
     if (f.alcance) q.set('alcance', f.alcance);
     if (f.soloMios) q.set('soloMios', 'true');
+    if (f.estado) q.set('estado', f.estado);
     const t = q.toString();
     return llamar<ListadoCarteraApi>(t ? `?${t}` : '', { method: 'GET' });
   },
