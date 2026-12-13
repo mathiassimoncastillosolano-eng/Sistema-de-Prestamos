@@ -10,9 +10,11 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.nexora.backend.prestamos.dominio.EstadoCliente;
+import com.nexora.backend.prestamos.dominio.EstadoCliente.Situacion;
 import com.nexora.backend.prestamos.excepciones.PrestamoException;
 import com.nexora.backend.prestamos.excepciones.PrestamoException.Codigo;
 import com.nexora.backend.prestamos.repositorios.EstadoClienteRepositorio;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -27,19 +29,23 @@ class EstadoClienteServicioTest {
     private final EstadoClienteRepositorio repositorio = mock(EstadoClienteRepositorio.class);
     private final EstadoClienteServicio servicio = new EstadoClienteServicio(consultas, repositorio);
 
+    private static final Situacion ACTIVO = new Situacion(EstadoCliente.ACTIVO, null);
+    private static final Situacion MOROSO = new Situacion(EstadoCliente.MOROSO, null);
+    private static final Situacion EXTRAJUDICIAL = new Situacion(EstadoCliente.EXTRAJUDICIAL, LocalDate.of(2026, 9, 30));
+
     @Test
     void actualizar_guarda_y_devuelve_el_estado_calculado() {
         UUID id = UUID.randomUUID();
-        when(consultas.estadoCliente(id)).thenReturn(EstadoCliente.MOROSO);
+        when(consultas.situacionCliente(id)).thenReturn(MOROSO);
 
         assertEquals(EstadoCliente.MOROSO, servicio.actualizar(id));
-        verify(repositorio).guardar(id, EstadoCliente.MOROSO);
+        verify(repositorio).guardar(id, MOROSO);
     }
 
     @Test
     void exigir_no_extrajudicial_rechaza_con_409_al_cliente_extrajudicial() {
         UUID id = UUID.randomUUID();
-        when(consultas.estadoCliente(id)).thenReturn(EstadoCliente.EXTRAJUDICIAL);
+        when(consultas.situacionCliente(id)).thenReturn(EXTRAJUDICIAL);
 
         PrestamoException e = assertThrows(PrestamoException.class, () -> servicio.exigirNoExtrajudicial(id));
 
@@ -51,8 +57,8 @@ class EstadoClienteServicioTest {
     void exigir_no_extrajudicial_deja_pasar_al_cliente_activo_y_al_moroso() {
         UUID activo = UUID.randomUUID();
         UUID moroso = UUID.randomUUID();
-        when(consultas.estadoCliente(activo)).thenReturn(EstadoCliente.ACTIVO);
-        when(consultas.estadoCliente(moroso)).thenReturn(EstadoCliente.MOROSO);
+        when(consultas.situacionCliente(activo)).thenReturn(ACTIVO);
+        when(consultas.situacionCliente(moroso)).thenReturn(MOROSO);
 
         assertDoesNotThrow(() -> servicio.exigirNoExtrajudicial(activo));
         assertDoesNotThrow(() -> servicio.exigirNoExtrajudicial(moroso));
@@ -63,15 +69,14 @@ class EstadoClienteServicioTest {
         UUID moroso = UUID.randomUUID();
         UUID extrajudicial = UUID.randomUUID();
         UUID sinPrestamos = UUID.randomUUID();
-        when(consultas.estadosDeClientes()).thenReturn(Map.of(
-                moroso, EstadoCliente.MOROSO, extrajudicial, EstadoCliente.EXTRAJUDICIAL));
+        when(consultas.situacionesDeClientes()).thenReturn(Map.of(moroso, MOROSO, extrajudicial, EXTRAJUDICIAL));
         when(repositorio.idsDeClientes()).thenReturn(List.of(moroso, extrajudicial, sinPrestamos));
         when(repositorio.guardar(any(), any())).thenReturn(true, false, true);
 
         assertEquals(2, servicio.actualizarTodos());
-        verify(repositorio).guardar(moroso, EstadoCliente.MOROSO);
-        verify(repositorio).guardar(extrajudicial, EstadoCliente.EXTRAJUDICIAL);
-        verify(repositorio).guardar(sinPrestamos, EstadoCliente.ACTIVO);
+        verify(repositorio).guardar(moroso, MOROSO);
+        verify(repositorio).guardar(extrajudicial, EXTRAJUDICIAL);
+        verify(repositorio).guardar(sinPrestamos, ACTIVO);
     }
 
     @Test
@@ -88,17 +93,17 @@ class EstadoClienteServicioTest {
     @Test
     void al_arrancar_recalcula_y_guarda_el_estado_de_todos_los_clientes() {
         UUID atrasado = UUID.randomUUID();
-        when(consultas.estadosDeClientes()).thenReturn(Map.of(atrasado, EstadoCliente.EXTRAJUDICIAL));
+        when(consultas.situacionesDeClientes()).thenReturn(Map.of(atrasado, EXTRAJUDICIAL));
         when(repositorio.idsDeClientes()).thenReturn(List.of(atrasado));
 
         servicio.actualizarAlArrancar();
 
-        verify(repositorio).guardar(atrasado, EstadoCliente.EXTRAJUDICIAL);
+        verify(repositorio).guardar(atrasado, EXTRAJUDICIAL);
     }
 
     @Test
     void si_la_base_falla_al_arrancar_el_servidor_igual_arranca() {
-        when(consultas.estadosDeClientes()).thenThrow(new IllegalStateException("La base aún no responde"));
+        when(consultas.situacionesDeClientes()).thenThrow(new IllegalStateException("La base aún no responde"));
 
         assertDoesNotThrow(servicio::actualizarAlArrancar);
     }

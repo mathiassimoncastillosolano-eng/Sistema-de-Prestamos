@@ -1,6 +1,7 @@
 package com.nexora.backend.prestamos.servicios;
 
 import com.nexora.backend.prestamos.dominio.EstadoCliente;
+import com.nexora.backend.prestamos.dominio.EstadoCliente.Situacion;
 import com.nexora.backend.prestamos.excepciones.PrestamoException;
 import com.nexora.backend.prestamos.excepciones.PrestamoException.Codigo;
 import com.nexora.backend.prestamos.repositorios.EstadoClienteRepositorio;
@@ -41,9 +42,9 @@ public class EstadoClienteServicio {
     /** Recalcula y guarda el estado de un cliente. Devuelve el estado vigente. */
     @Transactional
     public String actualizar(UUID clienteId) {
-        String estado = consultas.estadoCliente(clienteId);
-        repositorio.guardar(clienteId, estado);
-        return estado;
+        Situacion situacion = consultas.situacionCliente(clienteId);
+        repositorio.guardar(clienteId, situacion);
+        return situacion.estado();
     }
 
     /**
@@ -77,10 +78,11 @@ public class EstadoClienteServicio {
     /** Recalcula y guarda el estado de todos los clientes (los que no tienen préstamos quedan ACTIVO). */
     @Transactional
     public int actualizarTodos() {
-        Map<UUID, String> estados = consultas.estadosDeClientes();
+        Map<UUID, Situacion> situaciones = consultas.situacionesDeClientes();
+        Situacion sinPrestamos = new Situacion(EstadoCliente.ACTIVO, null);
         int cambios = 0;
         for (UUID clienteId : repositorio.idsDeClientes()) {
-            if (repositorio.guardar(clienteId, estados.getOrDefault(clienteId, EstadoCliente.ACTIVO))) {
+            if (repositorio.guardar(clienteId, situaciones.getOrDefault(clienteId, sinPrestamos))) {
                 cambios++;
             }
         }
