@@ -51,6 +51,15 @@ describe('Lectura de voucher', () => {
     expect(JSON.stringify({ ...localStorage })).not.toContain('Ana Pérez');
   });
 
+  it('indica cuántos datos se encontraron y permite ampliar el original', async () => {
+    montar();
+    const u = userEvent.setup();
+    await adjuntar(u);
+    expect(await screen.findByText('11 de 14 datos encontrados')).toBeInTheDocument();
+    await u.click(screen.getByRole('button', { name: 'Ampliar el voucher' }));
+    expect(await screen.findByRole('dialog', { name: 'Voucher original' })).toBeInTheDocument();
+  });
+
   it('conserva la lista al salir de la pantalla y permite quitar una lectura', async () => {
     montar();
     const u = userEvent.setup();
