@@ -32,16 +32,17 @@ guardado. El frontend lo compensa (`src/features/loans/extrajudicial.tsx` deriva
 Recomendado: que `PrestamoConsultaServicio.listarCartera` y `detalle` calculen el estado al vuelo con
 `EstadoCliente.de(...)` considerando **todos** los préstamos del cliente, o ejecutar `actualizarTodos()` al arrancar.
 
-## 3. Pago con voucher: qué es simulado
+## 3. Pago con voucher: solo lectura con IA
 
-| Parte | Hoy | Para hacerlo real |
-|---|---|---|
-| Lectura «IA» | `VoucherServicio.lecturaSimulada`: monto S/ 50–340 según la huella del archivo | Llamar a un modelo u OCR con el archivo y devolver la misma estructura JSON |
-| Fecha y hora de operación | El servidor manda `null`; el navegador propone el día anterior | Devolver `fechaHoraOperacion` leída del documento |
-| «Transacción realizada / no encontrada» | Solo navegador: falla si el nombre del archivo contiene `falso`, `rechazado`, `anulado` o `invalido` | Endpoint de verificación contra el proveedor de pagos; `confirmar` debe exigirlo |
+La pantalla envía el archivo a `POST /api/prestamos/{id}/vouchers/lectura`; el servidor lo manda a OpenAI
+(`OPENAI_API_KEY`, `OPENAI_MODEL`) y devuelve los datos. No escribe en la base ni en disco, no registra pagos y no
+verifica que el dinero haya llegado. Las lecturas viven en la memoria del navegador hasta recargar o cerrar sesión.
 
-El registro del pago (`POST /api/vouchers/{id}/confirmar`) sí es real en la base de datos: actualiza deuda y genera
-comprobante, aunque no mueva dinero.
+Pendiente para más adelante:
+
+- Verificar la operación y registrar el pago con una pasarela (por ejemplo, Mercado Pago).
+- Los endpoints anteriores (`/api/prestamos/{id}/vouchers` y `/api/vouchers/{id}/...`) con lectura simulada siguen en el
+  backend, pero la pantalla ya no los usa: retirarlos o adaptarlos al integrar la pasarela.
 
 ## 4. Opcional
 
