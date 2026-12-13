@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils';
 import { lecturasStore, useLecturas, type Lectura } from '@/services/lecturas-store';
 import { PrestamoApiError, prestamosApi, type PrestamoDetalleApi } from '@/services/prestamos-api';
 import { importe, TarjetaLectura } from './tarjeta-lectura';
+import { Pasos } from './voucher-pasos';
 import { ZonaCarga } from './voucher-zona-carga';
 
 /*
@@ -122,6 +123,7 @@ function FlujoVoucher({ id }: { id: string }) {
         <span><b className="font-semibold">Solo lectura.</b> No registra el pago ni comprueba que el dinero haya llegado. El archivo se envía a OpenAI para leerlo y el sistema no lo guarda.</span>
       </p>
 
+      <Pasos actual={!activa ? 0 : activa.estado === 'lista' ? 2 : 1} />
       <ZonaCarga compacta={lista.length > 0} alElegir={subir} />
       {errorArchivo && <p role="alert" className="mb-5 rounded-control bg-danger-soft p-3 text-sm font-medium text-danger-ink">{errorArchivo}</p>}
 
