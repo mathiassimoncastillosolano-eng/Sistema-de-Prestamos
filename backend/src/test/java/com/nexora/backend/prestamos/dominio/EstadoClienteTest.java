@@ -2,8 +2,10 @@ package com.nexora.backend.prestamos.dominio;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.nexora.backend.prestamos.dominio.EstadoCliente.Situacion;
 import com.nexora.backend.prestamos.dominio.EvaluadorCartera.CuotaGuardada;
 import com.nexora.backend.prestamos.dominio.EvaluadorCartera.Evaluacion;
 import java.math.BigDecimal;
@@ -91,14 +93,14 @@ class EstadoClienteTest {
     }
 
     @Test
-    void si_se_paga_la_cuota_mas_antigua_pero_quedan_vencidas_baja_a_moroso() {
-        // Antes: primera impaga hace 14 meses (EXTRAJUDICIAL). Al figurar PAGADA, la primera impaga es la de hace 2.
+    void solo_con_las_cuotas_y_sin_fecha_guardada_pagar_la_mas_antigua_lo_dejaria_moroso() {
+        // Sin memoria, la primera impaga pasa a ser la de hace 2 meses. Por eso existe extrajudicial_desde (ver abajo).
         assertEquals(EstadoCliente.MOROSO, estado(prestamo("En mora",
                 HOY.minusMonths(14), "PAGADA", HOY.minusMonths(2), "PENDIENTE")));
     }
 
     @Test
-    void si_ya_no_quedan_vencidas_impagas_vuelve_a_activo() {
+    void solo_con_las_cuotas_y_sin_fecha_guardada_sin_vencidas_seria_activo() {
         assertEquals(EstadoCliente.ACTIVO, estado(prestamo("En mora",
                 HOY.minusMonths(14), "PAGADA", HOY.minusMonths(13), "PAGADA", HOY.plusMonths(1), "PENDIENTE")));
     }
@@ -112,6 +114,40 @@ class EstadoClienteTest {
         List<Evaluacion> antes = List.of(EvaluadorCartera.evaluar("Vigente", List.of(cuota(1, vence, "PENDIENTE")),
                 LocalDate.of(2025, 2, 27)));
         assertEquals(EstadoCliente.MOROSO, EstadoCliente.de(antes, LocalDate.of(2025, 2, 27)));
+    }
+
+    @Test
+    void al_pasar_a_extrajudicial_la_fecha_es_la_primera_impaga_mas_un_anio() {
+        Situacion s = EstadoCliente.evaluar(List.of(prestamo("En mora", HOY.minusMonths(14), "PENDIENTE")), HOY, null);
+
+        assertEquals(EstadoCliente.EXTRAJUDICIAL, s.estado());
+        assertEquals(HOY.minusMonths(14).plusYears(1), s.extrajudicialDesde());
+    }
+
+    @Test
+    void moroso_y_activo_no_tienen_fecha_extrajudicial() {
+        assertNull(EstadoCliente.evaluar(List.of(prestamo("Vigente", HOY.minusDays(3), "PENDIENTE")), HOY, null).extrajudicialDesde());
+        assertNull(EstadoCliente.evaluar(List.of(), HOY, null).extrajudicialDesde());
+    }
+
+    @Test
+    void con_fecha_guardada_sigue_extrajudicial_aunque_pague_la_cuota_mas_antigua() {
+        LocalDate desde = HOY.minusMonths(2);
+        Situacion s = EstadoCliente.evaluar(List.of(prestamo("En mora",
+                HOY.minusMonths(14), "PAGADA", HOY.minusMonths(2), "PENDIENTE")), HOY, desde);
+
+        assertEquals(EstadoCliente.EXTRAJUDICIAL, s.estado());
+        assertEquals(desde, s.extrajudicialDesde());
+    }
+
+    @Test
+    void con_fecha_guardada_sigue_extrajudicial_aunque_pague_toda_la_deuda() {
+        LocalDate desde = HOY.minusMonths(2);
+        Situacion s = EstadoCliente.evaluar(List.of(prestamo("Cancelado",
+                HOY.minusMonths(14), "PAGADA", HOY.minusMonths(13), "PAGADA")), HOY, desde);
+
+        assertEquals(EstadoCliente.EXTRAJUDICIAL, s.estado());
+        assertEquals(desde, s.extrajudicialDesde(), "La fecha guardada no cambia.");
     }
 
     @Test
