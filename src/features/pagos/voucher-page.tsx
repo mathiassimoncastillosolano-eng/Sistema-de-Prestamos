@@ -81,8 +81,8 @@ function FlujoVoucher({ id }: { id: string }) {
       {errorArchivo && <p role="alert" className="mb-5 rounded-control bg-danger-soft p-3 text-sm font-medium text-danger-ink">{errorArchivo}</p>}
 
       {activa && (
-        <div className="grid items-start gap-5 lg:grid-cols-[20rem_minmax(0,1fr)]">
-          <div className="space-y-4">
+        <div className="grid items-start gap-5 lg:grid-cols-[22rem_minmax(0,1fr)]">
+          <div className="space-y-4 lg:sticky lg:top-24">
             <VisorDocumento key={activa.id} l={activa} />
             <Historial lista={lista} activa={activa.id} elegir={setElegida} />
           </div>
