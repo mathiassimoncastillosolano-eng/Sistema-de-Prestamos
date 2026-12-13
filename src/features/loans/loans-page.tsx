@@ -65,6 +65,8 @@ export default function LoansPage() {
   const [q, setQ] = useState('');
   const [solo, setSolo] = useState(false);
   const [senal, setSenal] = useState<FiltroSenal>('todos');
+  /* Al entrar no se marca ningún chip: la vista inicial no muestra todos los préstamos (solo el período y los morosos). */
+  const [senalElegida, setSenalElegida] = useState(false);
   const [agenciaId, setAgenciaId] = useState<string | undefined>(undefined);
   const [periodo, setPeriodo] = useState<string | undefined>(undefined);
   const [alcance, setAlcance] = useState<Alcance>('CARTERA');
@@ -121,7 +123,7 @@ export default function LoansPage() {
   const hayCambios = !!q || solo || senal !== 'todos' || alcance !== 'CARTERA' || agenciaId !== undefined || periodo !== undefined;
   const limpiar = () => {
     if (buscando || solo || alcance !== 'CARTERA' || agenciaId !== undefined || periodo !== undefined) setDatos(null);
-    setQ(''); setSolo(false); setSenal('todos'); setAlcance('CARTERA'); setAgenciaId(undefined); setPeriodo(undefined); setAgenciaPrevia(null);
+    setQ(''); setSolo(false); setSenal('todos'); setSenalElegida(false); setAlcance('CARTERA'); setAgenciaId(undefined); setPeriodo(undefined); setAgenciaPrevia(null);
   };
 
   return (
@@ -171,10 +173,10 @@ export default function LoansPage() {
         <div className="border-t border-line bg-surface-2/50 px-4 py-3 sm:px-5">
           <div role="radiogroup" aria-label="Filtrar por señal" className="flex flex-wrap gap-2">
             {opciones.map((o) => {
-              const activo = senal === o.value;
+              const activo = senal === o.value && (o.value !== 'todos' || senalElegida);
               const { icono: Icono, icon, activo: tono } = CHIP[o.value];
               return (
-                <motion.button key={o.value} type="button" role="radio" aria-checked={activo} onClick={() => setSenal(o.value)}
+                <motion.button key={o.value} type="button" role="radio" aria-checked={activo} onClick={() => { setSenal(o.value); setSenalElegida(true); }}
                   whileHover={{ y: -2 }} whileTap={{ scale: 0.96 }}
                   className={cn('inline-flex h-10 items-center gap-2 rounded-full border px-4 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-teal/30',
                     activo ? cn(tono, 'font-semibold shadow-pop') : 'border-line bg-surface text-ink-muted shadow-card hover:border-line-strong hover:text-ink')}>
