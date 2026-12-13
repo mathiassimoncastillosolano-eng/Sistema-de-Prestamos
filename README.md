@@ -38,6 +38,7 @@ npm test           # Vitest
 
 ### Despliegue
 - **Vercel (frontend):** edita `vercel.json` y sustituye `REEMPLAZA-CON-LA-URL-DE-TU-BACKEND` por la URL HTTPS del backend; así `/api` es del mismo origen y la cookie es de primera parte. No hay variables de entorno en el frontend.
+- **Lectura de vouchers:** el backend necesita `OPENAI_API_KEY` y `OPENAI_MODEL` (un modelo que admita imágenes, PDF y salidas estructuradas). Sin ellas la pantalla avisa que falta configurar. Los archivos se envían a OpenAI y el sistema no los guarda.
 - **Backend:** variables `SUPABASE_DB_URL`, `SUPABASE_DB_USER`, `SUPABASE_DB_PASSWORD` (y opcionales documentadas en `backend/.env.example`). `SESSION_COOKIE_SECURE` debe quedar en `true` en producción. Las sesiones viven en memoria: una sola instancia (con varias, usar Spring Session JDBC).
 
 ## Stack
