@@ -15,14 +15,12 @@ import { cn } from '@/lib/utils';
 import { pagosApi, nuevaClave, type CobroApi, type ComponenteApi, type PagoRegistradoApi, type VistaPreviaApi, type YapeReceptorApi } from '@/services/pagos-api';
 import { PrestamoApiError, prestamosApi, type PrestamoDetalleApi } from '@/services/prestamos-api';
 import { codigoPrestamo } from '@/features/loans/loan-utils';
-import { AvisoExtrajudicial, clienteEsExtrajudicial } from '@/features/loans/extrajudicial';
+import { AvisoExtrajudicial, clienteEsExtrajudicial, esRechazoExtrajudicial } from '@/features/loans/extrajudicial';
 import { AvisoSimulacion, Linea, PagoConfirmado, QrDemo, TablaAplicacion } from './piezas';
 import { SelectorCuotas } from './selector-cuotas';
 import { EtiquetaProcedencia, PanelYape } from './yape-panel';
 
 const r2 = (n: number) => Math.round((Number.isFinite(n) ? n : 0) * 100) / 100;
-/** El cliente pasó a extrajudicial con la pantalla abierta: se recarga para mostrar el aviso (y lo ya confirmado, si hay). */
-const esRechazoExtrajudicial = (e: unknown) => e instanceof PrestamoApiError && e.codigo === 'CLIENTE_EXTRAJUDICIAL';
 const num = (v: number) => (Number.isFinite(v) ? v : 0);
 
 const ICONO_ESTADO = { EN_ESPERA: Hourglass, CONFIRMADO: CircleCheck, CANCELADO: CircleX, FALLIDO: TriangleAlert } as const;
@@ -113,7 +111,7 @@ export default function CobroPage() {
           if (extrajudicial) { setBloqueado(p); setCobroRetenido(c.totalConfirmado > 0 ? c : null); return; }
           setPrestamo(p); setCobro(c);
         } catch (e) {
-          if (!(e instanceof PrestamoApiError && e.codigo === 'CLIENTE_EXTRAJUDICIAL')) throw e;
+          if (!esRechazoExtrajudicial(e)) throw e;
           if (vigente) setBloqueado(p);
         }
       })
@@ -192,6 +190,7 @@ export default function CobroPage() {
     try {
       setCobro(await fn());
     } catch (e) {
+      // El cliente pasó a extrajudicial con la pantalla abierta: se recarga para mostrar el aviso (y lo ya confirmado, si hay).
       if (esRechazoExtrajudicial(e)) { setIntento((n) => n + 1); return; }
       setErrorAccion(e instanceof PrestamoApiError ? e.message : 'No se pudo completar la acción. Inténtalo de nuevo.');
     } finally {
@@ -219,6 +218,7 @@ export default function CobroPage() {
       toast.success(`Pago ${r.comprobante} registrado`);
     } catch (e) {
       enviando.current = false;
+      // El cliente pasó a extrajudicial con la pantalla abierta: se recarga para mostrar el aviso (y lo ya confirmado, si hay).
       if (esRechazoExtrajudicial(e)) { setIntento((n) => n + 1); return; }
       setErrorAccion(e instanceof PrestamoApiError ? e.message : 'No se pudo registrar el pago. Tus datos se conservaron: inténtalo de nuevo.');
     } finally {
@@ -387,7 +387,17 @@ export default function CobroPage() {
               ) : medio === 'YAPE' ? (
                 <div className="space-y-4">
                   <PanelYape info={yapeInfo} cobro={cobro} maximo={imp > 0 && !soloRecibido ? Math.max(diferencia, 0) : undefined} ocupado={ocupado}
-                    onVerificar={async (v) => { const r = await pagosApi.verificarYape(cobro.id, v); setCobro(r.cobro); return r; }} />
+                    onVerificar={async (v) => {
+                      try {
+                        const r = await pagosApi.verificarYape(cobro.id, v);
+                        setCobro(r.cobro);
+                        return r;
+                      } catch (e) {
+                        // El servidor recalculó el estado al verificar: si ya es extrajudicial, la pantalla se recarga con el aviso.
+                        if (esRechazoExtrajudicial(e)) setIntento((n) => n + 1);
+                        throw e;
+                      }
+                    }} />
                   {(cobro.modoVerificacion ?? yapeInfo?.modo ?? 'SIMULADO') === 'SIMULADO' && (
                     <details className="rounded-control border border-line px-3 py-2 text-sm">
                       <summary className="cursor-pointer font-medium text-ink-muted">Agregar un Yape simulado sin verificar (solo pruebas)</summary>

@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Modal } from '@/components/ui/modal';
 import { NumericInput } from '@/components/ui/numeric-input';
 import { money } from '@/lib/format';
+import { esRechazoExtrajudicial } from '@/features/loans/extrajudicial';
 import { cn } from '@/lib/utils';
 import type { CobroApi, ComponenteApi, ResultadoVerificacion, VerificacionYapeApi, YapeReceptorApi } from '@/services/pagos-api';
 
@@ -67,6 +68,8 @@ export function PanelYape({ info, cobro, maximo, ocupado, onVerificar }: {
       setResp({ resultado: r.resultado, mensaje: r.mensaje, espera: r.esperaSegundos });
       if (r.resultado === 'VERIFICADO') { setMonto(NaN); setCodigo(''); setMinutos(''); setFormAbierto(false); }
     } catch (e) {
+      // Cliente extrajudicial: no es un fallo de la verificación; la pantalla de cobro lo reemplaza por el aviso formal.
+      if (esRechazoExtrajudicial(e)) return;
       setResp({ resultado: 'ERROR', mensaje: e instanceof Error ? e.message : 'No se pudo verificar. Tus datos se conservaron: inténtalo de nuevo.', espera: null });
     } finally {
       enCurso.current = false;
