@@ -307,7 +307,7 @@ export default function CobroPage() {
     return (
       <>
         <PageHeader back={volver} title="Cobro bloqueado" />
-        <AvisoExtrajudicial nombre={bloqueado.clienteNombre} desde={bloqueado.proximoVencimiento}
+        <AvisoExtrajudicial nombre={bloqueado.clienteNombre} desde={bloqueado.extrajudicialDesde}
           acciones={<Button asChild><Link to={`/prestamos/${id}`}>Volver al préstamo</Link></Button>} />
         {cobroRetenido && (
           <section aria-label="Dinero ya confirmado" className="mt-4 rounded-card border border-line bg-surface p-5 shadow-card">

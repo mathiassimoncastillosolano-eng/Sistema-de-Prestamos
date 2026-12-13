@@ -10,7 +10,7 @@ import { ASESORA, DETALLE, crearServidor } from './helpers/fake-server';
 const COBRO_ID = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const json = (status: number, cuerpo: unknown) => new Response(JSON.stringify(cuerpo), { status, headers: { 'Content-Type': 'application/json' } });
 const RECHAZO_EXTRAJUDICIAL = { codigo: 'CLIENTE_EXTRAJUDICIAL', mensaje: 'El cliente está en cobranza extrajudicial.' };
-const DETALLE_EXTRAJUDICIAL = { ...DETALLE, estadoCliente: 'EXTRAJUDICIAL', situacionJudicial: 'EXTRAJUDICIAL' };
+const DETALLE_EXTRAJUDICIAL = { ...DETALLE, estadoCliente: 'EXTRAJUDICIAL', situacionJudicial: 'EXTRAJUDICIAL', extrajudicialDesde: '2026-09-30' };
 
 const cobroConConfirmado = {
   id: COBRO_ID, prestamoId: DETALLE.id, estado: 'ABIERTO', pagoId: null,
@@ -63,7 +63,7 @@ describe('Cobro · cliente extrajudicial', () => {
   it('sin dinero confirmado: muestra el aviso y no ofrece registrar nada', async () => {
     montar({ detalle: DETALLE_EXTRAJUDICIAL, abrirCobro: () => json(409, RECHAZO_EXTRAJUDICIAL), ruta: 'cobro' });
 
-    expect(await avisoExtrajudicial()).toBeInTheDocument();
+    expect(await avisoExtrajudicial()).toHaveTextContent(/Pasó a cobranza extrajudicial el 30 sep\.? 2026/i);
     expect(screen.queryByRole('button', { name: /Registrar lo ya confirmado/ })).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/Importe a pagar/)).not.toBeInTheDocument();
   });

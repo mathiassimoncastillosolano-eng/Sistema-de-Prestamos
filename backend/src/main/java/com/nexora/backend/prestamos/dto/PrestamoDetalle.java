@@ -43,6 +43,8 @@ public record PrestamoDetalle(
         String senal,
         String estadoCliente,
         String situacionJudicial,
+        /** Fecha en que el cliente pasó a cobranza extrajudicial; null si no lo es. */
+        LocalDate extrajudicialDesde,
         boolean puedeOperar,
         /** Fecha de negocio (America/Lima) con la que se evaluó todo. */
         LocalDate fechaCorte) {

@@ -436,6 +436,7 @@ class PrestamoConsultaServicioTest {
 
         assertEquals("Cancelado", det.estado());
         assertEquals("EXTRAJUDICIAL", det.estadoCliente());
+        assertEquals(desde, det.extrajudicialDesde());
         assertEquals("EXTRAJUDICIAL", servicio.estadoCliente(clienteId));
         assertEquals(desde, servicio.situacionCliente(clienteId).extrajudicialDesde());
     }

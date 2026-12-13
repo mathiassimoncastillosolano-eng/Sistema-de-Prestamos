@@ -201,7 +201,7 @@ public class PrestamoConsultaServicio {
         Map<Integer, List<Abono>> abonosDelPrestamo = abonosPorPrestamo(repositorio.abonos(filtro)).getOrDefault(id, Map.of());
         Evaluacion e = EvaluadorCartera.evaluar(c.estado(), guardadas, abonosDelPrestamo, hoy);
         // Calculado al momento con todos sus préstamos: el guardado puede estar atrasado si el servidor estuvo dormido.
-        String estadoCliente = estadoCliente(c.clienteId());
+        Situacion cliente = situacionCliente(c.clienteId());
 
         List<CuotaDetalle> cuotas = e.cuotas().stream().map(PrestamoConsultaServicio::aDetalle).toList();
         BigDecimal totalIntereses = guardadas.stream().map(CuotaGuardada::interes).reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -217,7 +217,8 @@ public class PrestamoConsultaServicio {
                 cuotas.get(cuotas.size() - 1).fechaVencimiento(), e.estado(), c.observaciones(), cuotaMensual,
                 totalIntereses, e.totalContractual(), e.capitalPendiente(), e.totalPendiente(), e.proximoVencimiento(),
                 e.cuotasVencidas(), cuotas, historial, c.agenciaId(), c.registradoEn(), e.moraPendiente(), e.deudaTotal(),
-                e.senal(), estadoCliente, situacionJudicial(estadoCliente), puedeOperar(perfil, c.agenciaId()), hoy);
+                e.senal(), cliente.estado(), situacionJudicial(cliente.estado()), cliente.extrajudicialDesde(),
+                puedeOperar(perfil, c.agenciaId()), hoy);
     }
 
     /** Préstamos de un cliente en todas las agencias (detalle del cliente): mismos saldos y estados que el listado. */

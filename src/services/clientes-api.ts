@@ -32,6 +32,8 @@ export interface ClienteDetalle extends ClienteListado {
   /** Asesor que registró al cliente. */
   nombreAsesor: string | null;
   creadoEn: string;
+  /** Fecha en que pasó a cobranza extrajudicial; null si no lo es. */
+  extrajudicialDesde?: string | null;
 }
 
 
