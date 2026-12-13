@@ -1,4 +1,4 @@
-import { RotateCw, ShieldCheck, TriangleAlert } from 'lucide-react';
+import { ShieldCheck, TriangleAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { PageHeader } from '@/components/layout/page-header';
@@ -11,6 +11,7 @@ import { lecturasStore, useLecturas } from '@/services/lecturas-store';
 import { PrestamoApiError, prestamosApi, type PrestamoDetalleApi } from '@/services/prestamos-api';
 import { TarjetaLectura } from './tarjeta-lectura';
 import { LecturaEnCurso } from './voucher-en-curso';
+import { ErrorLectura } from './voucher-estados';
 import { Historial } from './voucher-historial';
 import { Pasos } from './voucher-pasos';
 import { VisorDocumento } from './voucher-visor';
@@ -87,13 +88,7 @@ function FlujoVoucher({ id }: { id: string }) {
           </div>
           <div className="min-w-0">
             {activa.estado === 'leyendo' && <LecturaEnCurso key={activa.id} desde={activa.leidaEn} />}
-            {activa.estado === 'error' && (
-              <section role="alert" className="rounded-panel border border-danger/30 bg-danger-soft p-6 text-danger-ink">
-                <h2 className="flex items-center gap-2 text-lg font-semibold"><TriangleAlert className="size-5" aria-hidden />No se pudo leer el archivo</h2>
-                <p className="mt-1 text-sm">{activa.error?.message}</p>
-                <Button className="mt-4" onClick={() => lecturasStore.reintentar(activa.id)}><RotateCw className="size-4" aria-hidden />Reintentar</Button>
-              </section>
-            )}
+            {activa.estado === 'error' && <ErrorLectura mensaje={activa.error?.message} alReintentar={() => lecturasStore.reintentar(activa.id)} />}
             {activa.estado === 'lista' && activa.datos && <TarjetaLectura key={activa.id} datos={activa.datos} />}
           </div>
         </div>

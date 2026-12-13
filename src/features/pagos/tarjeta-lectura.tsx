@@ -1,10 +1,11 @@
-import { ArrowRight, Check, Copy, FileText, ReceiptText, TriangleAlert } from 'lucide-react';
+import { ArrowRight, Check, Copy, ReceiptText, TriangleAlert } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { toast } from '@/components/ui/toast';
 import { fecha } from '@/lib/dates';
 import { money } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import type { LecturaVoucherApi } from '@/services/pagos-api';
+import { EstadoLectura } from './voucher-estados';
 
 export function importe(d: Pick<LecturaVoucherApi, 'monto' | 'moneda'>) {
   if (d.monto === null) return null;
@@ -77,11 +78,10 @@ function Avisos({ lista }: { lista: string[] }) {
 export function TarjetaLectura({ datos: d }: { datos: LecturaVoucherApi }) {
   if (!d.esComprobante) {
     return (
-      <section role="alert" className="animate-rise space-y-4 rounded-panel border border-line bg-surface p-6 shadow-card">
-        <h2 className="flex items-center gap-2 text-lg font-semibold text-ink"><FileText className="size-5 text-warning-ink" aria-hidden />No parece un comprobante de pago</h2>
-        <p className="text-sm text-ink-muted">Pide al cliente una captura o PDF del voucher y súbelo otra vez.</p>
-        <Avisos lista={d.observaciones} />
-      </section>
+      <EstadoLectura tono="aviso" titulo="No parece un comprobante de pago">
+        <p className="mt-2 max-w-md text-sm text-ink-muted">Pide al cliente una captura o PDF del voucher y súbelo otra vez.</p>
+        <div className="mt-5 w-full max-w-md text-left"><Avisos lista={d.observaciones} /></div>
+      </EstadoLectura>
     );
   }
   const f = filasDe(d);
