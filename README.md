@@ -95,8 +95,7 @@ Mínimo S/ 1,000 · límite S/ 10,000 de capital pendiente por cliente en toda l
 ### Historial, saldos y límites del esquema
 
 - El **historial administrativo** muestra solo eventos reales que se pueden reconstruir de las tablas existentes (alta del préstamo con su asesor y fecha); no hay tabla de auditoría ni se inventan eventos.
-- **Capital pendiente** = capital de las cuotas no PAGADAS; **pendiente contractual** = importe de esas cuotas. Como no hay pagos, solo bajan si una cuota está guardada como PAGADA.
-- Sin tabla de pagos, el detalle de una cuota indica «Fecha de pago: No registrada».
+- **Capital pendiente** = capital de las cuotas no PAGADAS; **pendiente contractual** = importe de esas cuotas. Bajan con los abonos confirmados (`pago_aplicaciones`) o si la cuota está guardada como PAGADA.
 - «Solo mis préstamos» filtra por el dato real `propio` (el asesor del préstamo es la persona en sesión).
 
 
