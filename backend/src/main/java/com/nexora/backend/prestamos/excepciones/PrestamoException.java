@@ -11,6 +11,8 @@ public class PrestamoException extends RuntimeException {
         SIN_PERMISO(HttpStatus.FORBIDDEN),
         CLIENTE_NO_ENCONTRADO(HttpStatus.NOT_FOUND),
         CLIENTE_NO_APTO(HttpStatus.UNPROCESSABLE_ENTITY),
+        /** Cliente en cobranza extrajudicial: no se admite dinero nuevo (cobros, Yape ni vouchers). */
+        CLIENTE_EXTRAJUDICIAL(HttpStatus.CONFLICT),
         CAPITAL_BAJO_MINIMO(HttpStatus.UNPROCESSABLE_ENTITY),
         PLAZO_FUERA_DE_RANGO(HttpStatus.UNPROCESSABLE_ENTITY),
         MONEDA_NO_PERMITIDA(HttpStatus.UNPROCESSABLE_ENTITY),

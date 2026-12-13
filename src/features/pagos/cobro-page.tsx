@@ -15,7 +15,7 @@ import { cn } from '@/lib/utils';
 import { pagosApi, nuevaClave, type CobroApi, type ComponenteApi, type PagoRegistradoApi, type VistaPreviaApi, type YapeReceptorApi } from '@/services/pagos-api';
 import { PrestamoApiError, prestamosApi, type PrestamoDetalleApi } from '@/services/prestamos-api';
 import { codigoPrestamo } from '@/features/loans/loan-utils';
-import { AvisoExtrajudicial, clienteEsExtrajudicial } from '@/features/loans/extrajudicial';
+import { AvisoExtrajudicial, clienteEsExtrajudicial, esRechazoExtrajudicial } from '@/features/loans/extrajudicial';
 import { AvisoSimulacion, Linea, PagoConfirmado, QrDemo, TablaAplicacion } from './piezas';
 import { SelectorCuotas } from './selector-cuotas';
 import { EtiquetaProcedencia, PanelYape } from './yape-panel';
@@ -90,6 +90,8 @@ export default function CobroPage() {
   /** «Registrar abono recibido»: el objetivo de esta atención pasa a ser SOLO lo confirmado (no la deuda ni la cuota). */
   const [soloRecibido, setSoloRecibido] = useState(false);
   const [bloqueado, setBloqueado] = useState<PrestamoDetalleApi | null>(null);
+  /** Cobro abierto de un cliente extrajudicial con dinero digital ya confirmado: es lo único que aún puede registrarse. */
+  const [cobroRetenido, setCobroRetenido] = useState<CobroApi | null>(null);
   const clave = useRef(nuevaClave());
   const enviando = useRef(false);
 
@@ -97,12 +99,21 @@ export default function CobroPage() {
     let vigente = true;
     setError(null);
     setBloqueado(null);
-    // Primero el préstamo: a un cliente extrajudicial no se le abre ningún cobro.
+    setCobroRetenido(null);
+    // Primero el préstamo. A un cliente extrajudicial no se le abre un cobro nuevo: el servidor solo devuelve el que ya
+    // tiene dinero confirmado, para poder registrarlo. Si responde CLIENTE_EXTRAJUDICIAL, la pantalla queda bloqueada.
     prestamosApi.consultar(id)
       .then(async (p) => {
-        if (await clienteEsExtrajudicial(p)) { if (vigente) setBloqueado(p); return; }
-        const c = await pagosApi.abrirCobro(id);
-        if (vigente) { setPrestamo(p); setCobro(c); }
+        const extrajudicial = await clienteEsExtrajudicial(p);
+        try {
+          const c = await pagosApi.abrirCobro(id);
+          if (!vigente) return;
+          if (extrajudicial) { setBloqueado(p); setCobroRetenido(c.totalConfirmado > 0 ? c : null); return; }
+          setPrestamo(p); setCobro(c);
+        } catch (e) {
+          if (!esRechazoExtrajudicial(e)) throw e;
+          if (vigente) setBloqueado(p);
+        }
       })
       .catch((e: unknown) => { if (vigente) setError(e instanceof PrestamoApiError ? e : new PrestamoApiError('DESCONOCIDO', 'No se pudo preparar el cobro.')); });
     return () => { vigente = false; };
@@ -176,7 +187,15 @@ export default function CobroPage() {
   const accion = useCallback(async (fn: () => Promise<CobroApi>) => {
     setOcupado(true);
     setErrorAccion(null);
-    try { setCobro(await fn()); } catch (e) { setErrorAccion(e instanceof PrestamoApiError ? e.message : 'No se pudo completar la acción. Inténtalo de nuevo.'); } finally { setOcupado(false); }
+    try {
+      setCobro(await fn());
+    } catch (e) {
+      // El cliente pasó a extrajudicial con la pantalla abierta: se recarga para mostrar el aviso (y lo ya confirmado, si hay).
+      if (esRechazoExtrajudicial(e)) { setIntento((n) => n + 1); return; }
+      setErrorAccion(e instanceof PrestamoApiError ? e.message : 'No se pudo completar la acción. Inténtalo de nuevo.');
+    } finally {
+      setOcupado(false);
+    }
   }, []);
 
   const agregar = () => {
@@ -199,7 +218,30 @@ export default function CobroPage() {
       toast.success(`Pago ${r.comprobante} registrado`);
     } catch (e) {
       enviando.current = false;
+      // El cliente pasó a extrajudicial con la pantalla abierta: se recarga para mostrar el aviso (y lo ya confirmado, si hay).
+      if (esRechazoExtrajudicial(e)) { setIntento((n) => n + 1); return; }
       setErrorAccion(e instanceof PrestamoApiError ? e.message : 'No se pudo registrar el pago. Tus datos se conservaron: inténtalo de nuevo.');
+    } finally {
+      setOcupado(false);
+    }
+  };
+
+  /** Cliente extrajudicial: registra SOLO el dinero digital ya confirmado, sin efectivo ni operaciones en espera. */
+  const registrarRetenido = async () => {
+    if (!cobroRetenido || enviando.current) return;
+    enviando.current = true;
+    setOcupado(true);
+    setErrorAccion(null);
+    try {
+      const r = await pagosApi.confirmarCobro(cobroRetenido.id, {
+        claveIdempotencia: clave.current, importe: cobroRetenido.totalConfirmado,
+        efectivoAplicado: 0, efectivoEntregado: 0, descartarPendientes: true
+      });
+      setResultado(r);
+      toast.success(`Pago ${r.comprobante} registrado`);
+    } catch (e) {
+      enviando.current = false;
+      setErrorAccion(e instanceof PrestamoApiError ? e.message : 'No se pudo registrar el pago. Inténtalo de nuevo.');
     } finally {
       setOcupado(false);
     }
@@ -214,11 +256,27 @@ export default function CobroPage() {
     );
   }
   if (bloqueado) {
+    const volver = { to: `/prestamos/${id}`, label: codigoPrestamo(bloqueado.numero) };
+    if (resultado) return (<><PageHeader back={volver} title="Cobro registrado" /><PagoConfirmado r={resultado} prestamoId={id} /></>);
     return (
       <>
-        <PageHeader back={{ to: `/prestamos/${id}`, label: codigoPrestamo(bloqueado.numero) }} title="Cobro bloqueado" />
+        <PageHeader back={volver} title="Cobro bloqueado" />
         <AvisoExtrajudicial nombre={bloqueado.clienteNombre} desde={bloqueado.proximoVencimiento}
           acciones={<Button asChild><Link to={`/prestamos/${id}`}>Volver al préstamo</Link></Button>} />
+        {cobroRetenido && (
+          <section aria-label="Dinero ya confirmado" className="mt-4 rounded-card border border-line bg-surface p-5 shadow-card">
+            <h2 className="text-base font-semibold text-ink">Dinero ya confirmado pendiente de registrar</h2>
+            <p className="mt-1 text-sm text-ink-muted">
+              Este cobro quedó abierto con <b className="num font-semibold text-ink">{money(cobroRetenido.totalConfirmado)}</b> ya
+              confirmados antes del bloqueo. Solo ese importe puede registrarse: no se acepta efectivo ni nuevas operaciones,
+              y las que estén en espera se cancelan.
+            </p>
+            {errorAccion && <p role="alert" className="mt-3 rounded-control bg-danger-soft p-3 text-sm text-danger-ink">{errorAccion}</p>}
+            <Button className="mt-3" variant="primary" disabled={ocupado} onClick={() => void registrarRetenido()}>
+              Registrar lo ya confirmado ({money(cobroRetenido.totalConfirmado)})
+            </Button>
+          </section>
+        )}
       </>
     );
   }
@@ -329,7 +387,17 @@ export default function CobroPage() {
               ) : medio === 'YAPE' ? (
                 <div className="space-y-4">
                   <PanelYape info={yapeInfo} cobro={cobro} maximo={imp > 0 && !soloRecibido ? Math.max(diferencia, 0) : undefined} ocupado={ocupado}
-                    onVerificar={async (v) => { const r = await pagosApi.verificarYape(cobro.id, v); setCobro(r.cobro); return r; }} />
+                    onVerificar={async (v) => {
+                      try {
+                        const r = await pagosApi.verificarYape(cobro.id, v);
+                        setCobro(r.cobro);
+                        return r;
+                      } catch (e) {
+                        // El servidor recalculó el estado al verificar: si ya es extrajudicial, la pantalla se recarga con el aviso.
+                        if (esRechazoExtrajudicial(e)) setIntento((n) => n + 1);
+                        throw e;
+                      }
+                    }} />
                   {(cobro.modoVerificacion ?? yapeInfo?.modo ?? 'SIMULADO') === 'SIMULADO' && (
                     <details className="rounded-control border border-line px-3 py-2 text-sm">
                       <summary className="cursor-pointer font-medium text-ink-muted">Agregar un Yape simulado sin verificar (solo pruebas)</summary>

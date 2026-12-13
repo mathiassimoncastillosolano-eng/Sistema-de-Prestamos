@@ -1,17 +1,25 @@
 package com.nexora.backend.prestamos.servicios;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.nexora.backend.prestamos.dominio.EstadoCliente;
+import com.nexora.backend.prestamos.excepciones.PrestamoException;
+import com.nexora.backend.prestamos.excepciones.PrestamoException.Codigo;
 import com.nexora.backend.prestamos.repositorios.EstadoClienteRepositorio;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 class EstadoClienteServicioTest {
 
@@ -29,6 +37,28 @@ class EstadoClienteServicioTest {
     }
 
     @Test
+    void exigir_no_extrajudicial_rechaza_con_409_al_cliente_extrajudicial() {
+        UUID id = UUID.randomUUID();
+        when(consultas.estadoCliente(id)).thenReturn(EstadoCliente.EXTRAJUDICIAL);
+
+        PrestamoException e = assertThrows(PrestamoException.class, () -> servicio.exigirNoExtrajudicial(id));
+
+        assertEquals(Codigo.CLIENTE_EXTRAJUDICIAL, e.getCodigo());
+        assertEquals(HttpStatus.CONFLICT, e.getCodigo().estado());
+    }
+
+    @Test
+    void exigir_no_extrajudicial_deja_pasar_al_cliente_activo_y_al_moroso() {
+        UUID activo = UUID.randomUUID();
+        UUID moroso = UUID.randomUUID();
+        when(consultas.estadoCliente(activo)).thenReturn(EstadoCliente.ACTIVO);
+        when(consultas.estadoCliente(moroso)).thenReturn(EstadoCliente.MOROSO);
+
+        assertDoesNotThrow(() -> servicio.exigirNoExtrajudicial(activo));
+        assertDoesNotThrow(() -> servicio.exigirNoExtrajudicial(moroso));
+    }
+
+    @Test
     void actualizar_todos_deja_activo_a_quien_no_tiene_prestamos_y_cuenta_solo_los_cambios() {
         UUID moroso = UUID.randomUUID();
         UUID extrajudicial = UUID.randomUUID();
@@ -42,5 +72,16 @@ class EstadoClienteServicioTest {
         verify(repositorio).guardar(moroso, EstadoCliente.MOROSO);
         verify(repositorio).guardar(extrajudicial, EstadoCliente.EXTRAJUDICIAL);
         verify(repositorio).guardar(sinPrestamos, EstadoCliente.ACTIVO);
+    }
+
+    @Test
+    void el_estado_recalculado_se_guarda_en_una_transaccion_propia_que_el_rechazo_no_deshace() throws NoSuchMethodException {
+        // La propagación solo se comprueba de verdad contra una base real; aquí se fija la configuración para que no se pierda.
+        Transactional consulta = EstadoClienteServicio.class.getMethod("esExtrajudicial", UUID.class).getAnnotation(Transactional.class);
+        Transactional exigencia = EstadoClienteServicio.class.getMethod("exigirNoExtrajudicial", UUID.class).getAnnotation(Transactional.class);
+
+        assertEquals(Propagation.REQUIRES_NEW, consulta.propagation());
+        assertEquals(Propagation.REQUIRES_NEW, exigencia.propagation());
+        assertArrayEquals(new Class<?>[] {PrestamoException.class}, exigencia.noRollbackFor());
     }
 }

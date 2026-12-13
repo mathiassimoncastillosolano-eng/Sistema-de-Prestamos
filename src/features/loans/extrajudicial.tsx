@@ -2,7 +2,7 @@ import { Ban, FilePlus2, Gavel, ReceiptText, Scale, Smartphone } from 'lucide-re
 import { useEffect, useState, type ReactNode } from 'react';
 import { fecha } from '@/lib/dates';
 import { cn } from '@/lib/utils';
-import { prestamosApi } from '@/services/prestamos-api';
+import { PrestamoApiError, prestamosApi } from '@/services/prestamos-api';
 
 /*
  * EXTRAJUDICIAL es un estado del CLIENTE: desde el vencimiento de su primera cuota impaga pasó un año o más (misma regla
@@ -31,6 +31,9 @@ export function marcarExtrajudiciales<T extends Evaluable & { clienteId: string;
   const clientes = new Set(filas.filter((p) => esExtrajudicial(p, hoy)).map((p) => p.clienteId));
   return filas.map((p) => (clientes.has(p.clienteId) ? { ...p, situacionJudicial: 'EXTRAJUDICIAL' as const } : p));
 }
+
+/** El servidor rechazó la operación porque el cliente está en cobranza extrajudicial (409 CLIENTE_EXTRAJUDICIAL). */
+export const esRechazoExtrajudicial = (e: unknown) => e instanceof PrestamoApiError && e.codigo === 'CLIENTE_EXTRAJUDICIAL';
 
 /** Para un préstamo abierto: mira el propio y, si no basta, los demás préstamos del cliente. */
 export async function clienteEsExtrajudicial(p: Evaluable & { clienteId: string; fechaCorte: string }): Promise<boolean> {
