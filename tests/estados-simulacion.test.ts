@@ -115,7 +115,8 @@ describe('simulación financiera', () => {
   it('las validaciones de negocio rechazan monto bajo, plazo fuera de rango y exceso del límite', () => {
     const base = { clienteId: 'C001', monto: 2000, plazo: 12, desembolso: '2026-10-17', deudaActual: 0 };
     expect(validarSolicitud(base).ok).toBe(true);
-    expect(validarSolicitud({ ...base, monto: 500 }).ok).toBe(false);
+    expect(validarSolicitud({ ...base, monto: 5 }).ok).toBe(true);
+    expect(validarSolicitud({ ...base, monto: 0 }).ok).toBe(false);
     expect(validarSolicitud({ ...base, plazo: 61 }).ok).toBe(false);
     expect(validarSolicitud({ ...base, deudaActual: 9000 }).ok).toBe(false);
   });

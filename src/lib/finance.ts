@@ -157,7 +157,7 @@ export function validarSolicitud({ clienteId, monto, plazo, desembolso, deudaAct
   const n = Number(plazo);
   const checks: ChequeoSolicitud[] = [
     { ok: !!clienteId, campo: 'clienteId', label: 'Cliente registrado con identidad validada (simulada)', ayuda: 'Selecciona un cliente existente.' },
-    { ok: m >= CFG.minMonto, campo: 'monto', label: `Monto igual o superior a ${money(CFG.minMonto)}`, ayuda: `Ingresa un monto de al menos ${money(CFG.minMonto)}.` },
+    { ok: m > 0, campo: 'monto', label: 'Monto mayor a cero', ayuda: 'Ingresa un monto mayor a cero.' },
     { ok: Number.isInteger(n) && n >= CFG.plazoMin && n <= CFG.plazoMax, campo: 'plazo', label: `Plazo entre ${CFG.plazoMin} y ${CFG.plazoMax} meses`, ayuda: `Usa un plazo entero entre ${CFG.plazoMin} y ${CFG.plazoMax}.` },
     {
       ok: !!clienteId && m > 0 && deudaActual + m <= CFG.limite + 0.005,

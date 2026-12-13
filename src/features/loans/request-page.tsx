@@ -51,7 +51,7 @@ const crearEsquema = (c: CondicionesApi | null, disponible: number | null) => z.
   clienteId: z.string().min(1, 'Selecciona un cliente.'),
   capital: z
     .number({ error: 'Ingresa un monto válido.' })
-    .min(c?.capitalMinimo ?? 0.01, `El monto mínimo es ${money(c?.capitalMinimo ?? 0.01)}.`)
+    .min(c?.capitalMinimo ?? 0.01, 'Ingresa un monto mayor a cero.')
     .max(disponible ?? c?.limiteEndeudamiento ?? MAX_CAPITAL_ENTRADA, mensajeMaximo(c, disponible))
     .refine((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6, 'El monto admite como máximo 2 decimales.'),
   fechaPrestamo: z
@@ -345,14 +345,14 @@ export default function RequestPage() {
                     )}
                     {sinCapacidad && (
                       <p role="alert" className="mt-3 rounded-control bg-danger-soft p-3 text-sm text-danger-ink">
-                        El cliente no tiene capacidad suficiente para un préstamo nuevo: dispone de {money(disponible ?? 0)} y el monto mínimo es {money(cond?.capitalMinimo ?? 0)}.
+                        El cliente no tiene capacidad suficiente para un préstamo nuevo: dispone de {money(disponible ?? 0)}.
                       </p>
                     )}
                     {cond && (
                     <div className="mt-5 space-y-5">
                       <FormSection title="Importe y plazo">
                         <Controller name="capital" control={control} render={({ field }) => (
-                          <Field label="Monto solicitado" error={errors.capital?.message} hint={maximo === null ? `Mínimo ${money(cond.capitalMinimo)}. Consultando el máximo disponible…` : `Máximo disponible: ${money(maximo)} · Mínimo ${money(cond.capitalMinimo)}`}>
+                          <Field label="Monto solicitado" error={errors.capital?.message} hint={maximo === null ? 'Consultando el máximo disponible…' : `Máximo disponible: ${money(maximo)}`}>
                             <NumericInput name={field.name} ref={field.ref} value={field.value} onValueChange={(v) => field.onChange(typeof v === 'number' && v > MAX_CAPITAL_ENTRADA ? MAX_CAPITAL_ENTRADA : v)} onBlur={field.onBlur} decimals={2} maxIntegerDigits={6} prefix="S/" placeholder="0.00" />
                           </Field>
                         )} />

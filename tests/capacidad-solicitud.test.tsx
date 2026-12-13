@@ -47,7 +47,7 @@ describe('Registrar préstamo · capacidad disponible', () => {
     await waitFor(() => expect(capacidad()).toHaveTextContent(money(6261.71)));
     expect(capacidad()).toHaveTextContent(money(10000));
     expect(capacidad()).toHaveTextContent(money(3738.29));
-    expect(screen.getByText(`Máximo disponible: ${money(6261.71)} · Mínimo ${money(1000)}`)).toBeInTheDocument();
+    expect(screen.getByText(`Máximo disponible: ${money(6261.71)}`)).toBeInTheDocument();
   });
 
   it('con S/ 6,261.71 disponibles admite 6,261.71 y rechaza 6,261.72', async () => {
@@ -96,7 +96,7 @@ describe('Registrar préstamo · capacidad disponible', () => {
     // los 5,000 escritos para el cliente anterior ya no valen para este
     expect(await screen.findByText(`El monto supera la capacidad disponible del cliente (${money(3000)}).`)).toBeInTheDocument();
     await escribirMonto(u, '3000');
-    expect(await screen.findByText(`Máximo disponible: ${money(3000)} · Mínimo ${money(1000)}`)).toBeInTheDocument();
+    expect(await screen.findByText(`Máximo disponible: ${money(3000)}`)).toBeInTheDocument();
   });
 
   it('con capacidad S/ 0.00 avisa que no puede pedir un préstamo y no deja continuar', async () => {
@@ -110,14 +110,14 @@ describe('Registrar préstamo · capacidad disponible', () => {
     expect(screen.getByRole('button', { name: 'Continuar' })).toBeDisabled();
   });
 
-  it('con capacidad menor al mínimo (S/ 900) tampoco deja continuar', async () => {
+  it('sin monto mínimo: con capacidad de S/ 900 deja pedir montos pequeños, pero no más de lo disponible', async () => {
     const { u } = montar('#/solicitud', (srv) => srv.fijarCapacidad(CLIENTE, 9100));
     await elegir(u, /Cliente de prueba/);
 
-    expect(await screen.findByText(new RegExp(`dispone de ${money(900)} y el monto mínimo es ${money(1000)}`))).toBeInTheDocument();
     await u.type(screen.getByLabelText(/Plazo/), '12');
     await escribirMonto(u, '1000');
-    expect(screen.getByRole('button', { name: 'Continuar' })).toBeDisabled();
+    expect(await screen.findByText(`El monto supera la capacidad disponible del cliente (${money(900)}).`)).toBeInTheDocument();
+    expect(screen.queryByText(/no tiene capacidad suficiente/)).not.toBeInTheDocument();
   });
 
   it('si la consulta de capacidad falla no permite avanzar con un valor inventado y ofrece reintentar', async () => {

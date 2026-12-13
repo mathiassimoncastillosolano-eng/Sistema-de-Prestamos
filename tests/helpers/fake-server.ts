@@ -233,7 +233,7 @@ export function vencimiento(desembolso: string, k: number) {
 const HOY_PRUEBA = '2026-10-18';
 
 export const CONDICIONES = {
-  moneda: 'PEN', tea: 0.3, capitalMinimo: 1000, limiteEndeudamiento: 10000, plazoMinimoMeses: 1, plazoMaximoMeses: 60,
+  moneda: 'PEN', tea: 0.3, capitalMinimo: 0.01, limiteEndeudamiento: 10000, plazoMinimoMeses: 1, plazoMaximoMeses: 60,
   zonaHoraria: 'America/Lima', fechaActual: HOY_PRUEBA, fechaMinima: '2000-01-01', fechaMaxima: '2100-12-31', fechaPrimerVencimiento: vencimiento(HOY_PRUEBA, 1)
 };
 

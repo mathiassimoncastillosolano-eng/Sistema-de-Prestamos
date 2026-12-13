@@ -18,8 +18,6 @@ export const BRAND = {
 /** Parámetros de negocio heredados del prototipo original (sin cambios). */
 export const CFG = {
   moneda: 'PEN',
-  /** Monto mínimo por préstamo. */
-  minMonto: 1000,
   /** Capital pendiente máximo por cliente, a nivel de toda la empresa. */
   limite: 10000,
   /** Tasa efectiva anual inicial. */
