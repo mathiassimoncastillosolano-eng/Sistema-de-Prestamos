@@ -17,6 +17,7 @@ import com.nexora.backend.pagos.repositorios.VoucherRepositorio;
 import com.nexora.backend.pagos.repositorios.VoucherRepositorio.VoucherFila;
 import com.nexora.backend.prestamos.excepciones.PrestamoException;
 import com.nexora.backend.prestamos.excepciones.PrestamoException.Codigo;
+import com.nexora.backend.prestamos.servicios.EstadoClienteServicio;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -55,14 +56,17 @@ public class VoucherServicio {
     private final VoucherRepositorio vouchers;
     private final PagoRepositorio pagosRepo;
     private final PagoServicio pagos;
+    private final EstadoClienteServicio estados;
     private final Clock reloj;
     private final Path base;
 
-    public VoucherServicio(VoucherRepositorio vouchers, PagoRepositorio pagosRepo, PagoServicio pagos, Clock reloj,
+    public VoucherServicio(VoucherRepositorio vouchers, PagoRepositorio pagosRepo, PagoServicio pagos,
+                           EstadoClienteServicio estados, Clock reloj,
                            @Value("${nexora.almacenamiento.vouchers:./almacenamiento/vouchers}") String directorio) {
         this.vouchers = vouchers;
         this.pagosRepo = pagosRepo;
         this.pagos = pagos;
+        this.estados = estados;
         this.reloj = reloj;
         this.base = Path.of(directorio).toAbsolutePath().normalize();
     }
@@ -88,6 +92,8 @@ public class VoucherServicio {
         PrestamoBase prestamo = pagosRepo.prestamo(prestamoId)
                 .orElseThrow(() -> new PrestamoException(Codigo.PRESTAMO_NO_ENCONTRADO, "El préstamo indicado no existe."));
         PagoServicio.exigirOperar(asesor, prestamo);
+        // Antes de guardar nada en disco: a un cliente extrajudicial no se le reciben vouchers.
+        estados.exigirNoExtrajudicial(prestamo.clienteId());
         if (contenido == null || contenido.length == 0) {
             throw new PrestamoException(Codigo.VOUCHER_ARCHIVO_INVALIDO, "El archivo está vacío.");
         }
@@ -192,6 +198,8 @@ public class VoucherServicio {
         if (!"SUBIDO".equals(v.estado())) {
             throw new PrestamoException(Codigo.VOUCHER_YA_PROCESADO, "El voucher ya está " + v.estado() + ".");
         }
+        // Después del reintento idempotente: un voucher ya confirmado se sigue devolviendo; uno pendiente ya no se aplica.
+        estados.exigirNoExtrajudicial(prestamo.clienteId());
         if (vouchers.archivoYaConfirmado(v.sha256())) {
             throw new PrestamoException(Codigo.VOUCHER_DUPLICADO, "Este mismo archivo ya respaldó otro pago confirmado.");
         }
