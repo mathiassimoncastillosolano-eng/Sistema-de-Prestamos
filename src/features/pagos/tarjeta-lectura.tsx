@@ -81,6 +81,22 @@ function Avisos({ lista }: { lista: string[] }) {
   );
 }
 
+/** Cuántos de los campos esperados traía el documento. No mide si se leyeron bien. */
+function Completitud({ valores }: { valores: (string | number | null)[] }) {
+  const hallados = valores.filter((v) => v !== null && v !== '').length;
+  return (
+    <div className="rounded-card border border-line px-4 py-3">
+      <p className="flex items-center justify-between gap-3 text-sm">
+        <span className="font-semibold text-ink">{hallados} de {valores.length} datos encontrados</span>
+        <span className="num text-xs text-ink-muted">{Math.round((hallados / valores.length) * 100)}%</span>
+      </p>
+      <div aria-hidden className="mt-2 h-1.5 overflow-hidden rounded-full bg-surface-2">
+        <span className="block h-full rounded-full bg-gradient-to-r from-brand to-teal transition-[width] duration-700" style={{ width: `${(hallados / valores.length) * 100}%` }} />
+      </div>
+    </div>
+  );
+}
+
 export function TarjetaLectura({ datos: d }: { datos: LecturaVoucherApi }) {
   if (!d.esComprobante) {
     return (
@@ -111,6 +127,7 @@ export function TarjetaLectura({ datos: d }: { datos: LecturaVoucherApi }) {
         </ul>
       </header>
       <div className="space-y-4 p-5 sm:p-6">
+        <Completitud valores={[d.monto, ...[...f.emisor, ...f.receptor, ...f.operacion].map(([, v]) => v)]} />
         <div className="grid items-stretch gap-3 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
           <Parte titulo="Quién envía" filas={f.emisor} />
           <span aria-hidden className="hidden size-9 place-items-center self-center rounded-full bg-teal-soft text-teal-ink md:grid"><ArrowRight className="size-4" /></span>
