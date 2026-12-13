@@ -58,7 +58,7 @@ public record CapacidadEndeudamiento(
         return monto.compareTo(disponible) <= 0;
     }
 
-    /** Si lo disponible no llega al mínimo, el cliente no puede pedir un préstamo nuevo. */
+    /** Si no le queda capacidad (ni un céntimo), el cliente no puede pedir un préstamo nuevo. */
     public boolean alcanzaElMinimo() {
         return disponible.compareTo(ReglasPrestamo.CAPITAL_MINIMO) >= 0;
     }

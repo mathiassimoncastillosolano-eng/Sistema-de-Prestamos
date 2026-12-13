@@ -117,9 +117,10 @@ class PrestamoServicioTest {
     }
 
     @Test
-    void capital_limite_1000_se_acepta_y_999_99_se_rechaza() {
-        assertDoesNotThrow(() -> registrar("1000", 6, "PEN"));
-        rechaza(Codigo.CAPITAL_BAJO_MINIMO, () -> registrar("999.99", 6, null));
+    void capital_sin_minimo_acepta_montos_pequenos_y_rechaza_cero() {
+        assertDoesNotThrow(() -> registrar("10", 6, "PEN"));
+        assertDoesNotThrow(() -> registrar("5", 1, null));
+        rechaza(Codigo.CAPITAL_BAJO_MINIMO, () -> registrar("0", 6, null));
     }
 
     @Test
@@ -196,17 +197,18 @@ class PrestamoServicioTest {
     }
 
     @Test
-    void con_capacidad_0_no_se_registra_ni_el_minimo() {
+    void con_capacidad_0_no_se_registra() {
         acumulado("10000");
         PrestamoException ex = rechaza(Codigo.LIMITE_EXCEDIDO, () -> registrar("1000", 12, null));
         assertTrue(ex.getMessage().contains("no tiene capacidad suficiente"));
     }
 
     @Test
-    void con_capacidad_menor_al_minimo_no_se_registra() {
-        acumulado("9100"); // disponible 900 < 1,000
+    void sin_monto_minimo_con_capacidad_900_se_registra_un_monto_pequeno_pero_no_uno_mayor() {
+        acumulado("9100"); // disponible 900
+        assertDoesNotThrow(() -> registrar("10", 12, null));
         PrestamoException ex = rechaza(Codigo.LIMITE_EXCEDIDO, () -> registrar("1000", 12, null));
-        assertTrue(ex.getMessage().contains("no tiene capacidad suficiente"));
+        assertTrue(ex.getMessage().contains("supera la capacidad disponible"));
     }
 
     @Test
@@ -363,7 +365,7 @@ class PrestamoServicioTest {
         assertEquals(HOY, c.fechaActual()); // no el 18 de UTC: es solo la sugerencia del selector
         assertEquals(LocalDate.of(2026, 11, 15), c.fechaPrimerVencimiento());
         assertEquals("America/Lima", c.zonaHoraria());
-        assertEquals(0, new BigDecimal("1000.00").compareTo(c.capitalMinimo()));
+        assertEquals(0, new BigDecimal("0.01").compareTo(c.capitalMinimo()));
         assertEquals(60, c.plazoMaximoMeses());
     }
 

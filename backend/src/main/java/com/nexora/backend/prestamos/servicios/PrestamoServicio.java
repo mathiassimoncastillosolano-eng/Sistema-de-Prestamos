@@ -226,7 +226,7 @@ public class PrestamoServicio {
         BigDecimal normalizado = capital.setScale(2, RoundingMode.UNNECESSARY);
         if (normalizado.compareTo(ReglasPrestamo.CAPITAL_MINIMO) < 0) {
             throw new PrestamoException(Codigo.CAPITAL_BAJO_MINIMO,
-                    "El capital mínimo del préstamo es " + soles(ReglasPrestamo.CAPITAL_MINIMO) + ".");
+                    "El capital del préstamo debe ser mayor a cero.");
         }
         return normalizado;
     }
@@ -298,7 +298,7 @@ public class PrestamoServicio {
                 ? "El monto supera la capacidad disponible del cliente" + grupo + " (" + soles(capacidad.disponible()) + "). "
                         + "Capital pendiente: " + soles(acumulado) + "; excedente: " + soles(excedente) + "."
                 : "El cliente no tiene capacidad suficiente para un préstamo nuevo" + grupo + ": dispone de "
-                        + soles(capacidad.disponible()) + " y el mínimo es " + soles(ReglasPrestamo.CAPITAL_MINIMO) + ".";
+                        + soles(capacidad.disponible()) + ".";
         throw new PrestamoException(Codigo.LIMITE_EXCEDIDO, mensaje,
                 Map.of("acumulado", acumulado, "limite", limite, "excedente", excedente,
                         "disponible", capacidad.disponible()));

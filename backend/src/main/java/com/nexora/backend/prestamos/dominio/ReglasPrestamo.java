@@ -6,7 +6,8 @@ import java.math.BigDecimal;
 public final class ReglasPrestamo {
 
     public static final String MONEDA = "PEN";
-    public static final BigDecimal CAPITAL_MINIMO = new BigDecimal("1000.00");
+    /** Sin monto mínimo de negocio: basta con un capital positivo (el céntimo es la unidad más pequeña). */
+    public static final BigDecimal CAPITAL_MINIMO = new BigDecimal("0.01");
     public static final BigDecimal LIMITE_ENDEUDAMIENTO = new BigDecimal("10000.00");
     public static final int PLAZO_MINIMO_MESES = 1;
     public static final int PLAZO_MAXIMO_MESES = 60;
