@@ -32,6 +32,7 @@ function montar({ detalle, abrirCobro, ruta }: Escenario) {
   const base = srv.handler;
   const confirmar = vi.fn();
   const subirVoucher = vi.fn();
+  const verificarYape = vi.fn();
   vi.stubGlobal('fetch', vi.fn(async (entrada: RequestInfo | URL, init?: RequestInit) => {
     const url = String(entrada);
     const metodo = (init?.method ?? 'GET').toUpperCase();
@@ -44,14 +45,17 @@ function montar({ detalle, abrirCobro, ruta }: Escenario) {
     }
     if (url === `/api/prestamos/${DETALLE.id}/vouchers` && metodo === 'POST') { subirVoucher(); return json(409, RECHAZO_EXTRAJUDICIAL); }
     if (url.includes('/pagos/vista-previa')) return json(200, { fechaEfectiva: '2026-10-18', primeraCuotaConDeuda: 1, hastaCuota: 1, deudaTotal: 1209.5, deudaHastaCuota: 609.5, importe: 0, cuotas: [], aplicaciones: [], totalMora: 0, totalCuota: 0, deudaDespues: 1209.5 });
-    if (url.includes('/yape')) return json(200, null);
+    if (url === `/api/prestamos/${DETALLE.id}/yape`) return json(200, { modo: 'SIMULADO', motivo: '', receptor: 'Receptor de demostración', titularConfigurado: null, qrReal: false, qrTexto: 'SIMULACION-NO-COBRA|X', puedeVerificar: true, aviso: 'QR de demostración: NO recibe dinero.' });
+    if (url === `/api/cobros/${COBRO_ID}/yape/verificar`) { verificarYape(); return json(409, RECHAZO_EXTRAJUDICIAL); }
     if (url.startsWith('/api/prestamos/') && url.endsWith('/pagos')) return json(200, []);
     return base(entrada, init);
   }));
   srv.abrirSesion(ASESORA);
   render(<App />);
-  return { confirmar, subirVoucher };
+  return { confirmar, subirVoucher, verificarYape };
 }
+
+const cobroSinConfirmar = { ...cobroConConfirmado, componentes: [], totalConfirmado: 0 };
 
 const avisoExtrajudicial = () => screen.findByRole('alert', { name: 'Cliente extrajudicial' });
 
@@ -82,6 +86,28 @@ describe('Cobro · cliente extrajudicial', () => {
 
     expect(await avisoExtrajudicial()).toBeInTheDocument();
     expect(screen.queryByText('No se pudo preparar el cobro')).not.toBeInTheDocument();
+  });
+});
+
+describe('Yape · cliente extrajudicial', () => {
+  it('si al verificar el servidor recalcula que ya es extrajudicial, la pantalla muestra el aviso y no un error del Yape', async () => {
+    // El cobro se abrió cuando aún era moroso; al verificar, el servidor ya lo considera extrajudicial.
+    let aperturas = 0;
+    const { verificarYape } = montar({
+      detalle: DETALLE, ruta: 'cobro',
+      abrirCobro: () => (++aperturas === 1 ? json(200, cobroSinConfirmar) : json(409, RECHAZO_EXTRAJUDICIAL))
+    });
+    const u = userEvent.setup();
+
+    await screen.findByLabelText(/Importe a pagar/);
+    await u.click(screen.getByRole('radio', { name: /Yape/ }));
+    await u.type(await screen.findByLabelText(/Monto transferido/), '50');
+    await u.type(screen.getByLabelText(/Código de seguridad de 3 dígitos/), '071');
+    await u.click(screen.getByRole('button', { name: /Verificar Yape/ }));
+
+    await waitFor(() => expect(verificarYape).toHaveBeenCalledTimes(1));
+    expect(await avisoExtrajudicial()).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Importe a pagar/)).not.toBeInTheDocument();
   });
 });
 
