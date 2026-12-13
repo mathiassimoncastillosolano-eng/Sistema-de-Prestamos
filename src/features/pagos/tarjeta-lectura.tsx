@@ -1,4 +1,5 @@
 import { ArrowRight, Check, Copy, ReceiptText, TriangleAlert } from 'lucide-react';
+import { AnimatedNumber } from '@/components/data-display/animated-number';
 import { Button } from '@/components/ui/button';
 import { toast } from '@/components/ui/toast';
 import { fecha } from '@/lib/dates';
@@ -85,19 +86,24 @@ export function TarjetaLectura({ datos: d }: { datos: LecturaVoucherApi }) {
     );
   }
   const f = filasDe(d);
-  const total = importe(d);
   return (
     <article aria-label="Datos del voucher" className="animate-rise overflow-hidden rounded-panel border border-line bg-surface shadow-card">
-      <header className="flex flex-wrap items-center gap-4 bg-gradient-to-r from-[#0b1830] to-[#12395b] p-5 text-white sm:p-6">
-        <span aria-hidden className="grid size-14 animate-pop place-items-center rounded-2xl bg-[#2fe0c8] text-[#0b1830]"><ReceiptText className="size-7" /></span>
-        <div className="min-w-0 flex-1">
-          <h2 className="text-xl font-bold">{d.tipoDocumento ?? 'Comprobante de pago'}</h2>
-          <p className="text-sm text-[#b9c9dc]">{[d.medio, dia(d.fecha), d.hora].filter(Boolean).join(' · ') || 'Datos leídos del documento'}</p>
+      <header className="voucher-noche relative overflow-hidden p-5 text-white sm:p-7">
+        <ReceiptText aria-hidden className="pointer-events-none absolute -right-6 -top-6 size-40 text-white/[0.05]" />
+        <div className="relative flex flex-wrap items-center gap-3">
+          <span aria-hidden className="grid size-12 animate-pop place-items-center rounded-2xl bg-[#2fe0c8] text-[#0b1830]"><ReceiptText className="size-6" /></span>
+          <div className="min-w-0 flex-1">
+            <p className="text-[0.6875rem] font-semibold uppercase tracking-[0.18em] text-[#2fe0c8]">Comprobante leído</p>
+            <h2 className="text-lg font-bold">{d.tipoDocumento ?? 'Comprobante de pago'}</h2>
+          </div>
         </div>
-        <div className="text-right">
-          <p className="text-xs uppercase tracking-wider text-[#b9c9dc]">Monto</p>
-          <p className="num text-4xl font-bold tracking-tight">{total ?? '—'}</p>
-        </div>
+        <p className="relative mt-5 text-xs uppercase tracking-wider text-[#b9c9dc]">Monto</p>
+        <p className="relative text-5xl font-bold tracking-tight">{d.monto === null ? '—' : <AnimatedNumber value={d.monto} format={(n) => importe({ monto: n, moneda: d.moneda }) ?? ''} />}</p>
+        <ul aria-label="Resumen" className="relative mt-4 flex flex-wrap gap-2">
+          {[d.medio, dia(d.fecha), d.hora].filter(Boolean).map((t, i) => (
+            <li key={i} className="num rounded-full border border-white/15 bg-white/[0.08] px-3 py-1 text-xs font-medium text-[#e6eef8]">{t}</li>
+          ))}
+        </ul>
       </header>
       <div className="space-y-4 p-5 sm:p-6">
         <div className="grid items-stretch gap-3 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
