@@ -30,7 +30,7 @@ class MercadoPagoServicioTest {
     void preparar() {
         mp = mock(MercadoPagoCliente.class);
         repo = mock(PagoRepositorio.class);
-        servicio = new MercadoPagoServicio(mp, repo, null, null, Clock.systemUTC());
+        servicio = new MercadoPagoServicio(mp, repo, null, null, null, Clock.systemUTC());
     }
 
     private void cobro(String estado) {

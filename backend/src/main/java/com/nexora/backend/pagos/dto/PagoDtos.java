@@ -97,7 +97,12 @@ public final class PagoDtos {
             String modoVerificacion) { }
 
     /** {@code numeroOperacion}: solo para TARJETA, el número que imprime el POS en el voucher. */
-    public record SolicitudComponente(String medio, BigDecimal importe, String numeroOperacion) { }
+    public record SolicitudComponente(String medio, BigDecimal importe, String numeroOperacion) {
+        /** Yape y transferencia no llevan número de operación. */
+        public SolicitudComponente(String medio, BigDecimal importe) {
+            this(medio, importe, null);
+        }
+    }
 
     /**
      * Confirma el cobro: lo digital sale de los componentes YA confirmados; el efectivo se declara aquí. {@code claveIdempotencia}
