@@ -27,6 +27,9 @@ const TONO: Record<ResultadoVerificacion, 'ok' | 'aviso' | 'error'> = {
 };
 
 export function EtiquetaProcedencia({ c }: { c: ComponenteApi }) {
+  if (c.procedencia === 'MERCADOPAGO') {
+    return <span className="inline-flex items-center gap-1 rounded-full border border-success/40 bg-success-soft px-2 py-0.5 text-xs font-medium text-success-ink"><ShieldCheck className="size-3" aria-hidden />Aprobado por Mercado Pago</span>;
+  }
   if (c.procedencia === 'POS') {
     return <span className="inline-flex items-center rounded-full border border-line px-2 py-0.5 text-xs font-medium text-ink-muted">POS de la agencia</span>;
   }

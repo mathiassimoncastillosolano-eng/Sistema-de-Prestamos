@@ -14,6 +14,7 @@ function montar() {
   const srv = crearServidor([ASESORA]);
   const base = srv.handler;
   let componentes: Array<Record<string, unknown>> = [];
+  let montoMp = 0;
   const estadoCobro = () => ({
     id: COBRO_ID, prestamoId: DETALLE.id, estado: 'ABIERTO', pagoId: null, componentes,
     totalConfirmado: componentes.filter((c) => c.estado === 'CONFIRMADO').reduce((a, c) => a + (c.importe as number), 0),
@@ -43,6 +44,14 @@ function montar() {
     }
     if (ruta === `/api/cobros/${COBRO_ID}/componentes/k1/resolver`) {
       componentes = componentes.map((c) => ({ ...c, estado: cuerpo.resultado, resueltoEn: '2026-10-18T10:01:00-05:00' }));
+      return json(200, estadoCobro());
+    }
+    if (ruta === `/api/cobros/${COBRO_ID}/mercadopago` && metodo === 'POST') {
+      montoMp = cuerpo.monto;
+      return json(200, { url: 'https://www.mercadopago.com.pe/checkout/v1/redirect?pref_id=demo' });
+    }
+    if (ruta === `/api/cobros/${COBRO_ID}/mercadopago/revisar`) {
+      componentes = [{ id: 'mp1', medio: 'MERCADOPAGO', importe: montoMp, referencia: '1319000001', estado: 'CONFIRMADO', creadoEn: '2026-10-18T10:00:00-05:00', resueltoEn: '2026-10-18T10:00:00-05:00', qrDemostracion: null, procedencia: 'MERCADOPAGO' }];
       return json(200, estadoCobro());
     }
     if (ruta === `/api/cobros/${COBRO_ID}/confirmar`) {
@@ -139,6 +148,30 @@ describe('Cobro · tarjeta en el POS de la agencia', () => {
     expect(boton).toBeDisabled(); // en espera: todavía no es dinero recibido
 
     await u.click(screen.getByRole('button', { name: 'Voucher aprobado' }));
+    await waitFor(() => expect(boton).toBeEnabled());
+    await u.click(boton);
+    await waitFor(() => expect(confirmar).toHaveBeenCalledTimes(1));
+    expect(confirmar.mock.calls[0][0]).toMatchObject({ importe: 75, efectivoAplicado: 0 });
+  });
+});
+
+describe('Cobro · Mercado Pago con QR', () => {
+  beforeEach(() => { window.location.hash = ''; });
+
+  it('genera el QR por el monto que falta y, cuando Mercado Pago aprueba, deja confirmar el pago', async () => {
+    const { confirmar } = montar();
+    const u = userEvent.setup();
+    await screen.findByLabelText(/Importe a pagar/);
+    await u.clear(campo(/Importe a pagar/));
+    await u.type(campo(/Importe a pagar/), '75');
+    await u.click(screen.getByRole('radio', { name: /Mercado Pago/ }));
+    await u.click(await screen.findByRole('button', { name: /Generar QR de pago/ }));
+    expect(await screen.findByText('Esperando el pago…')).toBeInTheDocument();
+
+    await u.click(screen.getByRole('button', { name: /Revisar pago ahora/ }));
+    expect(await screen.findByText('1319000001')).toBeInTheDocument();
+    const resumen = screen.getByLabelText('Resumen del cobro');
+    const boton = within(resumen).getByRole('button', { name: 'Confirmar pago' });
     await waitFor(() => expect(boton).toBeEnabled());
     await u.click(boton);
     await waitFor(() => expect(confirmar).toHaveBeenCalledTimes(1));

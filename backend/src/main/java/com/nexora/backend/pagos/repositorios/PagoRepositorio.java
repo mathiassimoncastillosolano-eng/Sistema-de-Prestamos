@@ -289,6 +289,22 @@ public class PagoRepositorio {
         return (n != null && n > 0) || referenciaUsada("TARJETA", numeroOperacion);
     }
 
+    /** Pago aprobado por Mercado Pago: entra ya CONFIRMADO, con el id de pago de Mercado Pago como referencia. */
+    public void crearComponenteMercadoPago(UUID cobroId, BigDecimal importe, String pagoMpId) {
+        jdbc.update("""
+                insert into public.cobro_componentes (cobro_id, medio, importe, referencia, estado, resuelto_en, procedencia, simulado)
+                values (?, 'MERCADOPAGO', ?, ?, 'CONFIRMADO', now(), 'MERCADOPAGO', false)
+                """, cobroId, importe, pagoMpId);
+    }
+
+    /** ¿Ese pago de Mercado Pago ya está guardado en algún cobro? */
+    public boolean pagoMercadoPagoRegistrado(String pagoMpId) {
+        Integer n = jdbc.queryForObject(
+                "select count(*) from public.cobro_componentes where medio = 'MERCADOPAGO' and referencia = ?",
+                Integer.class, pagoMpId);
+        return n != null && n > 0;
+    }
+
     public int resolverComponente(UUID componenteId, String estado, UUID perfilId) {
         return jdbc.update("""
                 update public.cobro_componentes set estado = ?, resuelto_en = now(), resuelto_por = ?

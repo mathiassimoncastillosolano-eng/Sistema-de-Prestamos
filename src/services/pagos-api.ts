@@ -26,10 +26,10 @@ export interface EvidenciaApi {
 }
 export type ModoVerificacion = 'SIMULADO' | 'REAL' | 'MAL_CONFIGURADO';
 export interface ComponenteApi {
-  id: string; medio: 'YAPE' | 'TRANSFERENCIA' | 'TARJETA'; importe: number; referencia: string; estado: EstadoComponente;
+  id: string; medio: 'YAPE' | 'TRANSFERENCIA' | 'TARJETA' | 'MERCADOPAGO'; importe: number; referencia: string; estado: EstadoComponente;
   creadoEn: string; resueltoEn: string | null; qrDemostracion: string | null;
   /** Procedencia propia del componente (nunca heredada del cobro). */
-  procedencia?: 'SIMULADA' | 'NOTIPAGOS' | 'POS'; evidencia?: EvidenciaApi | null;
+  procedencia?: 'SIMULADA' | 'NOTIPAGOS' | 'POS' | 'MERCADOPAGO'; evidencia?: EvidenciaApi | null;
 }
 export interface CobroApi {
   id: string; prestamoId: string; estado: 'ABIERTO' | 'CONFIRMADO' | 'CANCELADO'; pagoId: string | null;
@@ -133,6 +133,11 @@ export const pagosApi = {
   /** numeroOperacion: solo para TARJETA, el número que imprime el POS en el voucher. */
   agregarComponente: (cobroId: string, medio: 'YAPE' | 'TRANSFERENCIA' | 'TARJETA', importe: number, numeroOperacion?: string) =>
     llamar<CobroApi>(`/cobros/${e(cobroId)}/componentes`, { method: 'POST', body: { medio, importe, numeroOperacion } }),
+  /** Link de pago de Mercado Pago por un monto fijo; el frontend lo muestra como QR. */
+  crearLinkMercadoPago: (cobroId: string, monto: number) =>
+    llamar<{ url: string }>(`/cobros/${e(cobroId)}/mercadopago`, { method: 'POST', body: { monto } }),
+  /** Pregunta a Mercado Pago si ya llegó el pago; si llegó, aparece como componente confirmado del cobro. */
+  revisarMercadoPago: (cobroId: string) => llamar<CobroApi>(`/cobros/${e(cobroId)}/mercadopago/revisar`, { method: 'POST', body: {} }),
   resolverComponente: (cobroId: string, componenteId: string, resultado: 'CONFIRMADO' | 'CANCELADO' | 'FALLIDO') =>
     llamar<CobroApi>(`/cobros/${e(cobroId)}/componentes/${e(componenteId)}/resolver`, { method: 'POST', body: { resultado } }),
   /** Receptor/QR y modo de verificación Yape del préstamo (el servidor decide; el navegador solo lo muestra). */

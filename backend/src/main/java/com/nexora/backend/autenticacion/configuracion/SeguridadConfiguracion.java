@@ -5,6 +5,7 @@ import com.nexora.backend.autenticacion.servicios.AutenticacionServicio;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -102,6 +103,8 @@ public class SeguridadConfiguracion {
                         .csrfTokenRequestHandler(
                                 new CsrfTokenRequestAttributeHandler()
                         )
+                        // Mercado Pago llama al webhook desde sus servidores: no tiene cookie ni token CSRF.
+                        .ignoringRequestMatchers("/api/webhooks/mercadopago")
                 )
                 .securityContext(c ->
                         c.securityContextRepository(contexto)
@@ -124,6 +127,7 @@ public class SeguridadConfiguracion {
                 )
                 .authorizeHttpRequests(c -> c
                         .requestMatchers("/api/auth/login").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/webhooks/mercadopago").permitAll()
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().denyAll()
                 )

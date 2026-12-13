@@ -1,4 +1,4 @@
-import { Banknote, CircleCheck, CreditCard, Landmark, Smartphone } from 'lucide-react';
+import { Banknote, CircleCheck, CreditCard, Landmark, QrCode, Smartphone } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { BRAND } from '@/lib/config';
 import { money } from '@/lib/format';
@@ -50,7 +50,9 @@ function Esperando({ estado }: { estado: EstadoPantallaCliente }) {
         <p className="mt-8 flex items-center gap-3 text-xl font-medium"><Instruccion estado={estado} /></p>
       </div>
       <div className="flex justify-center">
-        {estado.medio === 'YAPE' ? (
+        {estado.medio === 'MERCADOPAGO' && estado.qrTexto ? (
+          <QrReal texto={estado.qrTexto} className="size-80" />
+        ) : estado.medio === 'YAPE' ? (
           estado.qrTexto ? <QrReal texto={estado.qrTexto} className="size-80" /> : <div className="w-72 [&>div]:w-full"><QrDemo semilla={`${estado.cliente}-${estado.falta}`} /></div>
         ) : (
           <IconoMedio medio={estado.medio} />
@@ -63,6 +65,9 @@ function Esperando({ estado }: { estado: EstadoPantallaCliente }) {
 function Instruccion({ estado }: { estado: EstadoPantallaCliente }) {
   switch (estado.medio) {
     case 'YAPE': return <>Escanee el QR con Yape, Plin o la app de su banco y escriba {money(estado.falta)}.</>;
+    case 'MERCADOPAGO': return estado.qrTexto
+      ? <>Escanee el QR con la cámara de su celular y pague con tarjeta o Yape. El monto ya está puesto.</>
+      : <>Su asesor está generando el QR de pago.</>;
     case 'TARJETA': return <>Acerque o inserte su tarjeta en el POS que le muestra el asesor.</>;
     case 'TRANSFERENCIA': return <>Haga la transferencia a la cuenta que le indica el asesor.</>;
     default: return <>Entregue el efectivo al asesor.</>;
@@ -70,6 +75,6 @@ function Instruccion({ estado }: { estado: EstadoPantallaCliente }) {
 }
 
 function IconoMedio({ medio }: { medio: EstadoPantallaCliente['medio'] }) {
-  const Icono = medio === 'TARJETA' ? CreditCard : medio === 'TRANSFERENCIA' ? Landmark : medio === 'YAPE' ? Smartphone : Banknote;
+  const Icono = medio === 'MERCADOPAGO' ? QrCode : medio === 'TARJETA' ? CreditCard : medio === 'TRANSFERENCIA' ? Landmark : medio === 'YAPE' ? Smartphone : Banknote;
   return <Icono className="size-40 text-ink-muted" aria-hidden />;
 }

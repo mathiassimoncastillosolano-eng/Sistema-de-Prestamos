@@ -57,7 +57,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class PagoServicio {
 
     private static final DateTimeFormatter ISO = DateTimeFormatter.ISO_OFFSET_DATE_TIME;
-    private static final Set<String> MEDIOS = Set.of("EFECTIVO", "YAPE", "TRANSFERENCIA", "TARJETA");
+    private static final Set<String> MEDIOS = Set.of("EFECTIVO", "YAPE", "TRANSFERENCIA", "TARJETA", "MERCADOPAGO");
 
     private final PagoRepositorio repositorio;
     private final EstadoClienteServicio estados;
@@ -82,7 +82,7 @@ public class PagoServicio {
 
     /**
      * Un medio del pago. {@code entregado} solo difiere de {@code aplicado} en efectivo (el resto es el vuelto).
-     * {@code procedencia}: SIMULADA | PRESENCIAL (efectivo) | NOTIPAGOS (Yape respaldado por una evidencia verificada) | POS (tarjeta cobrada en el POS de la agencia).
+     * {@code procedencia}: SIMULADA | PRESENCIAL (efectivo) | NOTIPAGOS (Yape respaldado por una evidencia verificada) | POS (tarjeta cobrada en el POS de la agencia) | MERCADOPAGO (pago aprobado por Mercado Pago).
      */
     public record Medio(String medio, BigDecimal aplicado, BigDecimal entregado, String referencia, UUID componenteId,
                         String procedencia, UUID evidenciaId) {
@@ -358,7 +358,7 @@ public class PagoServicio {
         boolean hayEfectivo = false;
         for (Medio m : medios) {
             if (m.medio() == null || !MEDIOS.contains(m.medio())) {
-                throw new PrestamoException(Codigo.PAGO_IMPORTE_INVALIDO, "Medio de pago no admitido: solo efectivo, Yape, transferencia o tarjeta.");
+                throw new PrestamoException(Codigo.PAGO_IMPORTE_INVALIDO, "Medio de pago no admitido: solo efectivo, Yape, transferencia, tarjeta o Mercado Pago.");
             }
             if (m.aplicado() == null || m.aplicado().signum() <= 0 || !Dinero.esMonetario(m.aplicado())) {
                 throw new PrestamoException(Codigo.PAGO_IMPORTE_INVALIDO, "El importe de cada medio debe ser mayor que cero (2 decimales como máximo).");

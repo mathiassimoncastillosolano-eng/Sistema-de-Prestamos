@@ -67,7 +67,7 @@ public final class PagoDtos {
             String resueltoEn,
             /** Texto del QR de demostración (sin destino real de cobro). Solo para Yape simulado en espera. */
             String qrDemostracion,
-            /** SIMULADA | NOTIPAGOS | POS: procedencia propia del componente (nunca se hereda del cobro). */
+            /** SIMULADA | NOTIPAGOS | POS | MERCADOPAGO: procedencia propia del componente (nunca se hereda del cobro). */
             String procedencia,
             /** Evidencia verificada (solo Yape verificado): datos mínimos visibles para el asesor. */
             EvidenciaVista evidencia) { }

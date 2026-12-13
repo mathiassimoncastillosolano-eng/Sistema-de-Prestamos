@@ -2,7 +2,7 @@
  * Conexión entre la pantalla del asesor y la pantalla que mira el cliente. Las dos ventanas están abiertas en la misma
  * computadora, así que se hablan con un BroadcastChannel del navegador: no pasa nada por el servidor.
  */
-export type MedioCliente = 'EFECTIVO' | 'YAPE' | 'TRANSFERENCIA' | 'TARJETA';
+export type MedioCliente = 'EFECTIVO' | 'YAPE' | 'TRANSFERENCIA' | 'TARJETA' | 'MERCADOPAGO';
 
 export interface EstadoPantallaCliente {
   cliente: string;
@@ -12,7 +12,7 @@ export interface EstadoPantallaCliente {
   /** Lo que todavía falta cubrir con algún medio. */
   falta: number;
   medio: MedioCliente;
-  /** Texto del QR de la agencia; null si la agencia aún no tiene un QR real configurado. */
+  /** Texto del QR: el de Yape de la agencia o el link de pago de Mercado Pago. null si todavía no hay QR. */
   qrTexto: string | null;
   /** ESPERANDO: falta dinero · RECIBIDO: todo confirmado, falta registrar · REGISTRADO: ya hay comprobante. */
   fase: 'ESPERANDO' | 'RECIBIDO' | 'REGISTRADO';

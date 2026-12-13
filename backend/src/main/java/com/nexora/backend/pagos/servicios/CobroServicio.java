@@ -326,7 +326,7 @@ public class CobroServicio {
         for (ComponenteFila c : comps) {
             if ("CONFIRMADO".equals(c.estado())) {
                 confirmado = confirmado.add(c.importe());
-                hayReal |= "NOTIPAGOS".equals(c.procedencia()) || "POS".equals(c.procedencia());
+                hayReal |= List.of("NOTIPAGOS", "POS", "MERCADOPAGO").contains(c.procedencia());
                 haySimulado |= "SIMULADA".equals(c.procedencia());
             } else if ("EN_ESPERA".equals(c.estado())) {
                 espera = espera.add(c.importe());
