@@ -10,6 +10,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -42,8 +43,12 @@ public class EstadoClienteServicio {
         return estado;
     }
 
-    /** Recalcula el estado (nunca confía en el guardado) y dice si el cliente está en cobranza extrajudicial. */
-    @Transactional
+    /**
+     * Recalcula el estado (nunca confía en el guardado) y dice si el cliente está en cobranza extrajudicial.
+     * <p>Se guarda en una transacción propia: si después la operación de pago se rechaza y se deshace, el estado recalculado
+     * igual queda guardado, y el listado y la ficha del cliente lo muestran sin esperar al recálculo de medianoche.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public boolean esExtrajudicial(UUID clienteId) {
         return EstadoCliente.EXTRAJUDICIAL.equals(actualizar(clienteId));
     }
@@ -51,8 +56,9 @@ public class EstadoClienteServicio {
     /**
      * Rechaza cualquier operación que ingrese dinero nuevo para un cliente en cobranza extrajudicial. La validan los
      * servicios de cobro, Yape y voucher en el servidor: ocultar botones en la pantalla no basta.
+     * <p>Transacción propia que no se deshace con el rechazo: el estado recalculado se guarda aunque se lance el 409.
      */
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW, noRollbackFor = PrestamoException.class)
     public void exigirNoExtrajudicial(UUID clienteId) {
         if (esExtrajudicial(clienteId)) {
             throw rechazoExtrajudicial();

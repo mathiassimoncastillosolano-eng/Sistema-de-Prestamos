@@ -1,5 +1,6 @@
 package com.nexora.backend.prestamos.servicios;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -17,6 +18,8 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 class EstadoClienteServicioTest {
 
@@ -69,5 +72,16 @@ class EstadoClienteServicioTest {
         verify(repositorio).guardar(moroso, EstadoCliente.MOROSO);
         verify(repositorio).guardar(extrajudicial, EstadoCliente.EXTRAJUDICIAL);
         verify(repositorio).guardar(sinPrestamos, EstadoCliente.ACTIVO);
+    }
+
+    @Test
+    void el_estado_recalculado_se_guarda_en_una_transaccion_propia_que_el_rechazo_no_deshace() throws NoSuchMethodException {
+        // La propagación solo se comprueba de verdad contra una base real; aquí se fija la configuración para que no se pierda.
+        Transactional consulta = EstadoClienteServicio.class.getMethod("esExtrajudicial", UUID.class).getAnnotation(Transactional.class);
+        Transactional exigencia = EstadoClienteServicio.class.getMethod("exigirNoExtrajudicial", UUID.class).getAnnotation(Transactional.class);
+
+        assertEquals(Propagation.REQUIRES_NEW, consulta.propagation());
+        assertEquals(Propagation.REQUIRES_NEW, exigencia.propagation());
+        assertArrayEquals(new Class<?>[] {PrestamoException.class}, exigencia.noRollbackFor());
     }
 }
