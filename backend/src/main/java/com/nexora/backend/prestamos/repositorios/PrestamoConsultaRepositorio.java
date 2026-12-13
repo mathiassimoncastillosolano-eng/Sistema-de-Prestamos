@@ -64,8 +64,8 @@ public class PrestamoConsultaRepositorio {
             /** yyyy-MM-dd HH:mm en America/Lima: fecha y hora REALES del registro (no la fecha del préstamo). */
             String registradoEn,
             UUID agenciaId,
-            /** clientes.estado (ACTIVO | MOROSO | EXTRAJUDICIAL), tal como está guardado. */
-            String clienteEstado) { }
+            /** clientes.extrajudicial_desde: si existe, el cliente es EXTRAJUDICIAL para siempre. */
+            LocalDate clienteExtrajudicialDesde) { }
 
     /** Integrante del grupo crediticio de un cliente (él mismo incluido). */
     public record IntegranteGrupo(UUID id, String nombre, String tipoDocumento, String numeroDocumento, UUID agenciaId) { }
@@ -91,7 +91,7 @@ public class PrestamoConsultaRepositorio {
                        a.nombre as agencia, %s as asesor, p.asesor_id, p.capital, p.plazo_meses, p.tea,
                        p.fecha_desembolso, p.estado, p.observaciones,
                        to_char(p.creado_en at time zone 'America/Lima', 'YYYY-MM-DD HH24:MI') as registrado,
-                       p.agencia_id, c.estado as cliente_estado
+                       p.agencia_id, c.extrajudicial_desde as cliente_extrajudicial_desde
                 from public.prestamos p
                 join public.clientes c on c.id = p.cliente_id
                 join public.agencias a on a.id = p.agencia_id
@@ -106,7 +106,7 @@ public class PrestamoConsultaRepositorio {
                 rs.getString("asesor"), uuid(rs, "asesor_id"), rs.getBigDecimal("capital"), rs.getInt("plazo_meses"),
                 rs.getBigDecimal("tea"), rs.getObject("fecha_desembolso", LocalDate.class), rs.getString("estado"),
                 rs.getString("observaciones"), rs.getString("registrado"), uuid(rs, "agencia_id"),
-                rs.getString("cliente_estado")), filtro.argumentos());
+                rs.getObject("cliente_extrajudicial_desde", LocalDate.class)), filtro.argumentos());
     }
 
     public List<CuotaDePrestamo> cuotas(Filtro filtro) {

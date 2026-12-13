@@ -50,7 +50,7 @@ class PrestamoConsultaServicioTest {
     private CabeceraPrestamo cabecera(UUID id, long numero, UUID asesor, BigDecimal capital, LocalDate desembolso, String estado) {
         return new CabeceraPrestamo(id, numero, UUID.randomUUID(), "Rosa Elena Quispe Huamán", "DNI", "12345678",
                 27L, "987654321", "Lima Centro", "Camila Ortiz", asesor, capital, 6, ReglasPrestamo.TEA, desembolso, estado, null,
-                "2026-07-13 15:38", agenciaId, "ACTIVO");
+                "2026-07-13 15:38", agenciaId, null);
     }
 
     @org.junit.jupiter.api.BeforeEach
@@ -239,7 +239,7 @@ class PrestamoConsultaServicioTest {
         LocalDate antiguo = LocalDate.of(2026, 6, 18);
         var ajena = new CabeceraPrestamo(b, 1002L, UUID.randomUUID(), "Otro", "DNI", "87654321", 28L, null, "Norte", "Ana",
                 UUID.randomUUID(), new BigDecimal("1000.00"), 6, ReglasPrestamo.TEA, antiguo, "Vigente", null, "2026-06-18 10:00",
-                otraAgenciaId, "ACTIVO");
+                otraAgenciaId, null);
         when(repo.cabeceras(any())).thenReturn(List.of(cabecera(a, 1001, asesorId, new BigDecimal("1000.00"), antiguo, "Vigente"), ajena));
         List<CuotaDePrestamo> cs = new ArrayList<>(cuotas(a, new BigDecimal("1000.00"), antiguo, 0));
         cs.addAll(cuotas(b, new BigDecimal("1000.00"), antiguo, 0));
@@ -256,7 +256,7 @@ class PrestamoConsultaServicioTest {
     private CabeceraPrestamo enAgencia(UUID id, long numero, String agencia, BigDecimal capital, LocalDate d, String estado) {
         return new CabeceraPrestamo(id, numero, UUID.randomUUID(), "Rosa Elena Quispe Huamán", "DNI", "12345678",
                 27L, "987654321", agencia, "Camila Ortiz", UUID.randomUUID(), capital, 6, ReglasPrestamo.TEA, d, estado,
-                null, "2026-07-13 15:38", agenciaId, "ACTIVO");
+                null, "2026-07-13 15:38", agenciaId, null);
     }
 
     @Test
@@ -325,7 +325,7 @@ class PrestamoConsultaServicioTest {
     private CabeceraPrestamo deCliente(UUID id, long numero, UUID clienteId, LocalDate desembolso, String estado) {
         return new CabeceraPrestamo(id, numero, clienteId, "Cliente", "DNI", "12345678", 27L, null, "Lima Centro",
                 "Camila Ortiz", asesorId, new BigDecimal("1000.00"), 6, ReglasPrestamo.TEA, desembolso, estado, null,
-                "2026-01-01 10:00", agenciaId, "ACTIVO");
+                "2026-01-01 10:00", agenciaId, null);
     }
 
     @Test
@@ -362,32 +362,33 @@ class PrestamoConsultaServicioTest {
         todas.addAll(cuotas(p3, new BigDecimal("1000.00"), LocalDate.of(2026, 10, 1), 0));
         when(repo.cuotas(any())).thenReturn(todas);
 
-        var estados = servicio.estadosDeClientes();
+        var situaciones = servicio.situacionesDeClientes();
 
-        assertEquals("MOROSO", estados.get(moroso));
-        assertEquals("EXTRAJUDICIAL", estados.get(extrajudicial));
-        assertEquals("ACTIVO", estados.get(activo));
+        assertEquals("MOROSO", situaciones.get(moroso).estado());
+        assertEquals("EXTRAJUDICIAL", situaciones.get(extrajudicial).estado());
+        assertEquals(LocalDate.of(2026, 9, 30), situaciones.get(extrajudicial).extrajudicialDesde()); // 30-sep-2025 + 1 año
+        assertEquals("ACTIVO", situaciones.get(activo).estado());
         ArgumentCaptor<Filtro> filtro = ArgumentCaptor.forClass(Filtro.class);
         verify(repo).cabeceras(filtro.capture());
         assertEquals("true", filtro.getValue().condicion());
     }
 
-    /** Préstamo de un cliente cuyo estado GUARDADO es el indicado (puede estar atrasado respecto de sus cuotas). */
-    private CabeceraPrestamo conEstadoGuardado(UUID id, long numero, UUID clienteId, UUID agencia, LocalDate desembolso,
-                                               String estadoGuardado) {
+    /** Préstamo de un cliente con la fecha extrajudicial guardada indicada (null si nunca lo fue). */
+    private CabeceraPrestamo conExtrajudicialDesde(UUID id, long numero, UUID clienteId, UUID agencia, LocalDate desembolso,
+                                                   LocalDate extrajudicialDesde) {
         return new CabeceraPrestamo(id, numero, clienteId, "Cliente", "DNI", "12345678", 27L, null, "Lima Centro",
                 "Camila Ortiz", asesorId, new BigDecimal("1000.00"), 6, ReglasPrestamo.TEA, desembolso, "En mora", null,
-                "2025-09-01 10:00", agencia, estadoGuardado);
+                "2025-09-01 10:00", agencia, extrajudicialDesde);
     }
 
     @Test
     void listadoYDetalleMuestranElEstadoDelClienteCalculadoAunqueElGuardadoEsteAtrasado() {
-        // Primera cuota impaga: 30-sep-2025. Al 18-oct-2026 ya pasó un año, pero el guardado sigue diciendo MOROSO
-        // porque el recálculo de medianoche no corrió (servidor dormido).
+        // Primera cuota impaga: 30-sep-2025. Al 18-oct-2026 ya pasó un año, aunque el recálculo de medianoche no haya
+        // corrido (servidor dormido) y todavía no haya fecha extrajudicial guardada.
         UUID clienteId = UUID.randomUUID();
         UUID id = UUID.randomUUID();
         LocalDate desembolso = LocalDate.of(2025, 9, 1);
-        when(repo.cabeceras(any())).thenReturn(List.of(conEstadoGuardado(id, 1001, clienteId, agenciaId, desembolso, "MOROSO")));
+        when(repo.cabeceras(any())).thenReturn(List.of(conExtrajudicialDesde(id, 1001, clienteId, agenciaId, desembolso, null)));
         when(repo.cuotas(any())).thenReturn(cuotas(id, new BigDecimal("1000.00"), desembolso, 0));
 
         PrestamoListado fila = todos(asesor()).get(0);
@@ -407,8 +408,8 @@ class PrestamoConsultaServicioTest {
         UUID ajeno = UUID.randomUUID();
         LocalDate reciente = LocalDate.of(2026, 10, 1);
         LocalDate antiguo = LocalDate.of(2025, 9, 1);
-        var enSuSucursal = conEstadoGuardado(propio, 1001, clienteId, agenciaId, reciente, "ACTIVO");
-        var enOtraAgencia = conEstadoGuardado(ajeno, 1002, clienteId, otraAgenciaId, antiguo, "ACTIVO");
+        var enSuSucursal = conExtrajudicialDesde(propio, 1001, clienteId, agenciaId, reciente, null);
+        var enOtraAgencia = conExtrajudicialDesde(ajeno, 1002, clienteId, otraAgenciaId, antiguo, null);
         when(repo.cabeceras(argThat(f -> f != null && f.condicion().startsWith("p.agencia_id")))).thenReturn(List.of(enSuSucursal));
         when(repo.cabeceras(argThat(f -> f != null && f.condicion().startsWith("p.cliente_id in")))).thenReturn(List.of(enSuSucursal, enOtraAgencia));
         List<CuotaDePrestamo> todas = new ArrayList<>(cuotas(propio, new BigDecimal("1000.00"), reciente, 0));
@@ -419,5 +420,23 @@ class PrestamoConsultaServicioTest {
 
         assertEquals(1, filas.size());
         assertEquals("EXTRAJUDICIAL", filas.get(0).estadoCliente());
+    }
+
+    @Test
+    void conFechaExtrajudicialGuardadaSigueExtrajudicialAunqueHayaPagadoTodo() {
+        // Juan pasó a extrajudicial el 01-jun-2026; luego todas sus cuotas figuran pagadas (préstamo cancelado).
+        UUID clienteId = UUID.randomUUID();
+        UUID id = UUID.randomUUID();
+        LocalDate desembolso = LocalDate.of(2025, 4, 1);
+        LocalDate desde = LocalDate.of(2026, 6, 1);
+        when(repo.cabeceras(any())).thenReturn(List.of(conExtrajudicialDesde(id, 1001, clienteId, agenciaId, desembolso, desde)));
+        when(repo.cuotas(any())).thenReturn(cuotas(id, new BigDecimal("1000.00"), desembolso, 6));
+
+        PrestamoDetalle det = servicio.detalle(asesor(), id);
+
+        assertEquals("Cancelado", det.estado());
+        assertEquals("EXTRAJUDICIAL", det.estadoCliente());
+        assertEquals("EXTRAJUDICIAL", servicio.estadoCliente(clienteId));
+        assertEquals(desde, servicio.situacionCliente(clienteId).extrajudicialDesde());
     }
 }
