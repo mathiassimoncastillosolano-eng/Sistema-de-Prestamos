@@ -12,7 +12,7 @@ import { NumericInput } from '@/components/ui/numeric-input';
 import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from '@/components/ui/toast';
-import { AvisoExtrajudicial, clienteEsExtrajudicial } from '@/features/loans/extrajudicial';
+import { AvisoExtrajudicial, clienteEsExtrajudicial, esRechazoExtrajudicial } from '@/features/loans/extrajudicial';
 import { codigoPrestamo } from '@/features/loans/loan-utils';
 import { fecha } from '@/lib/dates';
 import { money } from '@/lib/format';
@@ -188,7 +188,7 @@ function FlujoVoucher({ id }: { id: string }) {
       setArchivo(null);
       setEtapa('subir');
       // El cliente pasó a extrajudicial con la pantalla abierta: se muestra el aviso formal, no un error genérico.
-      if (e instanceof PrestamoApiError && e.codigo === 'CLIENTE_EXTRAJUDICIAL') { setJudicial(true); return; }
+      if (esRechazoExtrajudicial(e)) { setJudicial(true); return; }
       setErrorArchivo(e instanceof PrestamoApiError ? (e.status >= 500 ? 'El servidor no pudo guardar el archivo. Si el problema continúa, avisa a soporte: puede faltar aplicar la migración de pagos o actualizar el servidor.' : e.message) : 'No se pudo subir el archivo. Inténtalo de nuevo.');
     }
   };
@@ -223,7 +223,7 @@ function FlujoVoucher({ id }: { id: string }) {
       toast.success(`Pago ${r.comprobante} registrado`);
     } catch (e) {
       enviando.current = false;
-      if (e instanceof PrestamoApiError && e.codigo === 'CLIENTE_EXTRAJUDICIAL') { setJudicial(true); return; }
+      if (esRechazoExtrajudicial(e)) { setJudicial(true); return; }
       if (e instanceof PrestamoApiError) {
         setErrorServidor(e.message);
         const campos = e.codigo === 'VOUCHER_DATOS_INCONSISTENTES' && e.detalle && typeof e.detalle === 'object' ? e.detalle as Record<string, string>
