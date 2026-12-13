@@ -34,7 +34,7 @@ export interface DatosComprobante {
 export const leerComprobante = (json: string): DatosComprobante => JSON.parse(json) as DatosComprobante;
 export const nombreArchivoComprobante = (numero: string) => `${BRAND.archivo}-comprobante-${numero}.pdf`;
 
-const NOMBRE_MEDIO: Record<string, string> = { EFECTIVO: 'Efectivo', YAPE: 'Yape (simulado)', TRANSFERENCIA: 'Transferencia (simulada)' };
+const NOMBRE_MEDIO: Record<string, string> = { EFECTIVO: 'Efectivo', YAPE: 'Yape (simulado)', TRANSFERENCIA: 'Transferencia (simulada)', TARJETA: 'Tarjeta (POS)', MERCADOPAGO: 'Mercado Pago' };
 /** «2026-12-08T02:10:00-05:00» → «08 dic 2026 · 02:10». */
 const fechaHora = (v: string) => `${fecha(v.slice(0, 10))} · ${v.slice(11, 16)} (Lima)`;
 

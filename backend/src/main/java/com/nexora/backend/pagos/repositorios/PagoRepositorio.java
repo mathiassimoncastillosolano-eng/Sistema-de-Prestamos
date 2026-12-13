@@ -270,6 +270,41 @@ public class PagoRepositorio {
                 cobroId, medio, importe, referencia);
     }
 
+    /** Pago con tarjeta cobrado en el POS de la agencia: es dinero real, por eso no va marcado como simulado. */
+    public ComponenteFila crearComponenteTarjeta(UUID cobroId, BigDecimal importe, String numeroOperacion) {
+        return jdbc.queryForObject("""
+                insert into public.cobro_componentes (cobro_id, medio, importe, referencia, procedencia, simulado)
+                values (?, 'TARJETA', ?, ?, 'POS', false)
+                returning id, cobro_id, medio, importe, referencia, estado, creado_en, resuelto_en, procedencia, evidencia_id
+                """, (rs, i) -> componenteDe(rs),
+                cobroId, importe, numeroOperacion);
+    }
+
+    /** ¿Ese número de voucher ya está en otro componente vigente (en espera o confirmado)? */
+    public boolean voucherTarjetaEnUso(String numeroOperacion) {
+        Integer n = jdbc.queryForObject("""
+                select count(*) from public.cobro_componentes
+                where medio = 'TARJETA' and referencia = ? and estado in ('EN_ESPERA', 'CONFIRMADO')
+                """, Integer.class, numeroOperacion);
+        return (n != null && n > 0) || referenciaUsada("TARJETA", numeroOperacion);
+    }
+
+    /** Pago aprobado por Mercado Pago: entra ya CONFIRMADO, con el id de pago de Mercado Pago como referencia. */
+    public void crearComponenteMercadoPago(UUID cobroId, BigDecimal importe, String pagoMpId) {
+        jdbc.update("""
+                insert into public.cobro_componentes (cobro_id, medio, importe, referencia, estado, resuelto_en, procedencia, simulado)
+                values (?, 'MERCADOPAGO', ?, ?, 'CONFIRMADO', now(), 'MERCADOPAGO', false)
+                """, cobroId, importe, pagoMpId);
+    }
+
+    /** ¿Ese pago de Mercado Pago ya está guardado en algún cobro? */
+    public boolean pagoMercadoPagoRegistrado(String pagoMpId) {
+        Integer n = jdbc.queryForObject(
+                "select count(*) from public.cobro_componentes where medio = 'MERCADOPAGO' and referencia = ?",
+                Integer.class, pagoMpId);
+        return n != null && n > 0;
+    }
+
     public int resolverComponente(UUID componenteId, String estado, UUID perfilId) {
         return jdbc.update("""
                 update public.cobro_componentes set estado = ?, resuelto_en = now(), resuelto_por = ?

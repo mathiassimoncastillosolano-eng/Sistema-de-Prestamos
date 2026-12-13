@@ -50,7 +50,8 @@ public class PrestamoException extends RuntimeException {
         VERIFICACION_REAL_REQUERIDA(HttpStatus.CONFLICT),
         YAPE_NO_DISPONIBLE(HttpStatus.CONFLICT),
         YAPE_EVIDENCIA_INVALIDA(HttpStatus.CONFLICT),
-        YAPE_LIMITE_INTENTOS(HttpStatus.TOO_MANY_REQUESTS);
+        YAPE_LIMITE_INTENTOS(HttpStatus.TOO_MANY_REQUESTS),
+        MERCADOPAGO_NO_DISPONIBLE(HttpStatus.SERVICE_UNAVAILABLE);
 
         private final HttpStatus estado;
 

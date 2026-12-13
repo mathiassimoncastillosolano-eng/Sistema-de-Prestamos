@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils';
 import type { CobroApi, ComponenteApi, ResultadoVerificacion, VerificacionYapeApi, YapeReceptorApi } from '@/services/pagos-api';
 
 /** QR real: solo se dibuja el texto que el servidor entregó desde la configuración autorizada del receptor. */
-function QrReal({ texto, className }: { texto: string; className?: string }) {
+export function QrReal({ texto, className }: { texto: string; className?: string }) {
   const svg = useMemo(() => {
     const q = qrcode(0, 'M');
     q.addData(texto);
@@ -27,6 +27,12 @@ const TONO: Record<ResultadoVerificacion, 'ok' | 'aviso' | 'error'> = {
 };
 
 export function EtiquetaProcedencia({ c }: { c: ComponenteApi }) {
+  if (c.procedencia === 'MERCADOPAGO') {
+    return <span className="inline-flex items-center gap-1 rounded-full border border-success/40 bg-success-soft px-2 py-0.5 text-xs font-medium text-success-ink"><ShieldCheck className="size-3" aria-hidden />Aprobado por Mercado Pago</span>;
+  }
+  if (c.procedencia === 'POS') {
+    return <span className="inline-flex items-center rounded-full border border-line px-2 py-0.5 text-xs font-medium text-ink-muted">POS de la agencia</span>;
+  }
   const real = c.procedencia === 'NOTIPAGOS';
   return (
     <span className={cn('inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium', real ? 'border-success/40 bg-success-soft text-success-ink' : 'border-warning/40 bg-warning-soft text-warning-ink')}>

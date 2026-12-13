@@ -14,6 +14,7 @@ function montar() {
   const srv = crearServidor([ASESORA]);
   const base = srv.handler;
   let componentes: Array<Record<string, unknown>> = [];
+  let montoMp = 0;
   const estadoCobro = () => ({
     id: COBRO_ID, prestamoId: DETALLE.id, estado: 'ABIERTO', pagoId: null, componentes,
     totalConfirmado: componentes.filter((c) => c.estado === 'CONFIRMADO').reduce((a, c) => a + (c.importe as number), 0),
@@ -37,11 +38,20 @@ function montar() {
     if (ruta.startsWith(`/api/prestamos/${DETALLE.id}/pagos/vista-previa`)) return json(200, vista(Number(new URL(ruta, 'http://x').searchParams.get('importe') ?? 0)));
     if (ruta === `/api/prestamos/${DETALLE.id}/cobros` && metodo === 'POST') return json(200, estadoCobro());
     if (ruta === `/api/cobros/${COBRO_ID}/componentes` && metodo === 'POST') {
-      componentes = [...componentes, { id: 'k1', medio: cuerpo.medio, importe: cuerpo.importe, referencia: 'SIM-YAPE-ABCD1234', estado: 'EN_ESPERA', creadoEn: '2026-10-18T10:00:00-05:00', resueltoEn: null, qrDemostracion: 'SIMULACION-NO-COBRA|SIM-YAPE-ABCD1234|S/ 100.00' }];
+      const tarjeta = cuerpo.medio === 'TARJETA';
+      componentes = [...componentes, { id: 'k1', medio: cuerpo.medio, importe: cuerpo.importe, referencia: tarjeta ? cuerpo.numeroOperacion : 'SIM-YAPE-ABCD1234', estado: 'EN_ESPERA', creadoEn: '2026-10-18T10:00:00-05:00', resueltoEn: null, qrDemostracion: tarjeta ? null : 'SIMULACION-NO-COBRA|SIM-YAPE-ABCD1234|S/ 100.00', procedencia: tarjeta ? 'POS' : 'SIMULADA' }];
       return json(200, estadoCobro());
     }
     if (ruta === `/api/cobros/${COBRO_ID}/componentes/k1/resolver`) {
       componentes = componentes.map((c) => ({ ...c, estado: cuerpo.resultado, resueltoEn: '2026-10-18T10:01:00-05:00' }));
+      return json(200, estadoCobro());
+    }
+    if (ruta === `/api/cobros/${COBRO_ID}/mercadopago` && metodo === 'POST') {
+      montoMp = cuerpo.monto;
+      return json(200, { url: 'https://www.mercadopago.com.pe/checkout/v1/redirect?pref_id=demo' });
+    }
+    if (ruta === `/api/cobros/${COBRO_ID}/mercadopago/revisar`) {
+      componentes = [{ id: 'mp1', medio: 'MERCADOPAGO', importe: montoMp, referencia: '1319000001', estado: 'CONFIRMADO', creadoEn: '2026-10-18T10:00:00-05:00', resueltoEn: '2026-10-18T10:00:00-05:00', qrDemostracion: null, procedencia: 'MERCADOPAGO' }];
       return json(200, estadoCobro());
     }
     if (ruta === `/api/cobros/${COBRO_ID}/confirmar`) {
@@ -115,5 +125,56 @@ describe('Cobro · efectivo, Yape simulado y doble clic', () => {
     const resumen = await screen.findByLabelText('Resumen del cobro');
     await waitFor(() => expect(within(resumen).getByRole('button', { name: 'Confirmar pago' })).toBeDisabled());
     expect(campo(/Importe a pagar/)).toHaveValue('100.00');
+  });
+});
+
+describe('Cobro · tarjeta en el POS de la agencia', () => {
+  beforeEach(() => { window.location.hash = ''; });
+
+  it('registra el voucher del POS, solo cuenta cuando el asesor lo marca aprobado y luego confirma el pago', async () => {
+    const { confirmar } = montar();
+    const u = userEvent.setup();
+    await screen.findByLabelText(/Importe a pagar/);
+    await u.clear(campo(/Importe a pagar/));
+    await u.type(campo(/Importe a pagar/), '75');
+    await u.click(screen.getByRole('radio', { name: /Tarjeta/ }));
+    await u.type(campo('Importe cobrado en el POS'), '75');
+    await u.type(campo('N.º de operación del voucher'), '004512');
+    await u.click(screen.getByRole('button', { name: /Agregar pago con tarjeta/ }));
+
+    const resumen = await screen.findByLabelText('Resumen del cobro');
+    const boton = within(resumen).getByRole('button', { name: 'Confirmar pago' });
+    await screen.findByText('004512');
+    expect(boton).toBeDisabled(); // en espera: todavía no es dinero recibido
+
+    await u.click(screen.getByRole('button', { name: 'Voucher aprobado' }));
+    await waitFor(() => expect(boton).toBeEnabled());
+    await u.click(boton);
+    await waitFor(() => expect(confirmar).toHaveBeenCalledTimes(1));
+    expect(confirmar.mock.calls[0][0]).toMatchObject({ importe: 75, efectivoAplicado: 0 });
+  });
+});
+
+describe('Cobro · Mercado Pago con QR', () => {
+  beforeEach(() => { window.location.hash = ''; });
+
+  it('genera el QR por el monto que falta y, cuando Mercado Pago aprueba, deja confirmar el pago', async () => {
+    const { confirmar } = montar();
+    const u = userEvent.setup();
+    await screen.findByLabelText(/Importe a pagar/);
+    await u.clear(campo(/Importe a pagar/));
+    await u.type(campo(/Importe a pagar/), '75');
+    await u.click(screen.getByRole('radio', { name: /Mercado Pago/ }));
+    await u.click(await screen.findByRole('button', { name: /Generar QR de pago/ }));
+    expect(await screen.findByText('Esperando el pago…')).toBeInTheDocument();
+
+    await u.click(screen.getByRole('button', { name: /Revisar pago ahora/ }));
+    expect(await screen.findByText('1319000001')).toBeInTheDocument();
+    const resumen = screen.getByLabelText('Resumen del cobro');
+    const boton = within(resumen).getByRole('button', { name: 'Confirmar pago' });
+    await waitFor(() => expect(boton).toBeEnabled());
+    await u.click(boton);
+    await waitFor(() => expect(confirmar).toHaveBeenCalledTimes(1));
+    expect(confirmar.mock.calls[0][0]).toMatchObject({ importe: 75, efectivoAplicado: 0 });
   });
 });

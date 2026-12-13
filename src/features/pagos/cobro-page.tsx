@@ -1,4 +1,4 @@
-import { Banknote, ChevronDown, CircleCheck, CircleX, Hourglass, Plus, RotateCcw, Smartphone, TriangleAlert, Landmark } from 'lucide-react';
+import { Banknote, ChevronDown, CircleCheck, CircleX, CreditCard, Hourglass, MonitorSmartphone, Plus, QrCode, RotateCcw, Smartphone, TriangleAlert, Landmark } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { PageHeader } from '@/components/layout/page-header';
@@ -7,6 +7,7 @@ import { Revela } from '@/components/ui/revela';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Field } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
 import { NumericInput } from '@/components/ui/numeric-input';
 import { toast } from '@/components/ui/toast';
 import { fecha } from '@/lib/dates';
@@ -19,6 +20,13 @@ import { AvisoExtrajudicial, clienteEsExtrajudicial, esRechazoExtrajudicial } fr
 import { AvisoSimulacion, Linea, PagoConfirmado, QrDemo, TablaAplicacion } from './piezas';
 import { SelectorCuotas } from './selector-cuotas';
 import { EtiquetaProcedencia, PanelYape } from './yape-panel';
+import { crearEmisor, type EstadoPantallaCliente } from './canal-cliente';
+import { PanelMercadoPago } from './mercadopago-panel';
+
+/** Abre la pantalla del cliente en otra ventana (para el segundo monitor o la laptop volteada). */
+function abrirPantallaCliente() {
+  window.open(`${window.location.pathname}#/pantalla-cliente`, 'pantalla-cliente', 'popup,width=1100,height=720');
+}
 
 const r2 = (n: number) => Math.round((Number.isFinite(n) ? n : 0) * 100) / 100;
 const num = (v: number) => (Number.isFinite(v) ? v : 0);
@@ -28,19 +36,32 @@ const TEXTO_ESTADO = { EN_ESPERA: 'En espera', CONFIRMADO: 'Confirmado', CANCELA
 
 function TarjetaComponente({ c, ocupado, onResolver }: { c: ComponenteApi; ocupado: boolean; onResolver: (r: 'CONFIRMADO' | 'CANCELADO' | 'FALLIDO') => void }) {
   const Icono = ICONO_ESTADO[c.estado];
-  const nombre = c.medio === 'YAPE' ? 'Yape' : 'Transferencia';
+  const nombre = NOMBRE_MEDIO[c.medio];
+  const Logo = c.medio === 'YAPE' ? Smartphone : c.medio === 'TARJETA' ? CreditCard : c.medio === 'MERCADOPAGO' ? QrCode : Landmark;
+  const tarjeta = c.medio === 'TARJETA';
+  const real = tarjeta || c.medio === 'MERCADOPAGO';
   return (
     <li className={cn('rounded-control border p-3', c.estado === 'CONFIRMADO' ? 'border-success/40 bg-success-soft/50' : c.estado === 'EN_ESPERA' ? 'border-warning/40 bg-warning-soft/40' : 'border-line bg-surface-2/50')}>
       <div className="flex flex-wrap items-start gap-4">
         {c.medio === 'YAPE' && c.estado === 'EN_ESPERA' && <QrDemo semilla={c.referencia} />}
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="flex items-center gap-2 text-sm font-semibold text-ink">{c.medio === 'YAPE' ? <Smartphone className="size-4" aria-hidden /> : <Landmark className="size-4" aria-hidden />}{nombre} <EtiquetaProcedencia c={c} /></p>
+            <p className="flex items-center gap-2 text-sm font-semibold text-ink"><Logo className="size-4" aria-hidden />{nombre} <EtiquetaProcedencia c={c} /></p>
             <span className="inline-flex items-center gap-1.5 text-xs font-medium text-ink"><Icono className="size-3.5" aria-hidden />{TEXTO_ESTADO[c.estado]}</span>
           </div>
           <p className="num mt-1 text-lg font-semibold text-ink">{money(c.importe)}</p>
-          <p className="text-xs text-ink-muted">Referencia ficticia <span className="num font-medium text-ink">{c.referencia}</span></p>
-          {c.estado === 'EN_ESPERA' && (
+          <p className="text-xs text-ink-muted">{real ? 'N.º de operación' : 'Referencia ficticia'} <span className="num font-medium text-ink">{c.referencia}</span></p>
+          {c.estado === 'EN_ESPERA' && tarjeta && (
+            <>
+              <p className="mt-2 text-xs text-warning-ink">Revisa el voucher del POS. Confírmalo solo si dice APROBADO; mientras tanto no se aplica a la deuda.</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Button size="sm" variant="primary" disabled={ocupado} onClick={() => onResolver('CONFIRMADO')}>Voucher aprobado</Button>
+                <Button size="sm" disabled={ocupado} onClick={() => onResolver('FALLIDO')}>Rechazado</Button>
+                <Button size="sm" variant="ghost" disabled={ocupado} onClick={() => onResolver('CANCELADO')}>Cancelar</Button>
+              </div>
+            </>
+          )}
+          {c.estado === 'EN_ESPERA' && !tarjeta && (
             <>
               <p className="mt-2 text-xs text-warning-ink">En espera: este importe todavía NO se aplica a la deuda. Simulación: no realiza un cobro real.</p>
               <div className="mt-2 flex flex-wrap gap-2">
@@ -50,7 +71,7 @@ function TarjetaComponente({ c, ocupado, onResolver }: { c: ComponenteApi; ocupa
               </div>
             </>
           )}
-          {c.estado === 'CONFIRMADO' && <p className="mt-1 text-xs text-success-ink">{c.procedencia === 'NOTIPAGOS' ? 'Verificado, pendiente de aplicar: guardado, se conserva aunque recargues.' : 'Confirmado (simulado) y guardado: se conserva aunque recargues la página.'}</p>}
+          {c.estado === 'CONFIRMADO' && <p className="mt-1 text-xs text-success-ink">{c.procedencia === 'NOTIPAGOS' ? 'Verificado, pendiente de aplicar: guardado, se conserva aunque recargues.' : tarjeta ? 'Voucher aprobado y guardado: se aplica al registrar el cobro.' : c.medio === 'MERCADOPAGO' ? 'Pago aprobado por Mercado Pago: se aplica al registrar el cobro.' : 'Confirmado (simulado) y guardado: se conserva aunque recargues la página.'}</p>}
           {(c.estado === 'FALLIDO' || c.estado === 'CANCELADO') && <p className="mt-1 text-xs text-ink-muted">No se aplica a la deuda. Puedes agregar otro componente por el importe que falte.</p>}
         </div>
       </div>
@@ -80,7 +101,9 @@ export default function CobroPage() {
   const [efectivoEntregado, setEfectivoEntregado] = useState<number>(NaN);
   const [vista, setVista] = useState<VistaPreviaApi | null>(null);
   const [errorVista, setErrorVista] = useState<string | null>(null);
-  const [medio, setMedio] = useState<'EFECTIVO' | 'YAPE' | 'TRANSFERENCIA'>('EFECTIVO');
+  const [medio, setMedio] = useState<Medio>('EFECTIVO');
+  const [numeroOperacion, setNumeroOperacion] = useState('');
+  const [linkMp, setLinkMp] = useState<string | null>(null);
   const [verDetalle, setVerDetalle] = useState(false);
   const [importeNuevo, setImporteNuevo] = useState<number>(NaN);
   const [ocupado, setOcupado] = useState(false);
@@ -136,6 +159,24 @@ export default function CobroPage() {
     pagosApi.yapeReceptor(id).then((i) => { if (vigente) setYapeInfo(i); }).catch(() => { if (vigente) setYapeInfo(null); });
     return () => { vigente = false; };
   }, [id, cobro?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Pantalla del cliente: cada cambio del cobro se le envía a la otra ventana.
+  const estadoCliente = useMemo<EstadoPantallaCliente | null>(() => {
+    if (!prestamo || !(imp > 0)) return null;
+    const fase = resultado ? 'REGISTRADO' : diferencia <= 0 ? 'RECIBIDO' : 'ESPERANDO';
+    return {
+      cliente: prestamo.clienteNombre, agencia: prestamo.agenciaNombre, monto: imp, falta: Math.max(diferencia, 0), medio,
+      qrTexto: medio === 'MERCADOPAGO' ? linkMp : yapeInfo?.qrTexto ?? null, fase, comprobante: resultado?.comprobante ?? null
+    };
+  }, [prestamo, imp, diferencia, medio, yapeInfo, resultado, linkMp]);
+  const estadoClienteRef = useRef(estadoCliente);
+  estadoClienteRef.current = estadoCliente;
+  const emisor = useRef<ReturnType<typeof crearEmisor> | null>(null);
+  useEffect(() => {
+    emisor.current = crearEmisor(() => estadoClienteRef.current);
+    return () => emisor.current?.cerrar();
+  }, []);
+  useEffect(() => { emisor.current?.enviar(); }, [estadoCliente]);
 
   // Vista previa en el servidor (mora → cuota por cuota) con el importe y el tope de cuota elegidos.
   useEffect(() => {
@@ -201,6 +242,11 @@ export default function CobroPage() {
   const agregar = () => {
     const monto = r2(num(importeNuevo));
     if (!cobro || monto <= 0) { setErrorAccion('Indica el importe del componente digital.'); return; }
+    if (medio === 'TARJETA') {
+      if (!/^[0-9]{4,12}$/.test(numeroOperacion)) { setErrorAccion('Escribe el número de operación del voucher (solo dígitos).'); return; }
+      void accion(async () => { const c = await pagosApi.agregarComponente(cobro.id, 'TARJETA', monto, numeroOperacion); setImporteNuevo(NaN); setNumeroOperacion(''); return c; });
+      return;
+    }
     void accion(async () => { const c = await pagosApi.agregarComponente(cobro.id, medio === 'TRANSFERENCIA' ? 'TRANSFERENCIA' : 'YAPE', monto); setImporteNuevo(NaN); return c; });
   };
 
@@ -285,15 +331,16 @@ export default function CobroPage() {
 
   const puedeConfirmar = imp > 0 && diferencia === 0 && (digitalEspera === 0 || soloRecibido) && !entregadoInsuficiente && !excede && !ocupado && !!vista?.aplicaciones.length;
   const cubierto = imp > 0 ? Math.min(100, Math.round((confirmadoTotal / imp) * 100)) : 0;
-  const digitalDe = (m: 'YAPE' | 'TRANSFERENCIA') => r2(cobro.componentes.filter((c) => c.medio === m && (c.estado === 'CONFIRMADO' || c.estado === 'EN_ESPERA')).reduce((a, c) => a + c.importe, 0));
-  const montoMedio: Record<Medio, number> = { EFECTIVO: efAplicado, YAPE: digitalDe('YAPE'), TRANSFERENCIA: digitalDe('TRANSFERENCIA') };
+  const digitalDe = (m: ComponenteApi['medio']) => r2(cobro.componentes.filter((c) => c.medio === m && (c.estado === 'CONFIRMADO' || c.estado === 'EN_ESPERA')).reduce((a, c) => a + c.importe, 0));
+  const montoMedio: Record<Medio, number> = { EFECTIVO: efAplicado, YAPE: digitalDe('YAPE'), TRANSFERENCIA: digitalDe('TRANSFERENCIA'), TARJETA: digitalDe('TARJETA'), MERCADOPAGO: digitalDe('MERCADOPAGO') };
   const resumenAplicacion = vista?.aplicaciones.length
     ? `A mora ${money(vista.totalMora)} · a cuotas ${money(vista.totalCuota)}`
     : 'Indica un importe para ver cómo se aplica.';
 
   return (
     <>
-      <Revela i={0}><PageHeader back={{ to: `/prestamos/${id}`, label: codigoPrestamo(prestamo.numero) }} title={`Cobro · ${codigoPrestamo(prestamo.numero)}`} /></Revela>
+      <Revela i={0}><PageHeader back={{ to: `/prestamos/${id}`, label: codigoPrestamo(prestamo.numero) }} title={`Cobro · ${codigoPrestamo(prestamo.numero)}`}
+        actions={<Button onClick={abrirPantallaCliente}><MonitorSmartphone className="size-4" aria-hidden />Pantalla del cliente</Button>} /></Revela>
       {cobro.modoVerificacion === 'REAL' ? (
         <p role="note" className="mb-6 rounded-control border border-line bg-surface-2/60 px-3 py-2 text-sm text-ink-muted">
           <b className="font-semibold text-ink">Yape verificado con NotiPagos.</b> {cobro.aviso || 'Es evidencia de notificaciones recibidas: no es conciliación bancaria certificada ni garantía antifraude.'} La transferencia sigue siendo simulada.
@@ -352,7 +399,7 @@ export default function CobroPage() {
 
           <Revela i={4} role="region" aria-labelledby="paso-medio" className="rounded-panel border border-line bg-surface p-5 shadow-card sm:p-6">
             <Paso n={2} id="paso-medio" titulo="¿Con qué paga?" detalle="Puedes combinar medios en cualquier orden. Lo digital solo cuenta cuando está confirmado." />
-            <div role="radiogroup" aria-label="Medio de pago" className="mt-5 grid grid-cols-3 gap-2.5">
+            <div role="radiogroup" aria-label="Medio de pago" className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-3 2xl:grid-cols-5">
               {MEDIOS.map(({ id: m, nombre, icono: Icono }) => {
                 const activo = medio === m;
                 const monto = montoMedio[m];
@@ -408,6 +455,20 @@ export default function CobroPage() {
                       </div>
                     </details>
                   )}
+                </div>
+              ) : medio === 'MERCADOPAGO' ? (
+                <PanelMercadoPago cobro={cobro} falta={Math.max(diferencia, 0)} link={linkMp} ocupado={ocupado} onLink={setLinkMp} onCobro={setCobro} />
+              ) : medio === 'TARJETA' ? (
+                <div className="flex flex-wrap items-end gap-3">
+                  <div className="w-full sm:w-48"><Field label="Importe cobrado en el POS"><NumericInput value={importeNuevo} onValueChange={setImporteNuevo} decimals={2} maxIntegerDigits={6} prefix="S/" placeholder="0.00" /></Field></div>
+                  <div className="w-full sm:w-48">
+                    <Field label="N.º de operación del voucher">
+                      <Input value={numeroOperacion} onChange={(e) => setNumeroOperacion(e.target.value.replace(/\D/g, '').slice(0, 12))} inputMode="numeric" placeholder="Ej. 004512" />
+                    </Field>
+                  </div>
+                  <Button variant="primary" disabled={ocupado} onClick={agregar}><Plus className="size-4" aria-hidden />Agregar pago con tarjeta</Button>
+                  {diferencia > 0 && <Button size="sm" variant="ghost" onClick={() => setImporteNuevo(diferencia)}>Usar lo que falta ({money(diferencia)})</Button>}
+                  <p className="basis-full text-xs text-ink-muted">Primero cobra en el POS de la agencia. Después copia aquí el importe y el número de operación que sale en el voucher.</p>
                 </div>
               ) : (
                 <div className="flex flex-wrap items-end gap-3">
@@ -473,12 +534,15 @@ export default function CobroPage() {
   );
 }
 
-type Medio = 'EFECTIVO' | 'YAPE' | 'TRANSFERENCIA';
+type Medio = 'EFECTIVO' | 'YAPE' | 'TRANSFERENCIA' | 'TARJETA' | 'MERCADOPAGO';
 const MEDIOS: { id: Medio; nombre: string; icono: typeof Banknote }[] = [
   { id: 'EFECTIVO', nombre: 'Efectivo', icono: Banknote },
+  { id: 'MERCADOPAGO', nombre: 'Mercado Pago', icono: QrCode },
+  { id: 'TARJETA', nombre: 'Tarjeta', icono: CreditCard },
   { id: 'YAPE', nombre: 'Yape', icono: Smartphone },
   { id: 'TRANSFERENCIA', nombre: 'Transferencia', icono: Landmark }
 ];
+const NOMBRE_MEDIO: Record<ComponenteApi['medio'], string> = { YAPE: 'Yape', TRANSFERENCIA: 'Transferencia', TARJETA: 'Tarjeta', MERCADOPAGO: 'Mercado Pago' };
 
 function Paso({ n, id, titulo, detalle }: { n: number; id: string; titulo: string; detalle: string }) {
   return (

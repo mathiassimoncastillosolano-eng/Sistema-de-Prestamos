@@ -105,11 +105,22 @@ public class CobroServicio {
         PrestamoBase prestamo = repositorio.prestamo(cobro.prestamoId()).orElseThrow();
         PagoServicio.exigirOperar(asesor, prestamo);
         estados.exigirNoExtrajudicial(prestamo.clienteId());
-        if (s == null || s.medio() == null || !(s.medio().equals("YAPE") || s.medio().equals("TRANSFERENCIA"))) {
-            throw new PrestamoException(Codigo.PAGO_IMPORTE_INVALIDO, "El medio digital debe ser Yape o transferencia.");
+        if (s == null || s.medio() == null || !List.of("YAPE", "TRANSFERENCIA", "TARJETA").contains(s.medio())) {
+            throw new PrestamoException(Codigo.PAGO_IMPORTE_INVALIDO, "El medio debe ser Yape, transferencia o tarjeta.");
         }
         if (s.importe() == null || s.importe().signum() <= 0 || !Dinero.esMonetario(s.importe())) {
             throw new PrestamoException(Codigo.PAGO_IMPORTE_INVALIDO, "El importe debe ser mayor que cero (2 decimales como máximo).");
+        }
+        if (s.medio().equals("TARJETA")) {
+            String numero = s.numeroOperacion() == null ? "" : s.numeroOperacion().trim();
+            if (!numero.matches("[0-9]{4,12}")) {
+                throw new PrestamoException(Codigo.DATOS_INVALIDOS, "Escribe el número de operación del voucher del POS (de 4 a 12 dígitos).");
+            }
+            if (repositorio.voucherTarjetaEnUso(numero)) {
+                throw new PrestamoException(Codigo.PAGO_REFERENCIA_DUPLICADA, "El voucher " + numero + " ya fue registrado en otro cobro.");
+            }
+            repositorio.crearComponenteTarjeta(cobroId, s.importe().setScale(2), numero);
+            return respuesta(cobro);
         }
         if (s.medio().equals("YAPE") && !yapeSimuladoPermitido()) {
             throw new PrestamoException(Codigo.VERIFICACION_REAL_REQUERIDA,
@@ -138,7 +149,9 @@ public class CobroServicio {
             throw new PrestamoException(Codigo.VERIFICACION_REAL_REQUERIDA,
                     "La confirmación simulada de Yape está bloqueada en este modo. Verifica la operación con su monto y código.");
         }
-        if ("CONFIRMADO".equals(resultado) && !"SIMULADA".equals(comp.procedencia())) {
+        // La tarjeta la confirma el asesor cuando el POS imprime el voucher como APROBADO.
+        boolean confirmable = "SIMULADA".equals(comp.procedencia()) || "POS".equals(comp.procedencia());
+        if ("CONFIRMADO".equals(resultado) && !confirmable) {
             throw new PrestamoException(Codigo.VERIFICACION_REAL_REQUERIDA, "Este componente no admite confirmación manual.");
         }
         // Confirmar suma dinero nuevo; cancelar o marcar como fallido no, y se permiten para cerrar el trámite.
@@ -313,7 +326,7 @@ public class CobroServicio {
         for (ComponenteFila c : comps) {
             if ("CONFIRMADO".equals(c.estado())) {
                 confirmado = confirmado.add(c.importe());
-                hayReal |= "NOTIPAGOS".equals(c.procedencia());
+                hayReal |= List.of("NOTIPAGOS", "POS", "MERCADOPAGO").contains(c.procedencia());
                 haySimulado |= "SIMULADA".equals(c.procedencia());
             } else if ("EN_ESPERA".equals(c.estado())) {
                 espera = espera.add(c.importe());
