@@ -1,5 +1,5 @@
-import { Check, CloudUpload, FileText, Loader2, RotateCw, ScanLine, ShieldCheck, Sparkles, TriangleAlert, X } from 'lucide-react';
-import { useEffect, useRef, useState, type DragEvent } from 'react';
+import { Check, FileText, Loader2, RotateCw, ShieldCheck, Sparkles, TriangleAlert, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { PageHeader } from '@/components/layout/page-header';
 import { Button } from '@/components/ui/button';
@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils';
 import { lecturasStore, useLecturas, type Lectura } from '@/services/lecturas-store';
 import { PrestamoApiError, prestamosApi, type PrestamoDetalleApi } from '@/services/prestamos-api';
 import { importe, TarjetaLectura } from './tarjeta-lectura';
+import { ZonaCarga } from './voucher-zona-carga';
 
 /*
  * PAGO CON VOUCHER · solo lectura. La IA (OpenAI, desde el servidor) rescata los datos del archivo y aquí se muestran.
@@ -80,9 +81,7 @@ function FlujoVoucher({ id }: { id: string }) {
   const [error, setError] = useState<PrestamoApiError | null>(null);
   const [intento, setIntento] = useState(0);
   const [errorArchivo, setErrorArchivo] = useState<string | null>(null);
-  const [arrastrando, setArrastrando] = useState(false);
   const [elegida, setElegida] = useState<string | null>(null);
-  const entrada = useRef<HTMLInputElement>(null);
   const todas = useLecturas();
   const lista = todas.filter((l) => l.prestamoId === id);
   const activa = lista.find((l) => l.id === elegida) ?? lista[0];
@@ -106,7 +105,6 @@ function FlujoVoucher({ id }: { id: string }) {
     if (f.size > MAX_BYTES) { setErrorArchivo('El archivo supera el máximo de 5 MB.'); return; }
     setElegida(lecturasStore.leer(prestamo.id, f));
   };
-  const soltar = (e: DragEvent) => { e.preventDefault(); setArrastrando(false); subir(e.dataTransfer.files[0]); };
 
   if (error) return <EmptyState icon={TriangleAlert} title="No se pudo preparar el voucher" description={error.message} action={<div className="flex gap-2"><Button asChild><Link to="/prestamos">Ver préstamos</Link></Button><Button variant="primary" onClick={() => setIntento((n) => n + 1)}>Reintentar</Button></div>} />;
   if (!prestamo) return <div role="status" aria-label="Cargando préstamo" className="space-y-4"><Skeleton className="h-10 w-72" /><Skeleton className="h-64 w-full" /></div>;
@@ -124,18 +122,7 @@ function FlujoVoucher({ id }: { id: string }) {
         <span><b className="font-semibold">Solo lectura.</b> No registra el pago ni comprueba que el dinero haya llegado. El archivo se envía a OpenAI para leerlo y el sistema no lo guarda.</span>
       </p>
 
-      <section aria-label="Subir voucher" onDragOver={(e) => { e.preventDefault(); setArrastrando(true); }} onDragLeave={() => setArrastrando(false)} onDrop={soltar}
-        className={cn('mb-5 flex animate-rise rounded-panel border-2 border-dashed transition-all duration-200',
-          lista.length ? 'flex-wrap items-center justify-between gap-3 px-5 py-4' : 'flex-col items-center px-6 py-14 text-center',
-          arrastrando ? 'border-teal bg-teal-soft' : 'border-line-strong bg-gradient-to-b from-teal-soft/40 to-transparent')}>
-        {!lista.length && <span aria-hidden className="grid size-16 place-items-center rounded-2xl bg-brand text-brand-ink shadow-pop"><CloudUpload className="size-8" /></span>}
-        <div>
-          <h2 className={cn('font-semibold text-ink', lista.length ? 'text-sm' : 'mt-4 text-xl')}>{arrastrando ? 'Suéltalo aquí' : lista.length ? '¿Otro voucher?' : 'Arrastra el voucher del cliente'}</h2>
-          <p className="mt-1 text-sm text-ink-muted">Foto, captura o PDF · PNG, JPG o PDF de hasta 5 MB</p>
-        </div>
-        <input ref={entrada} type="file" accept={TIPOS.join(',')} className="sr-only" aria-label="Archivo del voucher" onChange={(e) => { subir(e.target.files?.[0]); e.target.value = ''; }} />
-        <Button className={lista.length ? '' : 'mt-5'} variant="primary" onClick={() => entrada.current?.click()}><ScanLine className="size-4" aria-hidden />Elegir archivo</Button>
-      </section>
+      <ZonaCarga compacta={lista.length > 0} alElegir={subir} />
       {errorArchivo && <p role="alert" className="mb-5 rounded-control bg-danger-soft p-3 text-sm font-medium text-danger-ink">{errorArchivo}</p>}
 
       {activa && (
