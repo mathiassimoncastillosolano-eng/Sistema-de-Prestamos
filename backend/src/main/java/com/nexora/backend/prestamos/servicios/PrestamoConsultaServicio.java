@@ -2,6 +2,9 @@ package com.nexora.backend.prestamos.servicios;
 
 import com.nexora.backend.autenticacion.entidades.Perfil;
 import com.nexora.backend.pagos.dominio.CalculadoraMora.Abono;
+import com.nexora.backend.pagos.dominio.ComprobantePago;
+import com.nexora.backend.pagos.repositorios.PagoRepositorio;
+import com.nexora.backend.pagos.repositorios.PagoRepositorio.PagoResumen;
 import com.nexora.backend.prestamos.dominio.CapacidadEndeudamiento;
 import com.nexora.backend.prestamos.dominio.DeudaConsolidada;
 import com.nexora.backend.prestamos.dominio.DeudaConsolidada.Aporte;
@@ -34,9 +37,12 @@ import com.nexora.backend.prestamos.repositorios.PrestamoConsultaRepositorio.Int
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -59,14 +65,19 @@ public class PrestamoConsultaServicio {
     private static final Logger LOG = LoggerFactory.getLogger(PrestamoConsultaServicio.class);
     private static final Set<String> ESTADOS_PRESTAMO = Set.of(
             EvaluadorCartera.PRESTAMO_VIGENTE, EvaluadorCartera.PRESTAMO_EN_MORA, EvaluadorCartera.PRESTAMO_CANCELADO);
+    private static final ZoneId LIMA = ZoneId.of("America/Lima");
+    private static final DateTimeFormatter FECHA_HORA_HISTORIAL = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
     private static final Set<String> ESTADOS_CUOTA = Set.of(
             EvaluadorCartera.CUOTA_PENDIENTE, EvaluadorCartera.CUOTA_PAGADA, EvaluadorCartera.CUOTA_VENCIDA);
 
     private final PrestamoConsultaRepositorio repositorio;
+    /** Solo se usa para LEER los pagos del préstamo (historial del detalle); registrar pagos es de PagoServicio. */
+    private final PagoRepositorio pagos;
     private final Clock reloj;
 
-    public PrestamoConsultaServicio(PrestamoConsultaRepositorio repositorio, Clock reloj) {
+    public PrestamoConsultaServicio(PrestamoConsultaRepositorio repositorio, PagoRepositorio pagos, Clock reloj) {
         this.repositorio = repositorio;
+        this.pagos = pagos;
         this.reloj = reloj;
     }
 
@@ -238,9 +249,7 @@ public class PrestamoConsultaServicio {
         BigDecimal totalIntereses = guardadas.stream().map(CuotaGuardada::interes).reduce(BigDecimal.ZERO, BigDecimal::add);
         // Todas las cuotas valen lo mismo salvo la última (absorbe el redondeo): la primera es la cuota mensual.
         BigDecimal cuotaMensual = guardadas.get(0).importeCuota();
-        List<EventoHistorial> historial = List.of(new EventoHistorial(c.registradoEn(), "Préstamo registrado",
-                "PR-" + c.numero() + " por " + soles(c.capital()) + " a " + c.clienteNombre()
-                        + " · fecha del préstamo " + c.fechaDesembolso(), c.asesorNombre()));
+        List<EventoHistorial> historial = historialDe(c, pagos.pagosDe(id));
 
         return new PrestamoDetalle(c.id(), c.numero(), c.clienteId(), c.clienteNombre(), c.clienteTipoDocumento(),
                 c.clienteNumeroDocumento(), c.clienteCodigo(), c.clienteTelefono(), c.agenciaNombre(), c.asesorNombre(), "PEN", c.capital(), c.plazoMeses(),
@@ -515,6 +524,45 @@ public class PrestamoConsultaServicio {
                     .computeIfAbsent(f.cuotaNumero(), k -> new ArrayList<>()).add(f.abono());
         }
         return mapa;
+    }
+
+    /**
+     * Historial administrativo: un evento por cada pago (del más reciente al más antiguo) y al final "Préstamo registrado".
+     * Solo LEE los pagos; el número de comprobante sale de ComprobantePago.codigo, igual que en "Pagos registrados".
+     */
+    private static List<EventoHistorial> historialDe(CabeceraPrestamo c, List<PagoResumen> pagosDelPrestamo) {
+        Comparator<PagoResumen> masRecientePrimero = Comparator.comparing(PagoResumen::registradoEn)
+                .thenComparingLong(PagoResumen::numero).reversed();
+        List<EventoHistorial> eventos = new ArrayList<>();
+        pagosDelPrestamo.stream().sorted(masRecientePrimero).forEach(p -> eventos.add(new EventoHistorial(
+                p.registradoEn().atZoneSameInstant(LIMA).format(FECHA_HORA_HISTORIAL), "Pago registrado", descripcionDePago(p),
+                p.registradoPor())));
+        eventos.add(new EventoHistorial(c.registradoEn(), "Préstamo registrado",
+                "PR-" + c.numero() + " por " + soles(c.capital()) + " a " + c.clienteNombre()
+                        + " · fecha del préstamo " + c.fechaDesembolso(), c.asesorNombre()));
+        return List.copyOf(eventos);
+    }
+
+    /** Ej.: "CP-000007 · S/ 200.00 (mora S/ 6.00, cuota S/ 194.00) · Efectivo + Yape". */
+    private static String descripcionDePago(PagoResumen p) {
+        StringBuilder d = new StringBuilder(ComprobantePago.codigo(p.numero())).append(" · ").append(soles(p.importeAplicado()))
+                .append(" (mora ").append(soles(p.importeMora())).append(", cuota ").append(soles(p.importeCuota())).append(")");
+        if (p.medios() != null && !p.medios().isBlank()) {
+            d.append(" · ").append(String.join(" + ", java.util.Arrays.stream(p.medios().split(","))
+                    .map(PrestamoConsultaServicio::nombreMedio).toList()));
+        }
+        return d.toString();
+    }
+
+    private static String nombreMedio(String medio) {
+        return switch (medio.trim().toUpperCase(Locale.ROOT)) {
+            case "EFECTIVO" -> "Efectivo";
+            case "YAPE" -> "Yape";
+            case "TRANSFERENCIA" -> "Transferencia";
+            case "TARJETA" -> "Tarjeta";
+            case "MERCADOPAGO" -> "Mercado Pago";
+            default -> medio.trim();
+        };
     }
 
     private static String soles(BigDecimal importe) {

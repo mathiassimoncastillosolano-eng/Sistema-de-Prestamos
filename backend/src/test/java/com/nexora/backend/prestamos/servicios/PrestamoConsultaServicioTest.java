@@ -13,6 +13,8 @@ import static org.mockito.Mockito.when;
 
 import com.nexora.backend.autenticacion.entidades.Agencia;
 import com.nexora.backend.autenticacion.entidades.Perfil;
+import com.nexora.backend.pagos.repositorios.PagoRepositorio;
+import com.nexora.backend.pagos.repositorios.PagoRepositorio.PagoResumen;
 import com.nexora.backend.prestamos.dominio.CalculadoraCronograma;
 import com.nexora.backend.prestamos.dominio.CapacidadEndeudamiento;
 import com.nexora.backend.prestamos.dominio.Cronograma;
@@ -29,6 +31,7 @@ import com.nexora.backend.prestamos.repositorios.PrestamoConsultaRepositorio.Fil
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
@@ -42,8 +45,8 @@ class PrestamoConsultaServicioTest {
     private final ZoneId lima = ZoneId.of("America/Lima");
     // 18-oct-2026 en Lima
     private final Clock reloj = Clock.fixed(LocalDate.of(2026, 10, 18).atStartOfDay(lima).toInstant().plusSeconds(12 * 3600), lima);
-    private final PrestamoConsultaServicio servicio = new PrestamoConsultaServicio(repo, reloj);
-
+    private final PagoRepositorio pagos = mock(PagoRepositorio.class);
+    private final PrestamoConsultaServicio servicio = new PrestamoConsultaServicio(repo, pagos, reloj);
     private final UUID asesorId = UUID.randomUUID();
     private final UUID agenciaId = UUID.randomUUID();
 
@@ -135,6 +138,46 @@ class PrestamoConsultaServicioTest {
         assertEquals(LocalDate.of(2027, 4, 15), det.fechaUltimoVencimiento());
     }
 
+    @Test
+    void detalleConDosPagosArmaTresEventosDelMasRecienteAlMasAntiguo() {
+        UUID id = UUID.randomUUID();
+        var cab = cabecera(id, 1001, asesorId, new BigDecimal("6000.00"), LocalDate.of(2026, 10, 1), "Vigente");
+        when(repo.cabeceras(any())).thenReturn(List.of(cab));
+        when(repo.cuotas(any())).thenReturn(cuotas(id, new BigDecimal("6000.00"), LocalDate.of(2026, 10, 1), 0));
+        var antiguo = new PagoResumen(UUID.randomUUID(), 3L, "COBRO", LocalDate.of(2026, 10, 10),
+                OffsetDateTime.parse("2026-10-10T09:00:00-05:00"), new BigDecimal("100.00"), new BigDecimal("0.00"),
+                new BigDecimal("100.00"), BigDecimal.ZERO, "Camila Ortiz", "EFECTIVO,YAPE");
+        var reciente = new PagoResumen(UUID.randomUUID(), 7L, "COBRO", LocalDate.of(2026, 10, 12),
+                OffsetDateTime.parse("2026-10-12T10:15:00-05:00"), new BigDecimal("200.00"), new BigDecimal("6.00"),
+                new BigDecimal("194.00"), BigDecimal.ZERO, "Camila Ortiz", "EFECTIVO");
+        // Se entregan desordenados a propósito: el servicio es quien ordena.
+        when(pagos.pagosDe(id)).thenReturn(List.of(antiguo, reciente));
+
+        PrestamoDetalle det = servicio.detalle(asesor(), id);
+
+        assertEquals(3, det.historial().size());
+        assertEquals("Pago registrado", det.historial().get(0).tipo());
+        assertEquals("2026-10-12 10:15", det.historial().get(0).fechaHora());
+        assertEquals("CP-000007 · S/ 200.00 (mora S/ 6.00, cuota S/ 194.00) · Efectivo", det.historial().get(0).descripcion());
+        assertEquals("Camila Ortiz", det.historial().get(0).usuario());
+        assertEquals("CP-000003 · S/ 100.00 (mora S/ 0.00, cuota S/ 100.00) · Efectivo + Yape", det.historial().get(1).descripcion());
+        assertEquals("Préstamo registrado", det.historial().get(2).tipo());
+    }
+
+    @Test
+    void detalleSinPagosTieneSoloElEventoPrestamoRegistrado() {
+        UUID id = UUID.randomUUID();
+        var cab = cabecera(id, 1001, asesorId, new BigDecimal("6000.00"), LocalDate.of(2026, 10, 1), "Vigente");
+        when(repo.cabeceras(any())).thenReturn(List.of(cab));
+        when(repo.cuotas(any())).thenReturn(cuotas(id, new BigDecimal("6000.00"), LocalDate.of(2026, 10, 1), 0));
+        when(pagos.pagosDe(id)).thenReturn(List.of());
+
+        PrestamoDetalle det = servicio.detalle(asesor(), id);
+
+        assertEquals(1, det.historial().size());
+        assertEquals("Préstamo registrado", det.historial().get(0).tipo());
+    }
+    
     @Test
     void prestamoInexistenteLanzaNoEncontrado() {
         when(repo.cabeceras(any())).thenReturn(List.of());
