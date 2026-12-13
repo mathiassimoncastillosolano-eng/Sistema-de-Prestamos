@@ -43,7 +43,7 @@ function montar({ detalle, abrirCobro, ruta }: Escenario) {
       confirmar(cuerpo);
       return json(200, { pagoId: 'p1', numero: 9, comprobante: 'CP-000009', repetido: false, fechaEfectiva: '2026-10-18', importeAplicado: cuerpo.importe, saldoPendiente: 1129.5 });
     }
-    if (url === `/api/prestamos/${DETALLE.id}/vouchers` && metodo === 'POST') { subirVoucher(); return json(409, RECHAZO_EXTRAJUDICIAL); }
+    if (url === `/api/prestamos/${DETALLE.id}/vouchers/lectura` && metodo === 'POST') { subirVoucher(); return json(409, RECHAZO_EXTRAJUDICIAL); }
     if (url.includes('/pagos/vista-previa')) return json(200, { fechaEfectiva: '2026-10-18', primeraCuotaConDeuda: 1, hastaCuota: 1, deudaTotal: 1209.5, deudaHastaCuota: 609.5, importe: 0, cuotas: [], aplicaciones: [], totalMora: 0, totalCuota: 0, deudaDespues: 1209.5 });
     if (url === `/api/prestamos/${DETALLE.id}/yape`) return json(200, { modo: 'SIMULADO', motivo: '', receptor: 'Receptor de demostración', titularConfigurado: null, qrReal: false, qrTexto: 'SIMULACION-NO-COBRA|X', puedeVerificar: true, aviso: 'QR de demostración: NO recibe dinero.' });
     if (url === `/api/cobros/${COBRO_ID}/yape/verificar`) { verificarYape(); return json(409, RECHAZO_EXTRAJUDICIAL); }
