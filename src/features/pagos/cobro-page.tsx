@@ -21,6 +21,8 @@ import { SelectorCuotas } from './selector-cuotas';
 import { EtiquetaProcedencia, PanelYape } from './yape-panel';
 
 const r2 = (n: number) => Math.round((Number.isFinite(n) ? n : 0) * 100) / 100;
+/** El cliente pasó a extrajudicial con la pantalla abierta: se recarga para mostrar el aviso (y lo ya confirmado, si hay). */
+const esRechazoExtrajudicial = (e: unknown) => e instanceof PrestamoApiError && e.codigo === 'CLIENTE_EXTRAJUDICIAL';
 const num = (v: number) => (Number.isFinite(v) ? v : 0);
 
 const ICONO_ESTADO = { EN_ESPERA: Hourglass, CONFIRMADO: CircleCheck, CANCELADO: CircleX, FALLIDO: TriangleAlert } as const;
@@ -90,6 +92,8 @@ export default function CobroPage() {
   /** «Registrar abono recibido»: el objetivo de esta atención pasa a ser SOLO lo confirmado (no la deuda ni la cuota). */
   const [soloRecibido, setSoloRecibido] = useState(false);
   const [bloqueado, setBloqueado] = useState<PrestamoDetalleApi | null>(null);
+  /** Cobro abierto de un cliente extrajudicial con dinero digital ya confirmado: es lo único que aún puede registrarse. */
+  const [cobroRetenido, setCobroRetenido] = useState<CobroApi | null>(null);
   const clave = useRef(nuevaClave());
   const enviando = useRef(false);
 
@@ -97,12 +101,21 @@ export default function CobroPage() {
     let vigente = true;
     setError(null);
     setBloqueado(null);
-    // Primero el préstamo: a un cliente extrajudicial no se le abre ningún cobro.
+    setCobroRetenido(null);
+    // Primero el préstamo. A un cliente extrajudicial no se le abre un cobro nuevo: el servidor solo devuelve el que ya
+    // tiene dinero confirmado, para poder registrarlo. Si responde CLIENTE_EXTRAJUDICIAL, la pantalla queda bloqueada.
     prestamosApi.consultar(id)
       .then(async (p) => {
-        if (await clienteEsExtrajudicial(p)) { if (vigente) setBloqueado(p); return; }
-        const c = await pagosApi.abrirCobro(id);
-        if (vigente) { setPrestamo(p); setCobro(c); }
+        const extrajudicial = await clienteEsExtrajudicial(p);
+        try {
+          const c = await pagosApi.abrirCobro(id);
+          if (!vigente) return;
+          if (extrajudicial) { setBloqueado(p); setCobroRetenido(c.totalConfirmado > 0 ? c : null); return; }
+          setPrestamo(p); setCobro(c);
+        } catch (e) {
+          if (!(e instanceof PrestamoApiError && e.codigo === 'CLIENTE_EXTRAJUDICIAL')) throw e;
+          if (vigente) setBloqueado(p);
+        }
       })
       .catch((e: unknown) => { if (vigente) setError(e instanceof PrestamoApiError ? e : new PrestamoApiError('DESCONOCIDO', 'No se pudo preparar el cobro.')); });
     return () => { vigente = false; };
@@ -176,7 +189,14 @@ export default function CobroPage() {
   const accion = useCallback(async (fn: () => Promise<CobroApi>) => {
     setOcupado(true);
     setErrorAccion(null);
-    try { setCobro(await fn()); } catch (e) { setErrorAccion(e instanceof PrestamoApiError ? e.message : 'No se pudo completar la acción. Inténtalo de nuevo.'); } finally { setOcupado(false); }
+    try {
+      setCobro(await fn());
+    } catch (e) {
+      if (esRechazoExtrajudicial(e)) { setIntento((n) => n + 1); return; }
+      setErrorAccion(e instanceof PrestamoApiError ? e.message : 'No se pudo completar la acción. Inténtalo de nuevo.');
+    } finally {
+      setOcupado(false);
+    }
   }, []);
 
   const agregar = () => {
@@ -199,7 +219,29 @@ export default function CobroPage() {
       toast.success(`Pago ${r.comprobante} registrado`);
     } catch (e) {
       enviando.current = false;
+      if (esRechazoExtrajudicial(e)) { setIntento((n) => n + 1); return; }
       setErrorAccion(e instanceof PrestamoApiError ? e.message : 'No se pudo registrar el pago. Tus datos se conservaron: inténtalo de nuevo.');
+    } finally {
+      setOcupado(false);
+    }
+  };
+
+  /** Cliente extrajudicial: registra SOLO el dinero digital ya confirmado, sin efectivo ni operaciones en espera. */
+  const registrarRetenido = async () => {
+    if (!cobroRetenido || enviando.current) return;
+    enviando.current = true;
+    setOcupado(true);
+    setErrorAccion(null);
+    try {
+      const r = await pagosApi.confirmarCobro(cobroRetenido.id, {
+        claveIdempotencia: clave.current, importe: cobroRetenido.totalConfirmado,
+        efectivoAplicado: 0, efectivoEntregado: 0, descartarPendientes: true
+      });
+      setResultado(r);
+      toast.success(`Pago ${r.comprobante} registrado`);
+    } catch (e) {
+      enviando.current = false;
+      setErrorAccion(e instanceof PrestamoApiError ? e.message : 'No se pudo registrar el pago. Inténtalo de nuevo.');
     } finally {
       setOcupado(false);
     }
@@ -214,11 +256,27 @@ export default function CobroPage() {
     );
   }
   if (bloqueado) {
+    const volver = { to: `/prestamos/${id}`, label: codigoPrestamo(bloqueado.numero) };
+    if (resultado) return (<><PageHeader back={volver} title="Cobro registrado" /><PagoConfirmado r={resultado} prestamoId={id} /></>);
     return (
       <>
-        <PageHeader back={{ to: `/prestamos/${id}`, label: codigoPrestamo(bloqueado.numero) }} title="Cobro bloqueado" />
+        <PageHeader back={volver} title="Cobro bloqueado" />
         <AvisoExtrajudicial nombre={bloqueado.clienteNombre} desde={bloqueado.proximoVencimiento}
           acciones={<Button asChild><Link to={`/prestamos/${id}`}>Volver al préstamo</Link></Button>} />
+        {cobroRetenido && (
+          <section aria-label="Dinero ya confirmado" className="mt-4 rounded-card border border-line bg-surface p-5 shadow-card">
+            <h2 className="text-base font-semibold text-ink">Dinero ya confirmado pendiente de registrar</h2>
+            <p className="mt-1 text-sm text-ink-muted">
+              Este cobro quedó abierto con <b className="num font-semibold text-ink">{money(cobroRetenido.totalConfirmado)}</b> ya
+              confirmados antes del bloqueo. Solo ese importe puede registrarse: no se acepta efectivo ni nuevas operaciones,
+              y las que estén en espera se cancelan.
+            </p>
+            {errorAccion && <p role="alert" className="mt-3 rounded-control bg-danger-soft p-3 text-sm text-danger-ink">{errorAccion}</p>}
+            <Button className="mt-3" variant="primary" disabled={ocupado} onClick={() => void registrarRetenido()}>
+              Registrar lo ya confirmado ({money(cobroRetenido.totalConfirmado)})
+            </Button>
+          </section>
+        )}
       </>
     );
   }
