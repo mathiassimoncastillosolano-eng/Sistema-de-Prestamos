@@ -19,6 +19,8 @@ interface Props {
   /** Mes de hoy (Lima), «AAAA-MM»: se marca en la rejilla. */
   hoy?: string;
   disabled?: boolean;
+  /** Texto cuando no hay mes elegido. */
+  placeholder?: string;
   'aria-label'?: string;
   className?: string;
 }
@@ -27,7 +29,7 @@ interface Props {
  * Selector de mes: flechas para ir al mes anterior o siguiente y, al abrir el centro, una rejilla de 12 meses con
  * navegación por año. Sustituye al calendario de días, que no aporta nada para elegir un período de vencimientos.
  */
-export function MonthPicker({ value, onChange, hoy, disabled, 'aria-label': ariaLabel = 'Elegir el mes del período', className }: Props) {
+export function MonthPicker({ value, onChange, hoy, disabled, placeholder = 'Elegir mes', 'aria-label': ariaLabel = 'Elegir el mes del período', className }: Props) {
   const [abierto, setAbierto] = useState(false);
   const [anio, setAnio] = useState(() => Number(value.slice(0, 4)) || new Date().getFullYear());
   const elegido = value.slice(0, 7);
@@ -38,11 +40,11 @@ export function MonthPicker({ value, onChange, hoy, disabled, 'aria-label': aria
         className="grid w-9 place-items-center rounded-l-control text-ink-muted transition-colors hover:bg-surface-2 hover:text-ink focus-visible:outline-none disabled:opacity-40">
         <ChevronLeft className="size-4" aria-hidden />
       </button>
-      <Popover.Root open={abierto} onOpenChange={(o) => { setAbierto(o); if (o && elegido) setAnio(Number(elegido.slice(0, 4))); }}>
+      <Popover.Root open={abierto} onOpenChange={(o) => { setAbierto(o); if (o) setAnio(Number((elegido || hoy || '').slice(0, 4)) || new Date().getFullYear()); }}>
         <Popover.Trigger asChild>
           <button type="button" aria-label={ariaLabel} disabled={disabled}
             className="flex min-w-[10.5rem] flex-1 items-center justify-center gap-2 border-x border-line px-3 text-sm font-medium capitalize text-ink transition-colors hover:bg-surface-2 focus-visible:outline-none">
-            <CalendarDays className="size-4 text-teal-ink" aria-hidden />{elegido ? nombreMes(elegido) : 'Elegir mes'}
+            <CalendarDays className="size-4 text-teal-ink" aria-hidden />{elegido ? nombreMes(elegido) : <span className="normal-case text-ink-muted">{placeholder}</span>}
           </button>
         </Popover.Trigger>
         <Popover.Portal>
