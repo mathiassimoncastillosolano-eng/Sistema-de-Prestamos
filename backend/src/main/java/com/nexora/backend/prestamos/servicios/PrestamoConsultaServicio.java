@@ -106,6 +106,7 @@ public class PrestamoConsultaServicio {
         Map<UUID, Map<Integer, List<Abono>>> abonos = abonosPorPrestamo(repositorio.abonos(filtro));
 
         List<CabeceraPrestamo> cabeceras = repositorio.cabeceras(filtro);
+        Map<UUID, String> estadosClientes = estadosDe(cabeceras.stream().map(CabeceraPrestamo::clienteId).distinct().toList());
         List<PrestamoListado> filas = new ArrayList<>();
         for (CabeceraPrestamo c : cabeceras) {
             Evaluacion e = EvaluadorCartera.evaluar(c.estado(), cuotas.getOrDefault(c.id(), List.of()),
@@ -121,7 +122,8 @@ public class PrestamoConsultaServicio {
             if (ALCANCE_CARTERA.equals(alcance) && !enCartera) {
                 continue;
             }
-            filas.add(aListado(c, e, propio, venceEnPeriodo, puedeOperar(perfil, c.agenciaId())));
+            String estadoCliente = estadosClientes.getOrDefault(c.clienteId(), EstadoCliente.ACTIVO);
+            filas.add(aListado(c, e, estadoCliente, propio, venceEnPeriodo, puedeOperar(perfil, c.agenciaId())));
         }
         List<AgenciaOpcion> opciones = activas.stream()
                 .map(a -> new AgenciaOpcion(a.id(), a.nombre(), a.id().equals(propia))).toList();
@@ -131,13 +133,13 @@ public class PrestamoConsultaServicio {
                 agenciaId != null && puedeOperar(perfil, agenciaId), opciones, filas);
     }
 
-    private static PrestamoListado aListado(CabeceraPrestamo c, Evaluacion e, boolean propio, boolean venceEnPeriodo,
-                                            boolean puedeOperar) {
+    private static PrestamoListado aListado(CabeceraPrestamo c, Evaluacion e, String estadoCliente, boolean propio,
+                                            boolean venceEnPeriodo, boolean puedeOperar) {
         return new PrestamoListado(c.id(), c.numero(), c.clienteId(), c.clienteNombre(), c.clienteTipoDocumento(),
                 c.clienteNumeroDocumento(), c.agenciaNombre(), c.asesorNombre(), propio, c.capital(), c.plazoMeses(),
                 c.fechaDesembolso(), e.estado(), e.totalContractual(), e.capitalPendiente(), e.totalPendiente(),
                 e.proximoVencimiento(), e.cuotasVencidas(), c.agenciaId(), e.moraPendiente(), e.deudaTotal(), e.senal(),
-                c.clienteEstado(), situacionJudicial(c.clienteEstado()), venceEnPeriodo, puedeOperar);
+                estadoCliente, situacionJudicial(estadoCliente), venceEnPeriodo, puedeOperar);
     }
 
     /**
@@ -196,6 +198,8 @@ public class PrestamoConsultaServicio {
         LocalDate hoy = LocalDate.now(reloj);
         Map<Integer, List<Abono>> abonosDelPrestamo = abonosPorPrestamo(repositorio.abonos(filtro)).getOrDefault(id, Map.of());
         Evaluacion e = EvaluadorCartera.evaluar(c.estado(), guardadas, abonosDelPrestamo, hoy);
+        // Calculado al momento con todos sus préstamos: el guardado puede estar atrasado si el servidor estuvo dormido.
+        String estadoCliente = estadoCliente(c.clienteId());
 
         List<CuotaDetalle> cuotas = e.cuotas().stream().map(PrestamoConsultaServicio::aDetalle).toList();
         BigDecimal totalIntereses = guardadas.stream().map(CuotaGuardada::interes).reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -211,7 +215,7 @@ public class PrestamoConsultaServicio {
                 cuotas.get(cuotas.size() - 1).fechaVencimiento(), e.estado(), c.observaciones(), cuotaMensual,
                 totalIntereses, e.totalContractual(), e.capitalPendiente(), e.totalPendiente(), e.proximoVencimiento(),
                 e.cuotasVencidas(), cuotas, historial, c.agenciaId(), c.registradoEn(), e.moraPendiente(), e.deudaTotal(),
-                e.senal(), c.clienteEstado(), situacionJudicial(c.clienteEstado()), puedeOperar(perfil, c.agenciaId()), hoy);
+                e.senal(), estadoCliente, situacionJudicial(estadoCliente), puedeOperar(perfil, c.agenciaId()), hoy);
     }
 
     /** Préstamos de un cliente en todas las agencias (detalle del cliente): mismos saldos y estados que el listado. */
@@ -352,7 +356,18 @@ public class PrestamoConsultaServicio {
      */
     @Transactional(readOnly = true)
     public Map<UUID, String> estadosDeClientes() {
-        Filtro filtro = Filtro.todos();
+        return estadosPorCliente(Filtro.todos());
+    }
+
+    /**
+     * Estado al momento de los clientes indicados, con sus préstamos de TODAS las agencias (no solo los del listado).
+     * Un cliente sin préstamos no aparece: está ACTIVO. No escribe nada.
+     */
+    private Map<UUID, String> estadosDe(List<UUID> clienteIds) {
+        return clienteIds.isEmpty() ? Map.of() : estadosPorCliente(Filtro.deClientes(clienteIds));
+    }
+
+    private Map<UUID, String> estadosPorCliente(Filtro filtro) {
         LocalDate hoy = LocalDate.now(reloj);
         Map<UUID, List<CuotaGuardada>> cuotas = cuotasPorPrestamo(repositorio.cuotas(filtro));
         Map<UUID, Map<Integer, List<Abono>>> abonos = abonosPorPrestamo(repositorio.abonos(filtro));
