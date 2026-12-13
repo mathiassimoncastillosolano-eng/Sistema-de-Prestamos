@@ -68,6 +68,8 @@ export default function LoansPage() {
   const [agenciaId, setAgenciaId] = useState<string | undefined>(undefined);
   const [periodo, setPeriodo] = useState<string | undefined>(undefined);
   const [alcance, setAlcance] = useState<Alcance>('CARTERA');
+  /* Agencia que había antes de pasar a «Todos» (que cambia a todas las agencias): se recupera al volver a «Del período». */
+  const [agenciaPrevia, setAgenciaPrevia] = useState<{ id: string | undefined } | null>(null);
   const buscando = q.trim() !== '';
 
   useEffect(() => {
@@ -100,12 +102,26 @@ export default function LoansPage() {
   const periodoActual = datos?.periodo ?? periodo ?? '';
   const cargando = datos === null && !error;
 
+  /** «Todos» no filtra por período: muestra todas las agencias y deja el período sin elegir para no confundir. */
+  const cambiarAlcance = (a: Alcance, periodoNuevo?: string) => {
+    setDatos(null);
+    if (a === 'TODOS') {
+      if (alcance !== 'TODOS') setAgenciaPrevia({ id: agenciaId });
+      setAgenciaId(TODAS);
+    } else {
+      if (agenciaPrevia) setAgenciaId(agenciaPrevia.id);
+      setAgenciaPrevia(null);
+      if (periodoNuevo) setPeriodo(periodoNuevo);
+    }
+    setAlcance(a);
+  };
+
   const fuera = datos ? datos.totalSucursal - datos.mostrados : 0;
   const todasLasAgencias = !!datos && datos.agenciaId === null;
   const hayCambios = !!q || solo || senal !== 'todos' || alcance !== 'CARTERA' || agenciaId !== undefined || periodo !== undefined;
   const limpiar = () => {
     if (buscando || solo || alcance !== 'CARTERA' || agenciaId !== undefined || periodo !== undefined) setDatos(null);
-    setQ(''); setSolo(false); setSenal('todos'); setAlcance('CARTERA'); setAgenciaId(undefined); setPeriodo(undefined);
+    setQ(''); setSolo(false); setSenal('todos'); setAlcance('CARTERA'); setAgenciaId(undefined); setPeriodo(undefined); setAgenciaPrevia(null);
   };
 
   return (
@@ -131,18 +147,19 @@ export default function LoansPage() {
               <div className="relative [&_button]:h-11 [&_button]:pl-10 sm:[&_button]:h-11">
                 <Building2 aria-hidden className="pointer-events-none absolute left-3.5 top-1/2 z-10 size-4 -translate-y-1/2 text-teal-ink" />
                 <Select id="filtro-sucursal" aria-label="Sucursal" value={agenciaId === TODAS || todasLasAgencias ? TODAS : datos?.agenciaId ?? ''} loading={cargando}
-                  onChange={(e) => { setDatos(null); setAgenciaId(e.target.value); }} placeholder="Cargando agencias…">
+                  onChange={(e) => { setDatos(null); setAgenciaPrevia(null); setAgenciaId(e.target.value); }} placeholder="Cargando agencias…">
                   <option value={TODAS}>Todas las agencias</option>
                   {datos?.agencias.map((a) => <option key={a.id} value={a.id}>{a.nombre}</option>)}
                 </Select>
               </div>
             </Campo>
             <Campo titulo="Período de vencimiento">
-              <MonthPicker className="h-11 w-full" value={periodoActual} hoy={datos?.fechaCorte.slice(0, 7)} disabled={!periodoActual}
-                onChange={(p) => { setDatos(null); setPeriodo(p); }} />
+              <MonthPicker className="h-11 w-full" value={alcance === 'TODOS' ? '' : periodoActual} hoy={datos?.fechaCorte.slice(0, 7)}
+                disabled={alcance === 'CARTERA' && !periodoActual} placeholder="Seleccionar período"
+                onChange={(p) => { if (alcance === 'TODOS') cambiarAlcance('CARTERA', p); else { setDatos(null); setPeriodo(p); } }} />
             </Campo>
             <Campo titulo="Mostrar">
-              <Segmented<Alcance> aria-label="Qué mostrar" fill className="xl:w-56" value={alcance} onValueChange={(a) => { setDatos(null); setAlcance(a); }}
+              <Segmented<Alcance> aria-label="Qué mostrar" fill className="xl:w-56" value={alcance} onValueChange={(a) => cambiarAlcance(a)}
                 options={[{ value: 'CARTERA' as const, label: 'Del período' }, { value: 'TODOS' as const, label: 'Todos' }]} />
             </Campo>
             <Campo titulo="Asesor">
@@ -198,14 +215,14 @@ export default function LoansPage() {
             ordenInicial={[{ id: 'estado', desc: false }]} alAbrir={(p) => navigate(`/prestamos/${p.id}`)} tarjeta={(p) => <TarjetaPrestamo p={p} acciones={acciones} />}
             etiqueta="Listado de préstamos" unidad="préstamos"
             vacio={hayFiltros
-              ? <EmptyState icon={SearchX} title="No hay préstamos con estos filtros" description="Quita algún filtro, cambia la búsqueda o elige «Todos los préstamos»." action={<Button onClick={() => { setQ(''); setSolo(false); setSenal('todos'); setAlcance('TODOS'); }}>Ver todos los préstamos</Button>} />
-              : <EmptyState icon={Landmark} title="Sin vencimientos ni morosos en este período" description="Cambia el período o elige «Todos los préstamos» para ver también pagados y futuros." action={<Button onClick={() => setAlcance('TODOS')}>Ver todos los préstamos</Button>} />} />
+              ? <EmptyState icon={SearchX} title="No hay préstamos con estos filtros" description="Quita algún filtro, cambia la búsqueda o elige «Todos los préstamos»." action={<Button onClick={() => { setQ(''); setSolo(false); setSenal('todos'); cambiarAlcance('TODOS'); }}>Ver todos los préstamos</Button>} />
+              : <EmptyState icon={Landmark} title="Sin vencimientos ni morosos en este período" description="Cambia el período o elige «Todos los préstamos» para ver también pagados y futuros." action={<Button onClick={() => cambiarAlcance('TODOS')}>Ver todos los préstamos</Button>} />} />
         )}
       </Card>
       {datos && datos.alcance === 'CARTERA' && fuera > 0 && !error && (
         <p className="mt-3 flex flex-wrap items-center gap-x-2 text-sm text-ink-muted">
           <span className="num">{fuera}</span> {fuera === 1 ? 'préstamo más queda fuera' : 'préstamos más quedan fuera'} del período (pagados, futuros o sin vencimiento este mes).
-          <button type="button" onClick={() => { setDatos(null); setAlcance('TODOS'); }} className="font-medium text-teal-ink underline-offset-2 hover:underline">Ver todos</button>
+          <button type="button" onClick={() => cambiarAlcance('TODOS')} className="font-medium text-teal-ink underline-offset-2 hover:underline">Ver todos</button>
         </p>
       )}
       {!verJudicial && !buscando && extrajudiciales.length > 0 && !error && (
