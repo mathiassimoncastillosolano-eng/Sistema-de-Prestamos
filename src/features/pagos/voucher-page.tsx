@@ -1,4 +1,4 @@
-import { Check, FileText, Loader2, RotateCw, ShieldCheck, Sparkles, TriangleAlert, X } from 'lucide-react';
+import { Check, Loader2, RotateCw, ShieldCheck, Sparkles, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { PageHeader } from '@/components/layout/page-header';
@@ -12,6 +12,7 @@ import { lecturasStore, useLecturas, type Lectura } from '@/services/lecturas-st
 import { PrestamoApiError, prestamosApi, type PrestamoDetalleApi } from '@/services/prestamos-api';
 import { importe, TarjetaLectura } from './tarjeta-lectura';
 import { Pasos } from './voucher-pasos';
+import { VisorDocumento } from './voucher-visor';
 import { ZonaCarga } from './voucher-zona-carga';
 
 /*
@@ -20,25 +21,6 @@ import { ZonaCarga } from './voucher-zona-carga';
  */
 const MAX_BYTES = 5 * 1024 * 1024;
 const TIPOS = ['image/png', 'image/jpeg', 'application/pdf'];
-
-/** Miniatura del archivo; durante el análisis lo recorre un haz de lectura. */
-function Documento({ l }: { l: Lectura }) {
-  const pdf = l.archivo.type === 'application/pdf';
-  return (
-    <figure className="relative overflow-hidden rounded-panel border border-line bg-[#0b1830]">
-      <div className="grid h-80 place-items-center p-4">
-        {l.url && !pdf
-          ? <img src={l.url} alt={`Voucher adjunto ${l.archivo.name}`} className="max-h-72 max-w-full rounded-lg object-contain" />
-          : <FileText className="size-20 text-white/40" aria-hidden />}
-      </div>
-      {l.estado === 'leyendo' && <span aria-hidden className="voucher-haz" />}
-      <figcaption className="flex items-center justify-between gap-3 border-t border-white/10 px-4 py-2 text-xs text-[#b9c9dc]">
-        <span className="truncate">{l.archivo.name}</span>
-        {l.url && <a href={l.url} target="_blank" rel="noreferrer" className="shrink-0 font-semibold text-[#2fe0c8] hover:underline">Ver original</a>}
-      </figcaption>
-    </figure>
-  );
-}
 
 const resumen = (l: Lectura) => {
   if (l.estado === 'leyendo') return 'Leyendo…';
@@ -130,7 +112,7 @@ function FlujoVoucher({ id }: { id: string }) {
       {activa && (
         <div className="grid items-start gap-5 lg:grid-cols-[20rem_minmax(0,1fr)]">
           <div className="space-y-4">
-            <Documento l={activa} />
+            <VisorDocumento key={activa.id} l={activa} />
             <Historial lista={lista} activa={activa.id} elegir={setElegida} />
           </div>
           <div className="min-w-0">
