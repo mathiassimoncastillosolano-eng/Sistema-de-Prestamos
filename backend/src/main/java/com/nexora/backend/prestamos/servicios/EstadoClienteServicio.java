@@ -1,6 +1,8 @@
 package com.nexora.backend.prestamos.servicios;
 
 import com.nexora.backend.prestamos.dominio.EstadoCliente;
+import com.nexora.backend.prestamos.excepciones.PrestamoException;
+import com.nexora.backend.prestamos.excepciones.PrestamoException.Codigo;
 import com.nexora.backend.prestamos.repositorios.EstadoClienteRepositorio;
 import java.util.Map;
 import java.util.UUID;
@@ -38,6 +40,29 @@ public class EstadoClienteServicio {
         String estado = consultas.estadoCliente(clienteId);
         repositorio.guardar(clienteId, estado);
         return estado;
+    }
+
+    /** Recalcula el estado (nunca confía en el guardado) y dice si el cliente está en cobranza extrajudicial. */
+    @Transactional
+    public boolean esExtrajudicial(UUID clienteId) {
+        return EstadoCliente.EXTRAJUDICIAL.equals(actualizar(clienteId));
+    }
+
+    /**
+     * Rechaza cualquier operación que ingrese dinero nuevo para un cliente en cobranza extrajudicial. La validan los
+     * servicios de cobro, Yape y voucher en el servidor: ocultar botones en la pantalla no basta.
+     */
+    @Transactional
+    public void exigirNoExtrajudicial(UUID clienteId) {
+        if (esExtrajudicial(clienteId)) {
+            throw rechazoExtrajudicial();
+        }
+    }
+
+    /** Error único del bloqueo extrajudicial (409), para que todos los servicios respondan lo mismo. */
+    public static PrestamoException rechazoExtrajudicial() {
+        return new PrestamoException(Codigo.CLIENTE_EXTRAJUDICIAL,
+                "El cliente está en cobranza extrajudicial: no se admiten nuevos cobros, pagos Yape ni vouchers.");
     }
 
     /** Recalcula y guarda el estado de todos los clientes (los que no tienen préstamos quedan ACTIVO). */

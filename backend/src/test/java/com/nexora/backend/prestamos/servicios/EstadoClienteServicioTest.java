@@ -1,17 +1,22 @@
 package com.nexora.backend.prestamos.servicios;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.nexora.backend.prestamos.dominio.EstadoCliente;
+import com.nexora.backend.prestamos.excepciones.PrestamoException;
+import com.nexora.backend.prestamos.excepciones.PrestamoException.Codigo;
 import com.nexora.backend.prestamos.repositorios.EstadoClienteRepositorio;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 
 class EstadoClienteServicioTest {
 
@@ -26,6 +31,28 @@ class EstadoClienteServicioTest {
 
         assertEquals(EstadoCliente.MOROSO, servicio.actualizar(id));
         verify(repositorio).guardar(id, EstadoCliente.MOROSO);
+    }
+
+    @Test
+    void exigir_no_extrajudicial_rechaza_con_409_al_cliente_extrajudicial() {
+        UUID id = UUID.randomUUID();
+        when(consultas.estadoCliente(id)).thenReturn(EstadoCliente.EXTRAJUDICIAL);
+
+        PrestamoException e = assertThrows(PrestamoException.class, () -> servicio.exigirNoExtrajudicial(id));
+
+        assertEquals(Codigo.CLIENTE_EXTRAJUDICIAL, e.getCodigo());
+        assertEquals(HttpStatus.CONFLICT, e.getCodigo().estado());
+    }
+
+    @Test
+    void exigir_no_extrajudicial_deja_pasar_al_cliente_activo_y_al_moroso() {
+        UUID activo = UUID.randomUUID();
+        UUID moroso = UUID.randomUUID();
+        when(consultas.estadoCliente(activo)).thenReturn(EstadoCliente.ACTIVO);
+        when(consultas.estadoCliente(moroso)).thenReturn(EstadoCliente.MOROSO);
+
+        assertDoesNotThrow(() -> servicio.exigirNoExtrajudicial(activo));
+        assertDoesNotThrow(() -> servicio.exigirNoExtrajudicial(moroso));
     }
 
     @Test
