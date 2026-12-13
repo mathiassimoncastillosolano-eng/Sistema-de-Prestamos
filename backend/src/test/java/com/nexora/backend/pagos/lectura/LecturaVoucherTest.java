@@ -111,4 +111,32 @@ class LecturaVoucherTest {
         assertThrows(PrestamoException.class, () -> l.interpretar(200, "{\"status\":\"incomplete\",\"output\":[]}"));
         assertThrows(PrestamoException.class, () -> l.interpretar(200, "no es json"));
     }
+
+    @Test
+    void soloElAsesorDeLaSucursalYNuncaUnExtrajudicial() {
+        PagoRepositorio pagos = mock(PagoRepositorio.class);
+        PrestamoConsultaServicio consultas = mock(PrestamoConsultaServicio.class);
+        LectorVoucherOpenAI ia = mock(LectorVoucherOpenAI.class);
+        var servicio = new LecturaVoucherServicio(pagos, consultas, ia);
+        UUID agenciaId = UUID.randomUUID();
+        var prestamo = new PrestamoBase(UUID.randomUUID(), 1001, agenciaId, "Agencia", UUID.randomUUID(), "Vigente", LocalDate.of(2025, 1, 1));
+        when(pagos.prestamo(prestamo.id())).thenReturn(Optional.of(prestamo));
+        Agencia agencia = mock(Agencia.class);
+        when(agencia.getId()).thenReturn(agenciaId);
+        Perfil asesor = mock(Perfil.class);
+        when(asesor.getRol()).thenReturn("asesor");
+        when(asesor.getAgencia()).thenReturn(agencia);
+        Perfil gerencia = mock(Perfil.class);
+        when(gerencia.getRol()).thenReturn("gerencia");
+
+        assertEquals(Codigo.SIN_PERMISO,
+                assertThrows(PrestamoException.class, () -> servicio.leer(gerencia, prestamo.id(), PNG)).getCodigo());
+        when(consultas.estadoCliente(prestamo.clienteId())).thenReturn("EXTRAJUDICIAL");
+        assertEquals(Codigo.CLIENTE_EXTRAJUDICIAL,
+                assertThrows(PrestamoException.class, () -> servicio.leer(asesor, prestamo.id(), PNG)).getCodigo());
+        when(consultas.estadoCliente(prestamo.clienteId())).thenReturn("ACTIVO");
+        assertEquals(Codigo.VOUCHER_ARCHIVO_INVALIDO,
+                assertThrows(PrestamoException.class, () -> servicio.leer(asesor, prestamo.id(), "texto".getBytes())).getCodigo());
+        verify(ia, never()).leer(any(), any());
+    }
 }
