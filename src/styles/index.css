@@ -399,7 +399,25 @@
   .splash-barrido { width: 100%; animation: none; opacity: 0.6; }
 }
 
-/* Haz de lectura del voucher (lectura simulada) */
+/* Lectura de vouchers: fondo noche con halos turquesa (igual en tema claro y oscuro), haz, pulso y barra de espera. */
+.voucher-noche {
+  background:
+    radial-gradient(120% 90% at 100% 0%, rgb(47 224 200 / 0.20), transparent 55%),
+    radial-gradient(90% 80% at 0% 100%, rgb(59 111 196 / 0.28), transparent 60%),
+    linear-gradient(135deg, #0b1830, #12395b);
+}
+.voucher-pulso { animation: voucher-pulso 2.2s ease-out infinite; }
+@keyframes voucher-pulso { from { transform: scale(0.85); opacity: 1; } to { transform: scale(1.25); opacity: 0; } }
+.voucher-barra { position: relative; overflow: hidden; }
+.voucher-barra::after {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  width: 35%;
+  background: linear-gradient(90deg, transparent, #2fe0c8, transparent);
+  animation: voucher-barra 1.4s ease-in-out infinite;
+}
+@keyframes voucher-barra { from { left: -35%; } to { left: 100%; } }
 .voucher-haz {
   position: absolute;
   inset-inline: 0;
@@ -410,4 +428,7 @@
   animation: voucher-haz 1.8s ease-in-out infinite alternate;
 }
 @keyframes voucher-haz { from { top: -4.5rem; } to { top: calc(100% - 6.5rem); } }
-@media (prefers-reduced-motion: reduce) { .voucher-haz { display: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .voucher-haz { display: none; }
+  .voucher-pulso, .voucher-barra::after { animation: none; }
+}

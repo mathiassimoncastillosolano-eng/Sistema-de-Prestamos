@@ -7,6 +7,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { esRolValido, ETIQUETA_ROL, puedeAccederAModulo, type Modulo } from '@/lib/permissions';
 import { iniciales } from '@/lib/utils';
 import { ApiError, authApi, mensajeDe } from '@/services/auth-api';
+import { lecturasStore } from '@/services/lecturas-store';
 import { storage } from '@/services/storage';
 import type { Agencia, IdentidadOperativa, Rol, Sesion } from '@/types/auth';
 
@@ -89,6 +90,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     storage.del('nx-sesion'); // clave de la autenticación de demostración anterior
     inicializar();
   }, [inicializar]);
+
+  // Las lecturas de vouchers viven en memoria y no deben pasar de una sesión a otra.
+  const sesionId = fase.tipo === 'autenticado' ? fase.sesion.perfil.id : null;
+  useEffect(() => {
+    if (sesionId || fase.tipo === 'anonimo') lecturasStore.usarSesion(sesionId);
+  }, [sesionId, fase.tipo]);
 
   // Revalida con el servidor: detecta expiración, desactivación de la cuenta o cambios de rol/agencia.
   const autenticado = fase.tipo === 'autenticado';

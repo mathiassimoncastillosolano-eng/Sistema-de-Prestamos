@@ -1,6 +1,8 @@
 package com.nexora.backend.pagos.controladores;
 
 import com.nexora.backend.autenticacion.entidades.Perfil;
+import com.nexora.backend.pagos.lectura.LecturaVoucher;
+import com.nexora.backend.pagos.lectura.LecturaVoucherServicio;
 import com.nexora.backend.pagos.dto.PagoDtos.CobroRespuesta;
 import com.nexora.backend.pagos.dto.PagoDtos.ComprobanteRespuesta;
 import com.nexora.backend.pagos.dto.PagoDtos.PagoListado;
@@ -54,12 +56,15 @@ public class PagoControlador {
     private final CobroServicio cobros;
     private final VoucherServicio vouchers;
     private final VerificacionYapeServicio yape;
+    private final LecturaVoucherServicio lecturas;
 
-    public PagoControlador(PagoServicio pagos, CobroServicio cobros, VoucherServicio vouchers, VerificacionYapeServicio yape) {
+    public PagoControlador(PagoServicio pagos, CobroServicio cobros, VoucherServicio vouchers, VerificacionYapeServicio yape,
+                          LecturaVoucherServicio lecturas) {
         this.pagos = pagos;
         this.cobros = cobros;
         this.vouchers = vouchers;
         this.yape = yape;
+        this.lecturas = lecturas;
     }
 
     @GetMapping("/prestamos/{id}/pagos/vista-previa")
@@ -139,6 +144,13 @@ public class PagoControlador {
                                                   @RequestPart("archivo") MultipartFile archivo) throws IOException {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(vouchers.subir(perfilDe(request), id, archivo.getOriginalFilename(), archivo.getBytes()));
+    }
+
+    /** Lee el archivo con IA y devuelve sus datos. No guarda nada ni registra pagos. */
+    @PostMapping(path = "/prestamos/{id}/vouchers/lectura", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public LecturaVoucher leer(HttpServletRequest request, @PathVariable UUID id,
+                               @RequestPart("archivo") MultipartFile archivo) throws IOException {
+        return lecturas.leer(perfilDe(request), id, archivo.getBytes());
     }
 
     @GetMapping("/prestamos/{id}/vouchers")
