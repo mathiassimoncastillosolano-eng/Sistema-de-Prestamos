@@ -11,6 +11,22 @@ if (!window.matchMedia) {
 // Con todas las pruebas en paralelo en una PC lenta, las pantallas pueden tardar varios segundos en aparecer.
 configure({ asyncUtilTimeout: 10000 });
 
+/*
+ * La app carga cada pantalla en diferido (React.lazy). Sin precarga, la primera prueba de cada archivo paga esa carga
+ * (6–7 s medidos) dentro de su tiempo de espera y falla si la PC está ocupada. Aquí se cargan antes de las pruebas,
+ * fuera de esos límites; luego React.lazy las encuentra listas. Mantener la lista igual a la de src/app/App.tsx.
+ */
+await Promise.all([
+  import('@/features/pagos/cobro-page'),
+  import('@/features/pagos/voucher-page'),
+  import('@/features/dashboard/dashboard-page'),
+  import('@/features/clients/clients-page'),
+  import('@/features/clients/client-detail-page'),
+  import('@/features/loans/request-page'),
+  import('@/features/loans/loans-page'),
+  import('@/features/loans/loan-detail-page')
+]);
+
 Element.prototype.scrollIntoView = () => {};
 Element.prototype.hasPointerCapture = () => false;
 Element.prototype.releasePointerCapture = () => {};

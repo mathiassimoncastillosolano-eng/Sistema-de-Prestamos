@@ -43,7 +43,7 @@ describe('A · login correcto como asesor', () => {
     // El listado usa la API de clientes y la ficha consulta el mismo ID.
     window.location.hash = '#/clientes';
     // Ya no hay botón «Ver detalle»: un clic en cualquier parte de la fila abre la ficha.
-    const correo = await screen.findByText('cliente@example.com', undefined, { timeout: 5000 });
+    const correo = await screen.findByText('cliente@example.com');
     expect(screen.queryByRole('link', { name: /Ver detalle/ })).not.toBeInTheDocument();
     await userEvent.setup().click(correo);
     expect(await screen.findByRole('heading', { name: 'Datos del cliente' })).toBeInTheDocument();

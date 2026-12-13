@@ -32,6 +32,8 @@ export default defineConfig({
     setupFiles: ['./tests/setup.ts'],
     // Las pruebas de pantalla completa pasan solas, pero con todas en paralelo en una PC lenta superan los 5 s por defecto.
     testTimeout: 15000,
+    // Con un proceso por núcleo (20 en algunas PC) las pantallas cargadas en diferido no aparecen a tiempo: se limita a 4.
+    maxWorkers: 4,
     include: ['tests/**/*.test.{ts,tsx}'],
     css: false
   }
