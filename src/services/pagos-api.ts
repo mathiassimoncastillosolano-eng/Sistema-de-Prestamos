@@ -1,7 +1,7 @@
 import { PrestamoApiError, type CodigoPrestamo } from './prestamos-api';
 
 /*
- * CLIENTE DE LA API DE PAGOS (SIMULADOS). Misma sesión por cookie y CSRF que prestamos-api.ts. Ningún importe se calcula
+ * CLIENTE DE LA API DE PAGOS (SIMULADOS) Y DE LECTURA DE VOUCHERS. Misma sesión por cookie y CSRF que prestamos-api.ts. Ningún importe se calcula
  * aquí: la vista previa de aplicación (mora → cuota, por cuota) la devuelve el servidor, y el navegador solo la muestra.
  */
 
@@ -53,18 +53,6 @@ export interface PagoListadoApi {
 }
 export interface ComprobanteApi {
   id: string; numero: string; pagoId: string; prestamoId: string; plantilla: string; huella: string; generadoEn: string; datos: string;
-}
-export interface VoucherApi {
-  id: string; prestamoId: string; archivoNombre: string; contentType: string; tamanoBytes: number; subidoEn: string;
-  estado: 'SUBIDO' | 'CONFIRMADO' | 'DESCARTADO'; pagoId: string | null; extraccion: string | null; datosConfirmados: string | null; simulado: boolean;
-}
-export interface LecturaVoucher {
-  titularOrigen: string | null; destinatario: string | null; fechaHoraOperacion: string | null; monto: number | null;
-  moneda: string | null; numeroOperacion: string | null; medioPago: string | null; aviso?: string;
-}
-export interface ConfirmarVoucherApi {
-  titularOrigen: string; destinatario: string; fechaHoraOperacion: string; fechaEfectiva: string; monto: number; moneda: string;
-  numeroOperacion: string; medioPago: string; hastaCuota?: number; claveIdempotencia: string;
 }
 /** Lo que la IA rescató de un voucher. `null` = no figura en el documento. No se guarda ni registra ningún pago. */
 export interface LecturaVoucherApi {
@@ -153,22 +141,12 @@ export const pagosApi = {
     llamar<VerificacionYapeApi>(`/cobros/${e(cobroId)}/yape/verificar`, { method: 'POST', body: s }),
   cancelarCobro: (cobroId: string) => llamar<CobroApi>(`/cobros/${e(cobroId)}/cancelar`, { method: 'POST', body: {} }),
   confirmarCobro: (cobroId: string, s: ConfirmarCobroApi) => llamar<PagoRegistradoApi>(`/cobros/${e(cobroId)}/confirmar`, { method: 'POST', body: s }),
+
   leerVoucher(prestamoId: string, archivo: File) {
     const f = new FormData();
     f.append('archivo', archivo);
     return llamar<LecturaVoucherApi>(`/prestamos/${e(prestamoId)}/vouchers/lectura`, { method: 'POST', formData: f });
-  },
-
-  subirVoucher(prestamoId: string, archivo: File) {
-    const f = new FormData();
-    f.append('archivo', archivo);
-    return llamar<VoucherApi>(`/prestamos/${e(prestamoId)}/vouchers`, { method: 'POST', formData: f });
-  },
-  vouchers: (prestamoId: string) => llamar<VoucherApi[]>(`/prestamos/${e(prestamoId)}/vouchers`, { method: 'GET' }),
-  voucher: (id: string) => llamar<VoucherApi>(`/vouchers/${e(id)}`, { method: 'GET' }),
-  urlArchivoVoucher: (id: string) => `/api/vouchers/${e(id)}/archivo`,
-  confirmarVoucher: (id: string, s: ConfirmarVoucherApi) => llamar<PagoRegistradoApi>(`/vouchers/${e(id)}/confirmar`, { method: 'POST', body: s }),
-  descartarVoucher: (id: string) => llamar<VoucherApi>(`/vouchers/${e(id)}/descartar`, { method: 'POST', body: {} })
+  }
 };
 
 /** Clave de idempotencia: la misma para todos los reintentos de UN cobro (se conserva mientras la pantalla siga abierta). */
