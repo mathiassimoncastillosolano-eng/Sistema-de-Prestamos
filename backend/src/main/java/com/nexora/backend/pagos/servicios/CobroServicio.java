@@ -18,6 +18,7 @@ import com.nexora.backend.pagos.yape.YapeRepositorio.EvidenciaFila;
 import com.nexora.backend.pagos.yape.YapeRepositorio.ReceptorFila;
 import com.nexora.backend.prestamos.excepciones.PrestamoException;
 import com.nexora.backend.prestamos.excepciones.PrestamoException.Codigo;
+import com.nexora.backend.prestamos.servicios.EstadoClienteServicio;
 import java.math.BigDecimal;
 import java.security.SecureRandom;
 import java.time.Clock;
@@ -28,6 +29,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -54,14 +56,17 @@ public class CobroServicio {
     private final PagoServicio pagos;
     private final YapeRepositorio yape;
     private final ConfiguracionYape cfg;
+    private final EstadoClienteServicio estados;
     private final Clock reloj;
     private final SecureRandom azar = new SecureRandom();
 
-    public CobroServicio(PagoRepositorio repositorio, PagoServicio pagos, YapeRepositorio yape, ConfiguracionYape cfg, Clock reloj) {
+    public CobroServicio(PagoRepositorio repositorio, PagoServicio pagos, YapeRepositorio yape, ConfiguracionYape cfg,
+                         EstadoClienteServicio estados, Clock reloj) {
         this.repositorio = repositorio;
         this.pagos = pagos;
         this.yape = yape;
         this.cfg = cfg;
+        this.estados = estados;
         this.reloj = reloj;
     }
 
@@ -69,13 +74,22 @@ public class CobroServicio {
         return cfg.efectivo() == ConfiguracionYape.Efectivo.SIMULADO;
     }
 
-    /** Abre el cobro del asesor sobre el préstamo o recupera el que dejó abierto. */
+    /**
+     * Abre el cobro del asesor sobre el préstamo o recupera el que dejó abierto. A un cliente extrajudicial nunca se le abre
+     * un cobro nuevo: solo se recupera el que ya tiene dinero confirmado, para que ese dinero pueda registrarse.
+     */
     @Transactional
     public CobroRespuesta abrirORecuperar(Perfil asesor, UUID prestamoId) {
         PrestamoBase prestamo = repositorio.bloquearPrestamo(prestamoId)
                 .orElseThrow(() -> new PrestamoException(Codigo.PRESTAMO_NO_ENCONTRADO, "El préstamo indicado no existe."));
         PagoServicio.exigirOperar(asesor, prestamo);
-        CobroFila cobro = repositorio.cobroAbierto(prestamoId, asesor.getId()).orElseGet(() -> repositorio.crearCobro(prestamoId, asesor.getId()));
+        Optional<CobroFila> abierto = repositorio.cobroAbierto(prestamoId, asesor.getId());
+        if (estados.esExtrajudicial(prestamo.clienteId())) {
+            CobroFila conDineroConfirmado = abierto.filter(this::tieneDineroConfirmado)
+                    .orElseThrow(EstadoClienteServicio::rechazoExtrajudicial);
+            return respuesta(conDineroConfirmado);
+        }
+        CobroFila cobro = abierto.orElseGet(() -> repositorio.crearCobro(prestamoId, asesor.getId()));
         return respuesta(cobro);
     }
 
@@ -90,6 +104,7 @@ public class CobroServicio {
         CobroFila cobro = abierto(asesor, repositorio.bloquearCobro(cobroId));
         PrestamoBase prestamo = repositorio.prestamo(cobro.prestamoId()).orElseThrow();
         PagoServicio.exigirOperar(asesor, prestamo);
+        estados.exigirNoExtrajudicial(prestamo.clienteId());
         if (s == null || s.medio() == null || !(s.medio().equals("YAPE") || s.medio().equals("TRANSFERENCIA"))) {
             throw new PrestamoException(Codigo.PAGO_IMPORTE_INVALIDO, "El medio digital debe ser Yape o transferencia.");
         }
@@ -125,6 +140,11 @@ public class CobroServicio {
         }
         if ("CONFIRMADO".equals(resultado) && !"SIMULADA".equals(comp.procedencia())) {
             throw new PrestamoException(Codigo.VERIFICACION_REAL_REQUERIDA, "Este componente no admite confirmación manual.");
+        }
+        // Confirmar suma dinero nuevo; cancelar o marcar como fallido no, y se permiten para cerrar el trámite.
+        if ("CONFIRMADO".equals(resultado)) {
+            PrestamoBase prestamo = repositorio.prestamo(cobro.prestamoId()).orElseThrow();
+            estados.exigirNoExtrajudicial(prestamo.clienteId());
         }
         repositorio.resolverComponente(componenteId, resultado, asesor.getId());
         return respuesta(cobro);
@@ -186,6 +206,11 @@ public class CobroServicio {
         PrestamoBase prestamo = repositorio.bloquearPrestamo(cobro.prestamoId())
                 .orElseThrow(() -> new PrestamoException(Codigo.PRESTAMO_NO_ENCONTRADO, "El préstamo indicado no existe."));
         PagoServicio.exigirOperar(asesor, prestamo);
+        // Cliente extrajudicial: solo se registra el dinero digital ya confirmado; el efectivo sería dinero nuevo.
+        if (efectivo.signum() > 0 && estados.esExtrajudicial(prestamo.clienteId())) {
+            throw new PrestamoException(Codigo.CLIENTE_EXTRAJUDICIAL,
+                    "El cliente está en cobranza extrajudicial: solo puede registrarse el dinero digital ya confirmado, sin efectivo.");
+        }
 
         List<PagoServicio.Medio> medios = new ArrayList<>();
         List<EvidenciaFila> evidencias = new ArrayList<>();
@@ -257,6 +282,10 @@ public class CobroServicio {
     }
 
     // ------------------------------------------------------------------------------------------------ apoyo
+
+    private boolean tieneDineroConfirmado(CobroFila cobro) {
+        return repositorio.componentes(cobro.id()).stream().anyMatch(c -> "CONFIRMADO".equals(c.estado()));
+    }
 
     private CobroFila propio(Perfil asesor, java.util.Optional<CobroFila> c) {
         CobroFila cobro = c.orElseThrow(() -> new PrestamoException(Codigo.COBRO_NO_ENCONTRADO, "El cobro indicado no existe."));
