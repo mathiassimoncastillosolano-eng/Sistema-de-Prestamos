@@ -22,6 +22,7 @@ import com.nexora.backend.pagos.yape.YapeTipos.ProveedorYape;
 import com.nexora.backend.pagos.yape.YapeTipos.Resultado;
 import com.nexora.backend.prestamos.excepciones.PrestamoException;
 import com.nexora.backend.prestamos.excepciones.PrestamoException.Codigo;
+import com.nexora.backend.prestamos.servicios.EstadoClienteServicio;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
@@ -58,6 +59,7 @@ public class VerificacionYapeServicio {
     private final ConfiguracionYape cfg;
     private final YapeConfiguracionSpring.Proveedores proveedores;
     private final CobroServicio cobros;
+    private final EstadoClienteServicio estados;
     private final TransactionTemplate tx;
     private final Clock reloj;
     /** Evita tormentas por doble clic: una consulta en curso por (trabajador, cobro). */
@@ -65,12 +67,13 @@ public class VerificacionYapeServicio {
 
     public VerificacionYapeServicio(PagoRepositorio pagos, YapeRepositorio yape, ConfiguracionYape cfg,
                                     YapeConfiguracionSpring.Proveedores proveedores, CobroServicio cobros,
-                                    PlatformTransactionManager tm, Clock reloj) {
+                                    EstadoClienteServicio estados, PlatformTransactionManager tm, Clock reloj) {
         this.pagos = pagos;
         this.yape = yape;
         this.cfg = cfg;
         this.proveedores = proveedores;
         this.cobros = cobros;
+        this.estados = estados;
         this.tx = new TransactionTemplate(tm);
         this.reloj = reloj;
     }
@@ -191,6 +194,8 @@ public class VerificacionYapeServicio {
         }
         PrestamoBase prestamo = pagos.prestamo(cobro.prestamoId()).orElseThrow();
         PagoServicio.exigirOperar(asesor, prestamo);
+        // Antes de consultar al proveedor: verificar un Yape suma dinero nuevo, y eso no se admite a un extrajudicial.
+        estados.exigirNoExtrajudicial(prestamo.clienteId());
         ReceptorFila receptor = yape.receptorDeAgencia(prestamo.agenciaId()).orElse(null);
         ConfiguracionYape.Efectivo modo = cfg.efectivo();
         if (modo == ConfiguracionYape.Efectivo.MAL_CONFIGURADO) {
