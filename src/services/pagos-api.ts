@@ -66,6 +66,15 @@ export interface ConfirmarVoucherApi {
   titularOrigen: string; destinatario: string; fechaHoraOperacion: string; fechaEfectiva: string; monto: number; moneda: string;
   numeroOperacion: string; medioPago: string; hastaCuota?: number; claveIdempotencia: string;
 }
+/** Lo que la IA rescató de un voucher. `null` = no figura en el documento. No se guarda ni registra ningún pago. */
+export interface LecturaVoucherApi {
+  esComprobante: boolean; tipoDocumento: string | null; medio: string | null;
+  emisorNombre: string | null; emisorCuenta: string | null; origenEntidad: string | null;
+  destinatarioNombre: string | null; destinatarioCuenta: string | null; destinoEntidad: string | null;
+  numeroOperacion: string | null; monto: number | null; moneda: string | null; fecha: string | null; hora: string | null;
+  estadoOperacion: string | null; concepto: string | null; comision: string | null;
+  otrosDatos: { etiqueta: string; valor: string }[]; observaciones: string[];
+}
 export interface ConfirmarCobroApi {
   claveIdempotencia: string; hastaCuota?: number; importe: number; efectivoAplicado: number; efectivoEntregado: number; observaciones?: string;
   /** true = «Registrar abono recibido»: cancela lo que sigue en espera y cierra con lo confirmado. */
@@ -111,7 +120,8 @@ async function llamar<T>(ruta: string, init: { method: 'GET' | 'POST'; body?: un
   try {
     const j = (await r.json()) as { codigo?: string; mensaje?: string; detalle?: unknown };
     if (j.codigo) codigo = j.codigo as CodigoPrestamo;
-    if (r.status < 500 && j.mensaje) mensaje = j.mensaje;
+    // Los errores de lectura con IA llegan como 502/503 pero su mensaje está redactado para el usuario.
+    if ((r.status < 500 || codigo.startsWith('LECTURA_')) && j.mensaje) mensaje = j.mensaje;
     detalle = j.detalle ?? null;
   } catch { /* cuerpo no JSON */ }
   throw new PrestamoApiError(codigo, mensaje, r.status, detalle);
@@ -143,6 +153,11 @@ export const pagosApi = {
     llamar<VerificacionYapeApi>(`/cobros/${e(cobroId)}/yape/verificar`, { method: 'POST', body: s }),
   cancelarCobro: (cobroId: string) => llamar<CobroApi>(`/cobros/${e(cobroId)}/cancelar`, { method: 'POST', body: {} }),
   confirmarCobro: (cobroId: string, s: ConfirmarCobroApi) => llamar<PagoRegistradoApi>(`/cobros/${e(cobroId)}/confirmar`, { method: 'POST', body: s }),
+  leerVoucher(prestamoId: string, archivo: File) {
+    const f = new FormData();
+    f.append('archivo', archivo);
+    return llamar<LecturaVoucherApi>(`/prestamos/${e(prestamoId)}/vouchers/lectura`, { method: 'POST', formData: f });
+  },
 
   subirVoucher(prestamoId: string, archivo: File) {
     const f = new FormData();
