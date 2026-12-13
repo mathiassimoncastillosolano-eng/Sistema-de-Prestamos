@@ -8,6 +8,8 @@ import java.util.Map;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -19,7 +21,8 @@ import org.springframework.transaction.annotation.Transactional;
  * <ul>
  *   <li>al registrar un préstamo (dentro de su transacción, con el cliente bloqueado);</li>
  *   <li>al consultar la lista o la ficha de clientes, para que reflejen cambios hechos directamente en la BD;</li>
- *   <li>cada día a las 00:00 de Lima, cuando las cuotas de ayer pasan a vencidas.</li>
+ *   <li>cada día a las 00:00 de Lima, cuando las cuotas de ayer pasan a vencidas;</li>
+ *   <li>al arrancar el servidor, por si estuvo apagado o dormido a medianoche.</li>
  * </ul>
  */
 @Service
@@ -88,5 +91,19 @@ public class EstadoClienteServicio {
     @Transactional
     public void actualizarCadaDia() {
         LOG.info("Estado de clientes recalculado: {} cambio(s).", actualizarTodos());
+    }
+
+    /**
+     * Si el servidor estuvo apagado o dormido a medianoche, el recálculo diario no corrió: se hace al arrancar. Un fallo
+     * aquí (por ejemplo, la base aún no responde) no impide arrancar: las pantallas igual calculan el estado al momento.
+     */
+    @EventListener(ApplicationReadyEvent.class)
+    @Transactional
+    public void actualizarAlArrancar() {
+        try {
+            LOG.info("Estado de clientes recalculado al arrancar: {} cambio(s).", actualizarTodos());
+        } catch (RuntimeException e) {
+            LOG.warn("No se pudo recalcular el estado de los clientes al arrancar; se reintentará a medianoche.", e);
+        }
     }
 }
