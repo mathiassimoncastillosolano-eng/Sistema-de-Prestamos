@@ -29,8 +29,9 @@ create table if not exists public.politicas_mora (
 );
 insert into public.politicas_mora (codigo, descripcion, vigente_desde, pausa_mensual) values
     ('PAUSA_MENSUAL_V1', 'Histórica: un abono que reduce la cuota pausa el devengo hasta fin de mes.', date '2000-01-01', true),
-    -- DECISIÓN DE NEGOCIO: ajusta esta fecha ANTES de aplicar la migración si la regla nueva debe regir desde otro día.
-    ('SIN_PAUSA_V2', 'Vigente: un abono parcial reduce la base desde su fecha efectiva y el saldo vencido sigue devengando 1 % diario.', date '2026-12-09', false)
+    -- DECISIÓN DE NEGOCIO: la regla vigente es PAUSA_MENSUAL_V1. SIN_PAUSA_V2 queda desactivada con una fecha lejana
+    -- (igual que en la base compartida). Para activarla, cambiar vigente_desde en politicas_mora.
+    ('SIN_PAUSA_V2', 'Vigente: un abono parcial reduce la base desde su fecha efectiva y el saldo vencido sigue devengando 1 % diario.', date '2999-12-31', false)
 on conflict (codigo) do nothing;
 
 alter table public.pagos             add column if not exists politica_mora text not null default 'PAUSA_MENSUAL_V1' references public.politicas_mora (codigo);

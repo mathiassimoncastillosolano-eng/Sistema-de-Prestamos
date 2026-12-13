@@ -88,7 +88,7 @@ public final class AplicadorPagos {
     }
 
     /**
-     * @param pausaMensual {@code true} = política histórica V1 (marca {@code suspendidaHasta}); {@code false} = política vigente
+     * @param pausaMensual {@code true} = política vigente V1 (marca {@code suspendidaHasta}); {@code false} = política desactivada
      *                     V2 (un abono parcial no pausa la mora: {@code suspendidaHasta} queda nulo).
      */
     public static Resultado aplicar(List<CuotaConAbonos> cuotas, BigDecimal importe, LocalDate fechaEfectiva, int hastaCuota,

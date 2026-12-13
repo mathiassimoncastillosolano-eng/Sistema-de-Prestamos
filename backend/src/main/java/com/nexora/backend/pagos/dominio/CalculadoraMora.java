@@ -20,10 +20,10 @@ import java.util.List;
  *   <li>El cargo de un día se devenga al CIERRE de ese día sobre el saldo con el que cierra (ya descontados los abonos
  *       de ese mismo día). Por eso el día del pago no genera un cargo nuevo sobre el importe abonado, y una cuota pagada
  *       completa el día en que vence (o antes) no genera mora alguna.</li>
- *   <li><b>Política SIN_PAUSA_V2 (operaciones nuevas):</b> un abono parcial NO pausa el devengo. Reduce la base de la cuota
+ *   <li><b>Política SIN_PAUSA_V2 (desactivada; solo rige si se activa en politicas_mora):</b> un abono parcial NO pausa el devengo. Reduce la base de la cuota
  *       desde su fecha efectiva (criterio de cierre de día) y el saldo vencido restante sigue devengando el 1 % diario. Ejemplo:
  *       cuota vencida de S/ 150, abono de S/ 30 → saldo S/ 120 → el siguiente día computable devenga S/ 1,20.</li>
- *   <li>Política histórica PAUSA_MENSUAL_V1 (solo abonos ya registrados con esa política; se conservan tal cual):
+ *   <li>Política PAUSA_MENSUAL_V1 (la vigente):
  *       un abono prioriza la mora acumulada y luego reduce la cuota. Si REDUCE la cuota (aCuota &gt; 0), pausa los nuevos
  *       cargos de esa cuota desde la fecha efectiva hasta el último día de ese mes calendario (inclusive). La pausa no
  *       borra la mora ya devengada. El primer día del mes siguiente se reactiva sobre el saldo pendiente.</li>
@@ -47,8 +47,8 @@ public final class CalculadoraMora {
     /**
      * Un abono confirmado sobre la cuota. {@code aMora + aCuota} es lo que se aplicó a ESTA cuota.
      *
-     * <p>{@code pausaMensual} identifica la política con la que se registró: {@code true} = política histórica
-     * PAUSA_MENSUAL_V1 (un abono que reduce la cuota pausa el devengo hasta fin de mes); {@code false} = política vigente
+     * <p>{@code pausaMensual} identifica la política con la que se registró: {@code true} = política vigente
+     * PAUSA_MENSUAL_V1 (un abono que reduce la cuota pausa el devengo hasta fin de mes); {@code false} = política desactivada
      * SIN_PAUSA_V2 (el abono reduce la base desde su fecha efectiva y el saldo restante sigue devengando). Los abonos
      * históricos conservan su política: no se recalcula retroactivamente.
      */
