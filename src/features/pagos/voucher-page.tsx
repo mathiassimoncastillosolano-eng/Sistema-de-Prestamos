@@ -1,4 +1,4 @@
-import { Check, Loader2, RotateCw, ShieldCheck, TriangleAlert, X } from 'lucide-react';
+import { RotateCw, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { PageHeader } from '@/components/layout/page-header';
@@ -7,11 +7,11 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Skeleton } from '@/components/ui/skeleton';
 import { AvisoExtrajudicial, clienteEsExtrajudicial, esRechazoExtrajudicial } from '@/features/loans/extrajudicial';
 import { codigoPrestamo } from '@/features/loans/loan-utils';
-import { cn } from '@/lib/utils';
-import { lecturasStore, useLecturas, type Lectura } from '@/services/lecturas-store';
+import { lecturasStore, useLecturas } from '@/services/lecturas-store';
 import { PrestamoApiError, prestamosApi, type PrestamoDetalleApi } from '@/services/prestamos-api';
-import { importe, TarjetaLectura } from './tarjeta-lectura';
+import { TarjetaLectura } from './tarjeta-lectura';
 import { LecturaEnCurso } from './voucher-en-curso';
+import { Historial } from './voucher-historial';
 import { Pasos } from './voucher-pasos';
 import { VisorDocumento } from './voucher-visor';
 import { ZonaCarga } from './voucher-zona-carga';
@@ -22,37 +22,6 @@ import { ZonaCarga } from './voucher-zona-carga';
  */
 const MAX_BYTES = 5 * 1024 * 1024;
 const TIPOS = ['image/png', 'image/jpeg', 'application/pdf'];
-
-const resumen = (l: Lectura) => {
-  if (l.estado === 'leyendo') return 'Leyendo…';
-  if (l.estado === 'error') return 'No se pudo leer';
-  if (!l.datos?.esComprobante) return 'No es un comprobante';
-  return [importe(l.datos), l.datos.emisorNombre].filter(Boolean).join(' · ') || 'Datos leídos';
-};
-
-function Historial({ lista, activa, elegir }: { lista: Lectura[]; activa: string; elegir: (id: string) => void }) {
-  return (
-    <nav aria-label="Vouchers leídos" className="rounded-panel border border-line bg-surface p-3 shadow-card">
-      <p className="px-1 pb-2 text-xs font-semibold text-ink-muted">Leídos en esta sesión · se borran al recargar</p>
-      <ul className="space-y-1.5">
-        {lista.map((l) => (
-          <li key={l.id} className={cn('flex items-center gap-1 rounded-control border', l.id === activa ? 'border-teal bg-teal-soft' : 'border-line')}>
-            <button type="button" aria-current={l.id === activa ? 'true' : undefined} onClick={() => elegir(l.id)} className="flex min-w-0 flex-1 items-center gap-2.5 px-2.5 py-2 text-left">
-              <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-lg bg-surface-2 text-ink-muted">
-                {l.estado === 'leyendo' ? <Loader2 className="size-4 animate-spin" /> : l.estado === 'error' ? <TriangleAlert className="size-4 text-danger-ink" /> : <Check className="size-4 text-teal-ink" />}
-              </span>
-              <span className="min-w-0">
-                <span className="num block truncate text-sm font-semibold text-ink">{resumen(l)}</span>
-                <span className="block truncate text-xs text-ink-muted">{l.archivo.name}</span>
-              </span>
-            </button>
-            <Button size="iconSm" variant="ghost" aria-label={`Quitar ${l.archivo.name}`} onClick={() => lecturasStore.quitar(l.id)}><X className="size-4" aria-hidden /></Button>
-          </li>
-        ))}
-      </ul>
-    </nav>
-  );
-}
 
 export default function VoucherPage() {
   const { id = '' } = useParams();
