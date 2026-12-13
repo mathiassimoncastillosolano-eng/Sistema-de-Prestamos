@@ -1,4 +1,4 @@
-import { Check, Loader2, RotateCw, ShieldCheck, Sparkles, TriangleAlert, X } from 'lucide-react';
+import { Check, Loader2, RotateCw, ShieldCheck, TriangleAlert, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { PageHeader } from '@/components/layout/page-header';
@@ -11,6 +11,7 @@ import { cn } from '@/lib/utils';
 import { lecturasStore, useLecturas, type Lectura } from '@/services/lecturas-store';
 import { PrestamoApiError, prestamosApi, type PrestamoDetalleApi } from '@/services/prestamos-api';
 import { importe, TarjetaLectura } from './tarjeta-lectura';
+import { LecturaEnCurso } from './voucher-en-curso';
 import { Pasos } from './voucher-pasos';
 import { VisorDocumento } from './voucher-visor';
 import { ZonaCarga } from './voucher-zona-carga';
@@ -116,13 +117,7 @@ function FlujoVoucher({ id }: { id: string }) {
             <Historial lista={lista} activa={activa.id} elegir={setElegida} />
           </div>
           <div className="min-w-0">
-            {activa.estado === 'leyendo' && (
-              <section role="status" aria-label="Leyendo voucher" className="rounded-panel border border-line bg-surface p-6 shadow-card">
-                <p className="flex items-center gap-2 text-lg font-semibold text-ink"><Sparkles className="size-5 text-teal-ink" aria-hidden />Leyendo el comprobante con IA…</p>
-                <p className="mt-1 text-sm text-ink-muted">Puede tardar unos segundos. Puedes cambiar de pantalla: la lectura continúa.</p>
-                <div aria-hidden className="mt-5 space-y-3"><Skeleton className="h-16 w-full" /><Skeleton className="h-32 w-full" /><Skeleton className="h-24 w-full" /></div>
-              </section>
-            )}
+            {activa.estado === 'leyendo' && <LecturaEnCurso key={activa.id} desde={activa.leidaEn} />}
             {activa.estado === 'error' && (
               <section role="alert" className="rounded-panel border border-danger/30 bg-danger-soft p-6 text-danger-ink">
                 <h2 className="flex items-center gap-2 text-lg font-semibold"><TriangleAlert className="size-5" aria-hidden />No se pudo leer el archivo</h2>
