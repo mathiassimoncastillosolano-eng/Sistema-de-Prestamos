@@ -84,4 +84,22 @@ class EstadoClienteServicioTest {
         assertEquals(Propagation.REQUIRES_NEW, exigencia.propagation());
         assertArrayEquals(new Class<?>[] {PrestamoException.class}, exigencia.noRollbackFor());
     }
+
+    @Test
+    void al_arrancar_recalcula_y_guarda_el_estado_de_todos_los_clientes() {
+        UUID atrasado = UUID.randomUUID();
+        when(consultas.estadosDeClientes()).thenReturn(Map.of(atrasado, EstadoCliente.EXTRAJUDICIAL));
+        when(repositorio.idsDeClientes()).thenReturn(List.of(atrasado));
+
+        servicio.actualizarAlArrancar();
+
+        verify(repositorio).guardar(atrasado, EstadoCliente.EXTRAJUDICIAL);
+    }
+
+    @Test
+    void si_la_base_falla_al_arrancar_el_servidor_igual_arranca() {
+        when(consultas.estadosDeClientes()).thenThrow(new IllegalStateException("La base aún no responde"));
+
+        assertDoesNotThrow(servicio::actualizarAlArrancar);
+    }
 }

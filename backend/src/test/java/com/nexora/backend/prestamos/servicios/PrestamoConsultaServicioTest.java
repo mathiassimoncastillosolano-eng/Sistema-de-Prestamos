@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -369,5 +370,54 @@ class PrestamoConsultaServicioTest {
         ArgumentCaptor<Filtro> filtro = ArgumentCaptor.forClass(Filtro.class);
         verify(repo).cabeceras(filtro.capture());
         assertEquals("true", filtro.getValue().condicion());
+    }
+
+    /** Préstamo de un cliente cuyo estado GUARDADO es el indicado (puede estar atrasado respecto de sus cuotas). */
+    private CabeceraPrestamo conEstadoGuardado(UUID id, long numero, UUID clienteId, UUID agencia, LocalDate desembolso,
+                                               String estadoGuardado) {
+        return new CabeceraPrestamo(id, numero, clienteId, "Cliente", "DNI", "12345678", 27L, null, "Lima Centro",
+                "Camila Ortiz", asesorId, new BigDecimal("1000.00"), 6, ReglasPrestamo.TEA, desembolso, "En mora", null,
+                "2025-09-01 10:00", agencia, estadoGuardado);
+    }
+
+    @Test
+    void listadoYDetalleMuestranElEstadoDelClienteCalculadoAunqueElGuardadoEsteAtrasado() {
+        // Primera cuota impaga: 30-sep-2025. Al 18-oct-2026 ya pasó un año, pero el guardado sigue diciendo MOROSO
+        // porque el recálculo de medianoche no corrió (servidor dormido).
+        UUID clienteId = UUID.randomUUID();
+        UUID id = UUID.randomUUID();
+        LocalDate desembolso = LocalDate.of(2025, 9, 1);
+        when(repo.cabeceras(any())).thenReturn(List.of(conEstadoGuardado(id, 1001, clienteId, agenciaId, desembolso, "MOROSO")));
+        when(repo.cuotas(any())).thenReturn(cuotas(id, new BigDecimal("1000.00"), desembolso, 0));
+
+        PrestamoListado fila = todos(asesor()).get(0);
+        PrestamoDetalle det = servicio.detalle(asesor(), id);
+
+        assertEquals("EXTRAJUDICIAL", fila.estadoCliente());
+        assertEquals("EXTRAJUDICIAL", fila.situacionJudicial());
+        assertEquals("EXTRAJUDICIAL", det.estadoCliente());
+        assertEquals("EXTRAJUDICIAL", det.situacionJudicial());
+    }
+
+    @Test
+    void elListadoDeUnaSucursalConsideraLosPrestamosDelClienteEnOtrasAgencias() {
+        // En la sucursal propia el préstamo está al día; el que tiene en otra agencia lo vuelve extrajudicial.
+        UUID clienteId = UUID.randomUUID();
+        UUID propio = UUID.randomUUID();
+        UUID ajeno = UUID.randomUUID();
+        LocalDate reciente = LocalDate.of(2026, 10, 1);
+        LocalDate antiguo = LocalDate.of(2025, 9, 1);
+        var enSuSucursal = conEstadoGuardado(propio, 1001, clienteId, agenciaId, reciente, "ACTIVO");
+        var enOtraAgencia = conEstadoGuardado(ajeno, 1002, clienteId, otraAgenciaId, antiguo, "ACTIVO");
+        when(repo.cabeceras(argThat(f -> f != null && f.condicion().startsWith("p.agencia_id")))).thenReturn(List.of(enSuSucursal));
+        when(repo.cabeceras(argThat(f -> f != null && f.condicion().startsWith("p.cliente_id in")))).thenReturn(List.of(enSuSucursal, enOtraAgencia));
+        List<CuotaDePrestamo> todas = new ArrayList<>(cuotas(propio, new BigDecimal("1000.00"), reciente, 0));
+        todas.addAll(cuotas(ajeno, new BigDecimal("1000.00"), antiguo, 0));
+        when(repo.cuotas(any())).thenReturn(todas);
+
+        List<PrestamoListado> filas = todos(asesor());
+
+        assertEquals(1, filas.size());
+        assertEquals("EXTRAJUDICIAL", filas.get(0).estadoCliente());
     }
 }
