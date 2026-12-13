@@ -529,9 +529,13 @@ class PrestamoConsultaServicioTest {
     void estadoSeCombinaConAlcanceYPeriodo() {
         tresPrestamosGuardadosComoVigente();
 
-        // CARTERA excluye los cancelados: «Cancelado» solo aparece con alcance TODOS.
-        assertEquals(0, servicio.listarCartera(asesor(), null, "2026-10", "CARTERA", false, "Cancelado").mostrados());
+        // «Del período» no trae cancelados, salvo que se pida ese estado: entonces entran los que vencieron en el período.
+        assertEquals(0, servicio.listarCartera(asesor(), null, "2026-10", "CARTERA", false, "Cancelado").mostrados()); // sin cuotas en octubre
+        assertEquals(1, servicio.listarCartera(asesor(), null, "2026-03", "CARTERA", false, "Cancelado").mostrados()); // cuota del 5-mar-2026
         assertEquals(1, servicio.listarCartera(asesor(), null, "2026-10", "TODOS", false, "Cancelado").mostrados());
+        // Sin pedir «Cancelado», la cartera sigue sin traerlos aunque venzan en el período.
+        assertTrue(servicio.listarCartera(asesor(), null, "2026-03", "CARTERA", false, null).prestamos().stream()
+                .noneMatch(p -> p.id().equals(idCancelado)));
         // El vigente al día vence en octubre y en diciembre, pero no en agosto de 2027.
         assertEquals(1, servicio.listarCartera(asesor(), null, "2026-12", "CARTERA", false, "Vigente").mostrados());
         assertEquals(0, servicio.listarCartera(asesor(), null, "2027-08", "CARTERA", false, "Vigente").mostrados());

@@ -103,6 +103,7 @@ public class PrestamoConsultaServicio {
         YearMonth periodo = periodo(periodoTexto, hoy);
         String alcance = alcance(alcanceTexto);
         String estadoFiltro = estadoPrestamo(estadoTexto);
+        boolean pedidoCancelado = EvaluadorCartera.PRESTAMO_CANCELADO.equals(estadoFiltro);
 
         List<AgenciaFila> activas = repositorio.agenciasActivas();
         UUID propia = perfil.getAgencia() == null ? null : perfil.getAgencia().getId();
@@ -123,7 +124,8 @@ public class PrestamoConsultaServicio {
             Evaluacion e = EvaluadorCartera.evaluar(c.estado(), cuotas.getOrDefault(c.id(), List.of()),
                     abonos.getOrDefault(c.id(), Map.of()), hoy);
             boolean venceEnPeriodo = e.cuotas().stream().anyMatch(q -> YearMonth.from(q.fechaVencimiento()).equals(periodo));
-            boolean enCartera = !EvaluadorCartera.PRESTAMO_CANCELADO.equals(e.estado())
+            // Un cancelado nunca está en mora: solo entra en «Del período» si se pidió ese estado y venció en el período.
+            boolean enCartera = (pedidoCancelado || !EvaluadorCartera.PRESTAMO_CANCELADO.equals(e.estado()))
                     && !c.fechaDesembolso().isAfter(hoy)
                     && (venceEnPeriodo || e.cuotasVencidas() > 0);
             boolean propio = c.asesorId().equals(perfil.getId());

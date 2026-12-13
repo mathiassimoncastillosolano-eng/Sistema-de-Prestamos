@@ -90,4 +90,29 @@ class PrestamoControladorConsultaTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.codigo").value("DATOS_INVALIDOS"));
     }
+
+    @Test
+    void estadoDeLaUrlLlegaAlServicio() throws Exception {
+        LocalDate hoy = LocalDate.of(2026, 12, 13);
+        when(servicio.listarCartera(any(), any(), any(), any(), anyBoolean(), eq("En mora")))
+                .thenReturn(new ListadoCartera(null, null, "2026-12", "CARTERA", false, hoy, hoy, hoy, 0, 0, false,
+                        List.of(), List.of()));
+
+        mvc.perform(get("/api/prestamos").param("estado", "En mora")
+                        .requestAttr("nexora.perfil", mock(com.nexora.backend.autenticacion.entidades.Perfil.class)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.alcance").value("CARTERA"));
+    }
+
+    @Test
+    void estadoInvalidoDevuelve400DatosInvalidos() throws Exception {
+        when(servicio.listarCartera(any(), any(), any(), any(), anyBoolean(), eq("Pagado")))
+                .thenThrow(new PrestamoException(PrestamoException.Codigo.DATOS_INVALIDOS,
+                        "El estado debe ser Vigente, En mora o Cancelado."));
+
+        mvc.perform(get("/api/prestamos").param("estado", "Pagado")
+                        .requestAttr("nexora.perfil", mock(com.nexora.backend.autenticacion.entidades.Perfil.class)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.codigo").value("DATOS_INVALIDOS"));
+    }
 }

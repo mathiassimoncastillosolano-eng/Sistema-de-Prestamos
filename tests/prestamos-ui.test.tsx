@@ -215,6 +215,49 @@ describe('Listado de préstamos', () => {
     expect(await screen.findByRole('option', { name: 'Todas las agencias' })).toBeInTheDocument();
   });
 
+  it('el selector «Estado del préstamo» envía `estado` al servidor, filtra la lista y se quita con «Limpiar filtros»', async () => {
+    await conEscritorio(async () => {
+      const srv = montar('#/prestamos');
+      const u = userEvent.setup();
+      const tabla = () => within(screen.getByRole('table', { name: 'Listado de préstamos' }));
+      await screen.findByRole('table', { name: 'Listado de préstamos' });
+      expect(tabla().getByText('PR-1001')).toBeInTheDocument();
+      expect(tabla().getByText('PR-1002')).toBeInTheDocument();
+      expect(srv.llamadas.some((l) => l.ruta.includes('estado='))).toBe(false);
+
+      await u.click(screen.getByRole('combobox', { name: 'Estado del préstamo' }));
+      await u.click(await screen.findByRole('option', { name: 'En mora' }));
+
+      await waitFor(() => expect(srv.llamadas.some((l) => l.ruta.includes('estado=En+mora'))).toBe(true));
+      await waitFor(() => expect(tabla().queryByText('PR-1002')).not.toBeInTheDocument());
+      expect(tabla().getByText('PR-1001')).toBeInTheDocument();
+
+      await u.click(screen.getByRole('button', { name: /Limpiar filtros/ }));
+      await waitFor(() => expect(tabla().getByText('PR-1002')).toBeInTheDocument());
+      const ultima = srv.llamadas.filter((l) => l.ruta.startsWith('/api/prestamos')).at(-1);
+      expect(ultima?.ruta).not.toContain('estado=');
+    });
+  });
+
+  it('con «Todas las agencias» el estado se envía a cada sucursal', async () => {
+    await conEscritorio(async () => {
+      const srv = montar('#/prestamos');
+      const u = userEvent.setup();
+      await screen.findByRole('table', { name: 'Listado de préstamos' });
+
+      await u.click(screen.getByRole('combobox', { name: 'Sucursal' }));
+      await u.click(await screen.findByRole('option', { name: 'Todas las agencias' }));
+      await u.click(screen.getByRole('combobox', { name: 'Estado del préstamo' }));
+      await u.click(await screen.findByRole('option', { name: 'Cancelado' }));
+
+      await waitFor(() => {
+        const pedidas = srv.llamadas.filter((l) => l.ruta.includes('estado=Cancelado')).map((l) => l.ruta);
+        expect(pedidas.some((r) => r.includes('agenciaId=a2'))).toBe(true); // la otra sucursal también recibe el estado
+        expect(pedidas.length).toBeGreaterThanOrEqual(2);
+      });
+    });
+  });
+
   it('«Solo mis préstamos» se apoya en el dato real `propio`', async () => {
     await conEscritorio(async () => {
       montar('#/prestamos');
