@@ -1,13 +1,12 @@
-package com.nexora.backend.pagos.yape;
+package com.nexora.backend.pagos.notipagos;
 
-import com.nexora.backend.pagos.yape.YapeTipos.Candidato;
-import com.nexora.backend.pagos.yape.YapeTipos.Consulta;
-import com.nexora.backend.pagos.yape.YapeTipos.Falla;
-import com.nexora.backend.pagos.yape.YapeTipos.Modo;
-import com.nexora.backend.pagos.yape.YapeTipos.ProveedorYape;
-import com.nexora.backend.pagos.yape.YapeTipos.Resultado;
+import com.nexora.backend.pagos.notipagos.NotipagosTipos.Candidato;
+import com.nexora.backend.pagos.notipagos.NotipagosTipos.ConsultaNotipagos;
+import com.nexora.backend.pagos.notipagos.NotipagosTipos.Falla;
+import com.nexora.backend.pagos.notipagos.NotipagosTipos.Resultado;
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -24,22 +23,23 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Adaptador HTTP real contra el contrato publicado de NotiPagos (versión 2026-11-16): UNA sola consulta bajo demanda,
- * {@code GET pagos/verificar.php}. No usa webhooks, widget, list.php ni sincronización. La llave viaja solo en la cabecera
- * Authorization y jamás en logs, errores ni resultados. Destino fijo desde la configuración del servidor (HTTPS).
+ * Cliente HTTP del contrato publicado de NotiPagos (versión 2026-11-16): UNA consulta bajo demanda,
+ * {@code GET pagos/verificar.php}. Solo responde si una operación de Yape existe; no mueve dinero. No usa webhooks, widget,
+ * list.php ni sincronización. La llave viaja solo en la cabecera Authorization y jamás en logs, errores ni resultados.
  *
- * <p>Parámetros enviados: monto (obligatorio), codigo, tipo, empresa_id, minutos y tolerancia=0. La tolerancia es siempre 0.
+ * <p>Parámetros enviados: monto, codigo, tipo, minutos, tolerancia=0 y, si está configurado, empresa_id. La tolerancia de
+ * monto es siempre 0: la de ±2 minutos en la hora se aplica después, al comparar con la captura.
  */
-public final class ProveedorYapeHttp implements ProveedorYape {
+public final class NotipagosCliente implements ConsultaNotipagos {
 
     private static final ZoneId LIMA = ZoneId.of("America/Lima");
     private static final int INTENTOS_MAX = 2;
 
-    private final ConfiguracionYape cfg;
+    private final NotipagosConfiguracion cfg;
     private final HttpClient http;
     private final boolean permitirHttpLocal;
 
-    public ProveedorYapeHttp(ConfiguracionYape cfg) {
+    public NotipagosCliente(NotipagosConfiguracion cfg) {
         this(cfg, false);
     }
 
@@ -47,46 +47,43 @@ public final class ProveedorYapeHttp implements ProveedorYape {
      * @param permitirHttpLocal SOLO para pruebas con un servidor controlado: admite http únicamente contra 127.0.0.1/localhost.
      *                          En producción es siempre {@code false}: el acceso externo exige HTTPS verificado.
      */
-    ProveedorYapeHttp(ConfiguracionYape cfg, boolean permitirHttpLocal) {
+    NotipagosCliente(NotipagosConfiguracion cfg, boolean permitirHttpLocal) {
         this.permitirHttpLocal = permitirHttpLocal;
         this.cfg = cfg;
         this.http = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofMillis(cfg.connectTimeoutMs()))
+                .connectTimeout(Duration.ofMillis(Math.max(100, cfg.connectTimeoutMs())))
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .build();
     }
 
     @Override
-    public Modo modo() {
-        return Modo.REAL;
-    }
-
-    @Override
-    public Resultado verificar(Consulta c) {
-        String llave = cfg.llave(c.credencialRef());
+    public Resultado buscar(BigDecimal monto, String codigo, int minutosAtras) {
+        String llave = cfg.llave();
         if (llave == null) {
-            return Resultado.error(Falla.SIN_CONFIGURACION, null, "No hay llave configurada para la credencial del receptor.");
+            return Resultado.error(Falla.SIN_CONFIGURACION, null, "No hay llave de NotiPagos configurada.");
         }
-        if (c.negocioExternoId() == null || c.negocioExternoId().isBlank()) {
-            return Resultado.error(Falla.SIN_CONFIGURACION, null, "El receptor no tiene local externo configurado.");
+        URI destino;
+        try {
+            destino = URI.create(cfg.baseUrl());
+        } catch (IllegalArgumentException e) {
+            return Resultado.error(Falla.SIN_CONFIGURACION, null, "La URL de NotiPagos no es válida.");
         }
-        URI destino = URI.create(cfg.baseUrl());
         boolean https = "https".equalsIgnoreCase(destino.getScheme());
         boolean local = permitirHttpLocal && "http".equalsIgnoreCase(destino.getScheme())
                 && ("127.0.0.1".equals(destino.getHost()) || "localhost".equals(destino.getHost()));
         if (!https && !local) {
-            return Resultado.error(Falla.SIN_CONFIGURACION, null, "El destino del proveedor debe ser HTTPS.");
+            return Resultado.error(Falla.SIN_CONFIGURACION, null, "El destino de NotiPagos debe ser HTTPS.");
         }
-        int minutos = Math.max(1, Math.min(1440, c.minutos()));
-        String query = "monto=" + enc(c.monto().setScale(2, java.math.RoundingMode.UNNECESSARY).toPlainString())
-                + "&codigo=" + enc(c.codigo())
+        int minutos = Math.max(1, Math.min(1440, minutosAtras));
+        String query = "monto=" + enc(monto.setScale(2, RoundingMode.UNNECESSARY).toPlainString())
+                + "&codigo=" + enc(codigo)
                 + "&tipo=" + enc(cfg.tipoYape())
-                + "&empresa_id=" + enc(c.negocioExternoId())
+                + (cfg.empresaId() != null ? "&empresa_id=" + enc(cfg.empresaId()) : "")
                 + "&minutos=" + minutos
                 + "&tolerancia=0";
         URI uri = URI.create(cfg.baseUrl() + "pagos/verificar.php?" + query);
         HttpRequest req = HttpRequest.newBuilder(uri)
-                .timeout(Duration.ofMillis(cfg.readTimeoutMs()))
+                .timeout(Duration.ofMillis(Math.max(100, cfg.readTimeoutMs())))
                 .header("Authorization", "Bearer " + llave)
                 .header("Accept", "application/json")
                 .GET().build();
@@ -96,15 +93,15 @@ public final class ProveedorYapeHttp implements ProveedorYape {
             try {
                 HttpResponse<String> r = http.send(req, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
                 if (r.statusCode() >= 500 && intento < INTENTOS_MAX) {
-                    ultimo = Resultado.error(Falla.ERROR_HTTP, null, "El proveedor respondió HTTP " + r.statusCode() + ".");
+                    ultimo = Resultado.error(Falla.ERROR_HTTP, null, "NotiPagos respondió HTTP " + r.statusCode() + ".");
                     pausa();
                     continue;
                 }
-                return interpretar(r.statusCode(), r.body(), c);
+                return interpretar(r.statusCode(), r.body());
             } catch (HttpTimeoutException e) {
-                return Resultado.error(Falla.TIMEOUT, null, "El proveedor no respondió a tiempo.");
+                return Resultado.error(Falla.TIMEOUT, null, "NotiPagos no respondió a tiempo.");
             } catch (IOException e) {
-                ultimo = Resultado.error(Falla.CONEXION, null, "No se pudo conectar con el proveedor.");
+                ultimo = Resultado.error(Falla.CONEXION, null, "No se pudo conectar con NotiPagos.");
                 if (intento < INTENTOS_MAX) {
                     pausa();
                 }
@@ -113,7 +110,7 @@ public final class ProveedorYapeHttp implements ProveedorYape {
                 return Resultado.error(Falla.CONEXION, null, "Consulta interrumpida.");
             }
         }
-        return ultimo != null ? ultimo : Resultado.error(Falla.CONEXION, null, "No se pudo consultar al proveedor.");
+        return ultimo != null ? ultimo : Resultado.error(Falla.CONEXION, null, "No se pudo consultar NotiPagos.");
     }
 
     private static void pausa() {
@@ -131,7 +128,7 @@ public final class ProveedorYapeHttp implements ProveedorYape {
     // ------------------------------------------------------------------------------------------------ interpretación
 
     /** Visible para pruebas: convierte una respuesta HTTP del proveedor en un resultado normalizado. */
-    static Resultado interpretar(int status, String body, Consulta c) {
+    static Resultado interpretar(int status, String body) {
         Map<String, Object> raiz;
         try {
             Object o = JsonLector.leer(body);
@@ -172,14 +169,14 @@ public final class ProveedorYapeHttp implements ProveedorYape {
         String code = cuerpo != null && cuerpo.get("code") instanceof String s ? s : "";
         Integer espera = cuerpo != null && cuerpo.get("wait_seconds") instanceof BigDecimal b ? Integer.valueOf(b.intValue()) : null;
         return switch (status) {
-            case 400 -> Resultado.error(Falla.PETICION_INVALIDA, null, "El proveedor rechazó la consulta (400 " + code + ").");
+            case 400 -> Resultado.error(Falla.PETICION_INVALIDA, null, "NotiPagos rechazó la consulta (400 " + code + ").");
             case 401 -> Resultado.error(Falla.CREDENCIAL_INVALIDA, null, "La llave de NotiPagos no es válida o fue revocada.");
             case 402 -> Resultado.error(Falla.PLAN_SIN_PERMISO, null, "El plan de NotiPagos está suspendido o no incluye esta consulta.");
             case 403 -> "empresa_invalida".equals(code)
-                    ? Resultado.error(Falla.LOCAL_NO_AUTORIZADO, null, "La llave no puede consultar el local configurado para este receptor.")
+                    ? Resultado.error(Falla.LOCAL_NO_AUTORIZADO, null, "La llave no puede consultar el local configurado (NOTIPAGOS_EMPRESA_ID).")
                     : Resultado.error(Falla.PLAN_SIN_PERMISO, null, "La llave no tiene permiso para esta consulta.");
-            case 429 -> Resultado.error(Falla.LIMITE, espera, "Límite de consultas del proveedor alcanzado.");
-            default -> Resultado.error(Falla.ERROR_HTTP, null, "El proveedor respondió HTTP " + status + ".");
+            case 429 -> Resultado.error(Falla.LIMITE, espera, "Límite de consultas de NotiPagos alcanzado.");
+            default -> Resultado.error(Falla.ERROR_HTTP, null, "NotiPagos respondió HTTP " + status + ".");
         };
     }
 
@@ -200,15 +197,8 @@ public final class ProveedorYapeHttp implements ProveedorYape {
         String remitente = m.get("remitente") instanceof String r && !r.isBlank() ? r : null;
         String moneda = m.get("moneda") instanceof String mo && !mo.isBlank() ? mo.toUpperCase() : "PEN";
         String tipo = m.get("tipo") instanceof String t ? t : "";
-        String empresa = null;
-        Object e = m.get("empresa");
-        if (e instanceof Map<?, ?> em) {
-            empresa = texto(em.get("id"));
-        } else {
-            empresa = texto(e);
-        }
         return new Candidato(id != null ? id : hash, hash, monto, moneda, remitente, codigo,
-                fecha(m.get("fecha_notif")), fecha(m.get("recibido_at")), empresa, tipo);
+                fecha(m.get("fecha_notif")), fecha(m.get("recibido_at")), tipo);
     }
 
     private static String texto(Object o) {
