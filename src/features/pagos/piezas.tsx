@@ -6,6 +6,7 @@ import { toast } from '@/components/ui/toast';
 import { fecha } from '@/lib/dates';
 import { money } from '@/lib/format';
 import { descargarComprobantePdf, leerComprobante } from '@/lib/pdf-comprobante';
+import { NOMBRE_COMPROBANTE, NOMBRE_CORTO, tipoDeComprobante } from '@/lib/tipo-comprobante';
 import { cn } from '@/lib/utils';
 import { pagosApi, type AplicacionVistaApi, type ComponenteApi, type PagoRegistradoApi } from '@/services/pagos-api';
 
@@ -86,19 +87,20 @@ export function useDescargaComprobante() {
 /** Confirmación final: el pago ya está guardado; el PDF puede regenerarse cuantas veces haga falta. */
 export function PagoConfirmado({ r, prestamoId }: { r: PagoRegistradoApi; prestamoId: string }) {
   const { generando, fallo, descargar } = useDescargaComprobante();
+  const tipo = tipoDeComprobante(r.comprobante);
   return (
     <section aria-label="Pago registrado" className="rounded-card border border-success/30 bg-success-soft p-5 text-success-ink">
       <div className="flex items-start gap-3">
         <ReceiptText className="mt-0.5 size-6 shrink-0" aria-hidden />
         <div className="min-w-0">
-          <h2 className="text-lg font-semibold">{r.repetido ? 'Este pago ya estaba registrado' : 'Pago registrado'} · {r.comprobante}</h2>
+          <h2 className="text-lg font-semibold">{r.repetido ? 'Este pago ya estaba registrado' : 'Pago registrado'}</h2>
+          <p className="mt-0.5 text-sm font-medium">{NOMBRE_COMPROBANTE[tipo]} <span className="num font-semibold">{r.comprobante}</span></p>
           <p className="mt-1 text-sm">
             Se aplicaron <b className="num">{money(r.importeAplicado)}</b> con fecha efectiva {fecha(r.fechaEfectiva)}. Saldo pendiente del préstamo: <b className="num">{money(r.saldoPendiente)}</b>.
             {r.repetido && ' No se duplicó ningún cargo.'}
           </p>
-          <p className="mt-1 text-xs">El comprobante no es una boleta ni factura.</p>
           <div className="mt-4 flex flex-wrap gap-2">
-            <Button variant="primary" loading={generando} onClick={() => void descargar(r.pagoId)}><Download className="size-4" aria-hidden />{fallo ? 'Regenerar comprobante PDF' : 'Descargar comprobante PDF'}</Button>
+            <Button variant="primary" loading={generando} onClick={() => void descargar(r.pagoId)}><Download className="size-4" aria-hidden />{fallo ? `Regenerar ${NOMBRE_CORTO[tipo]} PDF` : `Descargar ${NOMBRE_CORTO[tipo]} PDF`}</Button>
             <Button asChild><Link to={`/prestamos/${prestamoId}`}>Volver al préstamo</Link></Button>
           </div>
         </div>
