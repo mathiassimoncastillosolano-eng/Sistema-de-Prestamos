@@ -68,14 +68,22 @@ public class LecturaVoucherServicio {
         return new LecturaSellada(lectura, huella, RevisionLectura.faltantes(lectura), sello);
     }
 
-    /** Otra foto o copia del mismo Yape: coinciden monto, código de seguridad, fecha y hora. */
+    /**
+     * Otra foto o copia del mismo pago: coinciden monto, fecha, hora y el código de seguridad (Yape) o el n.º de operación
+     * (otros medios).
+     */
     private void exigirOperacionNueva(LecturaVoucher l) {
         if (!RevisionLectura.faltantes(l).isEmpty()) {
             return;
         }
-        operaciones.usoExistente(null, null, RevisionLectura.monto(l), RevisionLectura.codigo(l),
+        String codigo = RevisionLectura.esYape(l) ? RevisionLectura.codigo(l) : null;
+        String numero = codigo == null ? RevisionLectura.numeroOperacion(l) : null;
+        if (codigo == null && numero == null) {
+            return;
+        }
+        operaciones.usoExistente(null, null, RevisionLectura.monto(l), codigo, numero,
                 RevisionLectura.fechaHora(l).atZone(LIMA).toOffsetDateTime(), null).ifPresent(comprobante -> {
-            throw repetida("Los datos de esta captura son los de un Yape que ya respalda el pago " + comprobante
+            throw repetida("Los datos de esta captura son los de un pago que ya respalda el pago " + comprobante
                     + ": es la misma evidencia.");
         });
     }

@@ -46,4 +46,11 @@ final class VoucherPrueba {
                 "12345678", codigo, monto == null ? null : new BigDecimal(monto), "PEN", fecha, hora, "Exitoso", null, null, List.of(),
                 List.of());
     }
+
+    /** Constancia de Plin, de una app de banco o de una transferencia: no tiene código de seguridad. */
+    static LecturaVoucher otroMedio(String medio, String emisor, String numeroOperacion, String monto, String fecha, String hora) {
+        return new LecturaVoucher(true, "Constancia de pago", medio, emisor, null, medio, "Prestamos Castillo", null, "Yape",
+                numeroOperacion, null, monto == null ? null : new BigDecimal(monto), "PEN", fecha, hora, "Exitoso", null, null,
+                List.of(), List.of());
+    }
 }

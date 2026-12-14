@@ -67,7 +67,13 @@ class PagoVoucherServicioTest {
                 return falla;
             }
             return Resultado.de(registrados.stream()
-                    .filter(c -> c.monto().compareTo(monto) == 0 && c.codigoSeg().equals(codigo)).toList(), false);
+                    .filter(c -> c.monto().compareTo(monto) == 0 && (codigo == null || codigo.equals(c.codigoSeg()))).toList(), false);
+        }
+
+        /** Pago sin código de seguridad (Plin, banco…) recibido en {@code tipo}. */
+        void registrarSinCodigo(String id, String monto, String remitente, String fechaNotif, String tipo) {
+            registrados.add(new Candidato(id, "h" + id, new BigDecimal(monto), "PEN", remitente, null,
+                    OffsetDateTime.parse(fechaNotif), null, tipo));
         }
 
         void registrar(String id, String monto, String codigo, String fechaNotif) {
@@ -161,6 +167,67 @@ class PagoVoucherServicioTest {
     }
 
     @Test
+    void un_plin_sin_codigo_se_busca_solo_por_monto_y_hora_y_queda_verificado() {
+        notipagos.registrarSinCodigo("801", "20.00", "Juan P. R.", "2026-12-13T09:59:00-05:00", "plin");
+        VerificacionRespuesta r = verificar(sello(VoucherPrueba.otroMedio("Plin", "Juan Perez Rojas", "0045-77", "20.00",
+                "2026-12-13", "09:58"), "a"));
+        assertTrue(r.lista());
+        var op = r.operaciones().get(0);
+        assertEquals(EstadoOperacion.VERIFICADA, op.estado());
+        assertEquals("Plin", op.medio());
+        assertNull(op.codigoSeguridad());
+        assertEquals("0045-77", op.numeroOperacion());
+        assertEquals(List.of("20.00|null|5"), notipagos.consultas, "sin código ni tipo: todos los medios");
+        Sellos.Operacion s = firma.abrir(r.sello(), Sellos.Asociacion.class, Sellos.ASOCIACION).operaciones().get(0);
+        assertEquals("TRANSFERENCIA", s.medioPago(), "lo recibió Plin, no el Yape de la empresa");
+        assertEquals("Plin", s.origen());
+    }
+
+    @Test
+    void desde_una_app_de_banco_al_yape_de_la_empresa_queda_como_yape_en_el_libro() {
+        notipagos.registrarSinCodigo("802", "35.50", "Rosa Q.", "2026-12-13T09:40:00-05:00", "yape");
+        VerificacionRespuesta r = verificar(sello(VoucherPrueba.otroMedio("Interbank", "Rosa Quispe", null, "35.50",
+                "2026-12-13", "09:41"), "a"));
+        assertTrue(r.lista());
+        assertEquals("YAPE", firma.abrir(r.sello(), Sellos.Asociacion.class, Sellos.ASOCIACION).operaciones().get(0).medioPago());
+    }
+
+    @Test
+    void sin_codigo_el_remitente_debe_coincidir_con_quien_pago() {
+        notipagos.registrarSinCodigo("803", "20.00", "Carlos M.", "2026-12-13T09:58:00-05:00", "plin");
+        VerificacionRespuesta r = verificar(sello(VoucherPrueba.otroMedio("Plin", "Juan Perez", null, "20.00",
+                "2026-12-13", "09:58"), "a"));
+        assertEquals(EstadoOperacion.NO_ENCONTRADA, r.operaciones().get(0).estado());
+        assertFalse(r.lista());
+    }
+
+    @Test
+    void sin_codigo_si_hay_varios_pagos_iguales_no_se_elige_ninguno_salvo_que_el_nombre_lo_resuelva() {
+        notipagos.registrarSinCodigo("804", "20.00", "Juan P.", "2026-12-13T09:58:00-05:00", "plin");
+        notipagos.registrarSinCodigo("805", "20.00", "Ana T.", "2026-12-13T09:59:00-05:00", "plin");
+        VerificacionRespuesta sinNombre = verificar(sello(VoucherPrueba.otroMedio("Plin", null, null, "20.00",
+                "2026-12-13", "09:58"), "a"));
+        assertEquals(EstadoOperacion.AMBIGUA, sinNombre.operaciones().get(0).estado());
+        assertTrue(sinNombre.operaciones().get(0).mensaje().contains("nombre completo"));
+        assertNull(sinNombre.sello());
+
+        VerificacionRespuesta conNombre = verificar(sello(VoucherPrueba.otroMedio("Plin", "Ana Torres", null, "20.00",
+                "2026-12-13", "09:58"), "b"));
+        assertTrue(conNombre.lista());
+        assertEquals("805", firma.abrir(conNombre.sello(), Sellos.Asociacion.class, Sellos.ASOCIACION).operaciones().get(0).notipagosId());
+    }
+
+    @Test
+    void sin_codigo_se_descartan_las_operaciones_que_ya_respaldan_otro_pago() {
+        notipagos.registrarSinCodigo("806", "20.00", null, "2026-12-13T09:58:00-05:00", "plin");
+        notipagos.registrarSinCodigo("807", "20.00", null, "2026-12-13T09:58:00-05:00", "plin");
+        when(operaciones.usoExistente(eq("806"), any(), any(), any(), any(), any(), any())).thenReturn(Optional.of("CP-000050"));
+        VerificacionRespuesta r = verificar(sello(VoucherPrueba.otroMedio("Plin", null, null, "20.00", "2026-12-13", "09:58"), "a"));
+        assertTrue(r.lista());
+        assertEquals("807", firma.abrir(r.sello(), Sellos.Asociacion.class, Sellos.ASOCIACION).operaciones().get(0).notipagosId());
+    }
+
+    @Test
     void un_yape_de_hace_mas_de_24_horas_o_del_futuro_se_rechaza_sin_detallar_el_motivo() {
         notipagos.registrar("991", "15.00", "071", "2026-12-12T09:59:00-05:00");
         VerificacionRespuesta viejo = verificar(sello(VoucherPrueba.yape("15.00", "071", "2026-12-12", "09:59"), "a"));
@@ -177,9 +244,9 @@ class PagoVoucherServicioTest {
         notipagos.registrar("991", "15.00", "071", "2026-12-13T09:58:00-05:00");
         notipagos.registrar("994", "20.00", "123", "2026-12-13T09:50:00-05:00");
         // El primero se descubre por sus datos (antes de consultar); el segundo, por su id en NotiPagos.
-        when(operaciones.usoExistente(eq(null), eq(null), eq(new BigDecimal("15.00")), eq("071"), any(), any()))
+        when(operaciones.usoExistente(eq(null), eq(null), eq(new BigDecimal("15.00")), eq("071"), any(), any(), any()))
                 .thenReturn(Optional.of("CP-000010"));
-        when(operaciones.usoExistente(eq("994"), any(), any(), any(), any(), any())).thenReturn(Optional.of("CP-000011"));
+        when(operaciones.usoExistente(eq("994"), any(), any(), any(), any(), any(), any())).thenReturn(Optional.of("CP-000011"));
         VerificacionRespuesta r = verificar(sello(VoucherPrueba.yape("15.00", "071", "2026-12-13", "09:58"), "a"),
                 sello(VoucherPrueba.yape("20.00", "123", "2026-12-13", "09:50"), "b"));
         assertFalse(r.lista());
@@ -371,13 +438,13 @@ class PagoVoucherServicioTest {
         var r = servicio().asociar(asesor, PRESTAMO, new SolicitudAsociacion(sello, " clave-voucher-1 "));
         assertTrue(r.pago().repetido());
         verify(operaciones, never()).insertar(any(), any(), any(), any(), any(), any(), any());
-        verify(operaciones, never()).usoExistente(eq("991"), any(), any(), any(), any(), any());
+        verify(operaciones, never()).usoExistente(eq("991"), any(), any(), any(), any(), any(), any());
     }
 
     @Test
     void si_otro_pago_uso_el_yape_entretanto_no_se_registra_nada() {
         String sello = selloAsociacion(PRESTAMO);
-        when(operaciones.usoExistente(eq("991"), any(), any(), any(), any(), any())).thenReturn(Optional.of("CP-000030"));
+        when(operaciones.usoExistente(eq("991"), any(), any(), any(), any(), any(), any())).thenReturn(Optional.of("CP-000030"));
         var e = assertThrows(PrestamoException.class,
                 () -> servicio().asociar(asesor, PRESTAMO, new SolicitudAsociacion(sello, "clave-voucher-1")));
         assertEquals(Codigo.VOUCHER_DUPLICADO, e.getCodigo());

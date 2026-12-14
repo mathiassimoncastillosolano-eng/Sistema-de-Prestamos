@@ -31,21 +31,25 @@ public final class VoucherDtos {
         YA_UTILIZADA,
         /** La misma captura u operación aparece dos veces en esta verificación. */
         REPETIDA,
-        /** A la lectura le falta algo para consultar (monto, código, fecha u hora) o no es un Yape. */
+        /** A la lectura le falta algo para consultar (monto, fecha, hora o, en un Yape, el código de seguridad). */
         DATOS_INCOMPLETOS,
-        /** La deuda ya queda cubierta con los Yape anteriores. */
+        /** La deuda ya queda cubierta con los pagos anteriores. */
         SOBRANTE,
+        /** Sin código de seguridad, NotiPagos tiene varios pagos del mismo monto a esa hora y no se puede saber cuál es. */
+        AMBIGUA,
         /** No se pudo consultar NotiPagos en este momento. */
         SIN_RESPUESTA
     }
 
     /**
+     * @param medio     medio o app con que se pagó («Yape», «Plin», el banco…), o null si no se leyó
      * @param fechaHora yyyy-MM-ddTHH:mm (Lima) que figura en la captura, o null si no se leyó
      * @param remitente nombre (a veces parcial) que informa NotiPagos; solo si se verificó
      * @param importeAplicado parte del monto que se aplica a la deuda (solo si se verificó)
      */
-    public record OperacionVerificada(int indice, EstadoOperacion estado, String mensaje, BigDecimal monto, String codigoSeguridad,
-                                      String fechaHora, String remitente, BigDecimal importeAplicado) { }
+    public record OperacionVerificada(int indice, EstadoOperacion estado, String mensaje, String medio, BigDecimal monto,
+                                      String codigoSeguridad, String numeroOperacion, String fechaHora, String remitente,
+                                      BigDecimal importeAplicado) { }
 
     /**
      * @param cuotasCubiertas cuotas que cubre el abono, con fracción (1.5 = una cuota completa y media)
