@@ -293,12 +293,25 @@ export interface CuotaDetalleApi extends CuotaApi {
   senal: SenalApi;
 }
 
+/** Datos estructurados de un pago dentro del historial (solo en los eventos «Pago registrado»). */
+export interface PagoEventoApi {
+  /** Ej.: CP-000007 */
+  comprobante: string;
+  importe: number;
+  mora: number;
+  cuota: number;
+  /** Códigos: EFECTIVO, YAPE, TRANSFERENCIA, TARJETA, MERCADOPAGO. */
+  medios: string[];
+}
+
 export interface EventoHistorialApi {
   /** yyyy-MM-dd HH:mm (America/Lima) */
   fechaHora: string;
   tipo: string;
   descripcion: string;
   usuario: string;
+  /** Solo en «Pago registrado»; en «Préstamo registrado» viene null. */
+  pago?: PagoEventoApi | null;
 }
 
 /** GET /api/prestamos/{id}. */

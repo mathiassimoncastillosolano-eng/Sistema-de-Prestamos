@@ -18,6 +18,7 @@ import { money } from '@/lib/format';
 import { pagosApi, type PagoListadoApi } from '@/services/pagos-api';
 import { useDescargaComprobante } from '@/features/pagos/piezas';
 import { AvisoExtrajudicial, BadgeExtrajudicial, useExtrajudicial } from './extrajudicial';
+import { HistorialAdministrativo } from './historial-administrativo';
 import { SenalBadge, textoSenalPrestamo } from './senal';
 import { PrestamoApiError, prestamosApi, type PrestamoDetalleApi } from '@/services/prestamos-api';
 import { CuotaDialog } from './cuota-dialog';
@@ -160,42 +161,30 @@ export default function LoanDetailPage() {
             ]} />
           </CardBody>
         </Card></Revela>
-        <Revela i={4}><Card>
-          <CardHeader title="Historial administrativo" description="Eventos registrados por el sistema para este préstamo" className="pb-2" />
-          <CardBody className="pt-1">
-            {p.historial.length === 0
-              ? <p className="py-6 text-center text-sm text-ink-muted">Sin movimientos administrativos registrados.</p>
-              : <ul className="divide-y divide-line">{p.historial.map((h, i) => (
-                  <li key={`${h.fechaHora}-${i}`} className="py-2.5 text-sm">
-                    <p className="text-ink"><b className="font-medium">{h.tipo}</b> · {h.descripcion}</p>
-                    <p className="text-xs text-ink-muted">{fechaHora(h.fechaHora)} · {h.usuario}</p>
+        <Revela i={4}><Card className="overflow-hidden">
+          <CardHeader title="Pagos registrados" description="Operaciones simuladas: no movieron dinero real. Cada pago tiene su comprobante." className="pb-3" />
+          <CardBody className="pt-0">
+            {errorPagos && <p role="alert" className="text-sm text-danger-ink">No se pudo cargar el historial de pagos.</p>}
+            {!errorPagos && pagos === null && <Skeleton className="h-12 w-full" />}
+            {pagos && pagos.length === 0 && <p className="py-4 text-center text-sm text-ink-muted">Aún no hay pagos registrados.</p>}
+            {pagos && pagos.length > 0 && (
+              <ul className="divide-y divide-line" aria-label="Pagos registrados">
+                {pagos.map((g) => (
+                  <li key={g.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-sm">
+                    <div className="min-w-0">
+                      <p className="font-medium text-ink"><span className="num">{g.numero}</span> · <span className="num">{money(g.importeAplicado)}</span> <span className="font-normal text-ink-muted">({g.origen === 'VOUCHER' ? 'voucher' : 'cobro'} · {g.medios.join(', ').toLowerCase()})</span></p>
+                      <p className="text-xs text-ink-muted">Fecha efectiva {fecha(g.fechaEfectiva)}{g.registradoEn ? ` · registrado ${fechaHora(g.registradoEn.replace('T', ' '))}` : ''} · {g.registradoPor} · mora {money(g.importeMora)} + cuota {money(g.importeCuota)}{g.vuelto > 0 ? ` · vuelto ${money(g.vuelto)}` : ''}</p>
+                    </div>
+                    <Button size="sm" loading={comprobante.generando} onClick={() => void comprobante.descargar(g.id)}><Download className="size-4" aria-hidden />Comprobante PDF</Button>
                   </li>
-                ))}</ul>}
+                ))}
+              </ul>
+            )}
           </CardBody>
         </Card></Revela>
       </div>
 
-      <Revela i={5}><Card className="mt-5 overflow-hidden">
-        <CardHeader title="Pagos registrados" description="Operaciones simuladas: no movieron dinero real. Cada pago tiene su comprobante." className="pb-3" />
-        <CardBody className="pt-0">
-          {errorPagos && <p role="alert" className="text-sm text-danger-ink">No se pudo cargar el historial de pagos.</p>}
-          {!errorPagos && pagos === null && <Skeleton className="h-12 w-full" />}
-          {pagos && pagos.length === 0 && <p className="py-4 text-center text-sm text-ink-muted">Aún no hay pagos registrados.</p>}
-          {pagos && pagos.length > 0 && (
-            <ul className="divide-y divide-line" aria-label="Pagos registrados">
-              {pagos.map((g) => (
-                <li key={g.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-sm">
-                  <div className="min-w-0">
-                    <p className="font-medium text-ink"><span className="num">{g.numero}</span> · <span className="num">{money(g.importeAplicado)}</span> <span className="font-normal text-ink-muted">({g.origen === 'VOUCHER' ? 'voucher' : 'cobro'} · {g.medios.join(', ').toLowerCase()})</span></p>
-                    <p className="text-xs text-ink-muted">Fecha efectiva {fecha(g.fechaEfectiva)}{g.registradoEn ? ` · registrado ${fechaHora(g.registradoEn.replace('T', ' '))}` : ''} · {g.registradoPor} · mora {money(g.importeMora)} + cuota {money(g.importeCuota)}{g.vuelto > 0 ? ` · vuelto ${money(g.vuelto)}` : ''}</p>
-                  </div>
-                  <Button size="sm" loading={comprobante.generando} onClick={() => void comprobante.descargar(g.id)}><Download className="size-4" aria-hidden />Comprobante PDF</Button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </CardBody>
-      </Card></Revela>
+      <Revela i={5}><HistorialAdministrativo eventos={p.historial} /></Revela>
 
       <Revela i={6}><Card className="mt-5 overflow-hidden">
         <CardHeader title="Cronograma de cuotas" description={`${p.plazoMeses} cuotas · abre una cuota para ver su detalle`} className="pb-4" />
