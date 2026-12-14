@@ -149,7 +149,7 @@ function FlujoVoucher({ id }: { id: string }) {
         description={<>{prestamo.clienteNombre} · {prestamo.clienteTipoDocumento} {prestamo.clienteNumeroDocumento} · {prestamo.agenciaNombre}</>} />
       <p role="note" className="mb-5 flex items-start gap-2 rounded-control border border-info/30 bg-info-soft px-3 py-2 text-sm text-info-ink">
         <ShieldCheck className="mt-0.5 size-4 shrink-0" aria-hidden />
-        <span><b className="font-semibold">Nada se registra hasta «Asociar pago».</b> Cada captura se lee con IA y se verifica en NotiPagos; el mismo Yape no puede respaldar dos pagos. Las imágenes no se guardan.</span>
+        <span><b className="font-semibold">Nada se registra hasta «Asociar pago».</b> Cada captura pasa por la lectura inteligente y se comprueba en NotiPagos; la misma evidencia no puede usarse dos veces. Las imágenes no se guardan.</span>
       </p>
 
       <Pasos actual={paso} />

@@ -27,8 +27,8 @@ export function LecturaEnCurso({ desde }: { desde: Date }) {
           <span className="grid size-12 place-items-center rounded-2xl bg-[#2fe0c8] text-[#0b1830]"><Sparkles className="size-6" /></span>
         </span>
         <div className="min-w-0 flex-1">
-          <p className="text-xl font-bold">Leyendo la captura con IA…</p>
-          <p className="text-sm text-[#b9c9dc]">Puedes cambiar de pantalla: la lectura continúa.</p>
+          <p className="text-xl font-bold">Lectura inteligente en curso…</p>
+          <p className="text-sm text-[#b9c9dc]">Estamos reconociendo los datos de tu captura. Puedes cambiar de pantalla.</p>
         </div>
         <p aria-hidden className="num text-2xl font-semibold text-[#2fe0c8]">{segundos}s</p>
       </div>
