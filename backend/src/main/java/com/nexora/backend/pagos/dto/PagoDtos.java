@@ -23,7 +23,22 @@ public final class PagoDtos {
             BigDecimal totalPendiente,
             boolean pagada,
             /** Último día sin nuevos cargos de mora por un abono previo que redujo la cuota, o null. */
-            LocalDate pausaMoraHasta) { }
+            LocalDate pausaMoraHasta,
+            /** Mora generada desde el vencimiento y la parte ya pagada: moraPendiente = moraDevengada − moraPagada. */
+            BigDecimal moraDevengada,
+            BigDecimal moraPagada,
+            /** De dónde sale la mora, del tramo más antiguo al más reciente (vacío si no hay atraso). */
+            List<TramoMora> tramosMora) { }
+
+    /** Días seguidos con el mismo saldo base: «del 6 al 9 · 4 días × S/ 1,00 = S/ 4,00». Pausado = sin mora por un abono. */
+    public record TramoMora(
+            LocalDate desde,
+            LocalDate hasta,
+            int dias,
+            BigDecimal saldoBase,
+            BigDecimal cargoDiario,
+            BigDecimal mora,
+            boolean pausado) { }
 
     public record AplicacionVista(
             int cuota,

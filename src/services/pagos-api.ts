@@ -8,6 +8,12 @@ import { PrestamoApiError, type CodigoPrestamo } from './prestamos-api';
 export interface CuotaDeudaApi {
   numero: number; vencimiento: string; importeCuota: number; saldoCuota: number; moraPendiente: number;
   totalPendiente: number; pagada: boolean; pausaMoraHasta: string | null;
+  /** De dónde sale la mora (moraPendiente = moraDevengada − moraPagada). Opcionales: un servidor anterior no los envía. */
+  moraDevengada?: number; moraPagada?: number; tramosMora?: TramoMoraApi[];
+}
+/** Días seguidos con el mismo saldo base: «del 6 al 9 · 4 días × S/ 1.00 = S/ 4.00». Pausado = sin mora por un abono. */
+export interface TramoMoraApi {
+  desde: string; hasta: string; dias: number; saldoBase: number; cargoDiario: number; mora: number; pausado: boolean;
 }
 export interface AplicacionVistaApi {
   cuota: number; vencimiento: string; moraPendienteAntes: number; saldoCuotaAntes: number; aMora: number; aCuota: number;
