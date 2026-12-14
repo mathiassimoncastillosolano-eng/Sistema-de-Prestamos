@@ -7,7 +7,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Skeleton } from '@/components/ui/skeleton';
 import { AvisoExtrajudicial, clienteEsExtrajudicial, esRechazoExtrajudicial } from '@/features/loans/extrajudicial';
 import { codigoPrestamo } from '@/features/loans/loan-utils';
-import { lecturasStore, useLecturas, type Lectura } from '@/services/lecturas-store';
+import { lecturasStore, useLecturas, useRechazos, type Lectura } from '@/services/lecturas-store';
 import { nuevaClave, pagosApi, type VerificacionVoucherApi, type VoucherAsociadoApi } from '@/services/pagos-api';
 import { PrestamoApiError, prestamosApi, type PrestamoDetalleApi } from '@/services/prestamos-api';
 import { TarjetaLectura } from './tarjeta-lectura';
@@ -15,6 +15,7 @@ import { LecturaEnCurso } from './voucher-en-curso';
 import { ErrorLectura } from './voucher-estados';
 import { Historial } from './voucher-historial';
 import { Pasos } from './voucher-pasos';
+import { EvidenciaRepetida } from './voucher-repetida';
 import { BarraVerificacion, PagoAsociado, ResultadoVerificacion } from './voucher-verificacion';
 import { VisorDocumento } from './voucher-visor';
 import { ZonaCarga } from './voucher-zona-carga';
@@ -58,6 +59,7 @@ function FlujoVoucher({ id }: { id: string }) {
   const [ocupado, setOcupado] = useState<'verificando' | 'asociando' | null>(null);
   const clave = useRef(nuevaClave());
   const todas = useLecturas();
+  const rechazos = useRechazos().filter((r) => r.prestamoId === id);
   const lista = todas.filter((l) => l.prestamoId === id);
   const activa = lista.find((l) => l.id === elegida) ?? lista[0];
 
@@ -151,6 +153,7 @@ function FlujoVoucher({ id }: { id: string }) {
       </p>
 
       <Pasos actual={paso} />
+      <EvidenciaRepetida rechazos={rechazos} />
       {aviso && <p role="alert" className="mb-5 rounded-control bg-danger-soft p-3 text-sm font-medium text-danger-ink">{aviso}</p>}
 
       {fase.tipo === 'asociado' && <PagoAsociado r={fase.r} prestamoId={id} />}
