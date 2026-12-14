@@ -33,14 +33,17 @@ public class LecturaVoucherServicio {
     private final LectorVoucherOpenAI lector;
     private final FirmaVoucher firma;
     private final Clock reloj;
+    private final VoucherOperacionRepositorio operaciones;
 
     public LecturaVoucherServicio(PagoRepositorio pagosRepo, PrestamoConsultaServicio consultas, LectorVoucherOpenAI lector,
-                                  FirmaVoucher firma, Clock reloj) {
+                                  FirmaVoucher firma, Clock reloj,
+                                  VoucherOperacionRepositorio operaciones) {
         this.pagosRepo = pagosRepo;
         this.consultas = consultas;
         this.lector = lector;
         this.firma = firma;
         this.reloj = reloj;
+        this.operaciones = operaciones;
     }
 
     public LecturaSellada leer(Perfil asesor, UUID prestamoId, byte[] contenido) {
@@ -51,10 +54,18 @@ public class LecturaVoucherServicio {
             throw EstadoClienteServicio.rechazoExtrajudicial();
         }
         String tipo = ArchivoVoucher.tipoValidado(contenido);
-        LecturaVoucher lectura = lector.leer(contenido, tipo);
         String huella = ArchivoVoucher.sha256(contenido);
+        // El mismo archivo (aunque cambie de nombre) no se vuelve a leer: se rechaza al instante.
+        operaciones.usoPorArchivo(huella).ifPresent(comprobante -> {
+            throw repetida("Esta captura ya respalda el pago " + comprobante + ": no se puede usar otra vez.");
+        });
+        LecturaVoucher lectura = lector.leer(contenido, tipo);
         String sello = firma.sellar(new Sellos.Lectura(Sellos.LECTURA, reloj.millis() + VIGENCIA.toMillis(), prestamoId, asesor.getId(),
                 huella, lectura));
         return new LecturaSellada(lectura, huella, RevisionLectura.faltantes(lectura), sello);
+    }
+
+    private static PrestamoException repetida(String mensaje) {
+        return new PrestamoException(Codigo.VOUCHER_DUPLICADO, mensaje);
     }
 }

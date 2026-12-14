@@ -28,8 +28,9 @@ class LecturaVoucherServicioTest {
     private final PagoRepositorio pagos = mock(PagoRepositorio.class);
     private final PrestamoConsultaServicio consultas = mock(PrestamoConsultaServicio.class);
     private final LectorVoucherOpenAI ia = mock(LectorVoucherOpenAI.class);
+    private final VoucherOperacionRepositorio operaciones = mock(VoucherOperacionRepositorio.class);
     private final FirmaVoucher firma = new FirmaVoucher(VoucherPrueba.RELOJ, new byte[32]);
-    private final LecturaVoucherServicio servicio = new LecturaVoucherServicio(pagos, consultas, ia, firma, VoucherPrueba.RELOJ);
+    private final LecturaVoucherServicio servicio = new LecturaVoucherServicio(pagos, consultas, ia, firma, VoucherPrueba.RELOJ, operaciones);
 
     @BeforeEach
     void preparar() {
