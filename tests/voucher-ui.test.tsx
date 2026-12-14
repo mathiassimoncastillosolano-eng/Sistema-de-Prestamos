@@ -256,6 +256,21 @@ describe('Pago con voucher', () => {
     expect(screen.queryByRole('button', { name: 'Quitar yape.png' })).not.toBeInTheDocument();
   });
 
+  it('muestra la pantalla de proceso al verificar y al asociar, y la retira al terminar', async () => {
+    montar();
+    const u = userEvent.setup();
+    await adjuntar(u, 'uno.png', 'dos.png');
+    await screen.findByText('2 capturas leídas');
+    await u.click(await botonVerificar());
+    expect(await screen.findByRole('dialog', { name: 'Verificando con NotiPagos' })).toBeInTheDocument();
+    await u.click(await screen.findByRole('button', { name: 'Asociar pago' }, { timeout: 3000 }));
+    expect(screen.queryByRole('dialog', { name: 'Verificando con NotiPagos' })).not.toBeInTheDocument();
+    await u.click(await screen.findByRole('button', { name: 'Sí, asociar pago' }));
+    expect(await screen.findByRole('dialog', { name: 'Asociando el pago' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Pago asociado' }, { timeout: 3000 })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Asociando el pago' })).not.toBeInTheDocument();
+  });
+
   it('las capturas se borran al cambiar de sesión', () => {
     vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})));
     lecturasStore.usarSesion('a');
