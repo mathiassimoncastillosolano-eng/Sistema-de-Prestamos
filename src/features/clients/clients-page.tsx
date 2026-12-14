@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
+import { Revela } from '@/components/ui/revela';
 import { Segmented } from '@/components/ui/segmented';
 import { listarClientes, type ClienteListado } from '@/services/clientes-api';
 import type { TipoCliente } from '@/types';
@@ -109,17 +110,17 @@ export default function ClientsPage() {
 
   return (
     <>
-      <PageHeader title="Clientes" description="Consulta los clientes registrados en la base de datos." />
+      <Revela i={0}><PageHeader title="Clientes" description="Consulta los clientes registrados en la base de datos." /></Revela>
 
-      <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center">
+      <Revela i={1} className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center">
         <div className="w-full lg:max-w-sm">
           <Input type="search" aria-label="Buscar clientes" placeholder="Buscar por nombre o documento" prefix={<Search className="size-4" />} value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
         <Segmented aria-label="Tipo de cliente" value={tipo} onValueChange={setTipo} options={[{ value: 'todos', label: 'Todos' }, { value: 'DNI', label: 'DNI' }, { value: 'RUC 10', label: 'RUC 10' }, { value: 'RUC 20', label: 'RUC 20' }]} />
         <Button className="lg:ml-auto" onClick={() => setRegistrar(true)}><Plus className="size-4" />Registrar cliente</Button>
-      </div>
+      </Revela>
 
-      <Card className="overflow-hidden">
+      <Revela i={2}><Card className="overflow-hidden">
         {error ? (
           <div className="space-y-3 p-5" role="alert">
             <p>{error}</p>
@@ -143,7 +144,7 @@ export default function ClientsPage() {
               : <EmptyState icon={Users} title="Aún no hay clientes" description="No hay clientes registrados en la base de datos." />}
           />
         )}
-      </Card>
+      </Card></Revela>
       <ClientFormSheet open={registrar} onOpenChange={setRegistrar} />
     </>
   );
