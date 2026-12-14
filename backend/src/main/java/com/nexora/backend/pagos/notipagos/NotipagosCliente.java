@@ -24,11 +24,12 @@ import java.util.Map;
 
 /**
  * Cliente HTTP del contrato publicado de NotiPagos (versión 2026-11-16): UNA consulta bajo demanda,
- * {@code GET pagos/verificar.php}. Solo responde si una operación de Yape existe; no mueve dinero. No usa webhooks, widget,
+ * {@code GET pagos/verificar.php}. Solo responde si una operación recibida existe; no mueve dinero. No usa webhooks, widget,
  * list.php ni sincronización. La llave viaja solo en la cabecera Authorization y jamás en logs, errores ni resultados.
  *
- * <p>Parámetros enviados: monto, codigo, tipo, minutos, tolerancia=0 y, si está configurado, empresa_id. La tolerancia de
- * monto es siempre 0: la de ±2 minutos en la hora se aplica después, al comparar con la captura.
+ * <p>Parámetros enviados: monto (el único obligatorio del contrato), minutos, tolerancia=0, empresa_id si está configurado y,
+ * solo cuando se conoce el código de seguridad de un Yape, codigo y tipo. Sin código (Plin, apps de bancos) se busca por monto
+ * en todos los medios. La tolerancia de monto es siempre 0: la de ±2 minutos en la hora se aplica al comparar con la captura.
  */
 public final class NotipagosCliente implements ConsultaNotipagos {
 
@@ -76,8 +77,7 @@ public final class NotipagosCliente implements ConsultaNotipagos {
         }
         int minutos = Math.max(1, Math.min(1440, minutosAtras));
         String query = "monto=" + enc(monto.setScale(2, RoundingMode.UNNECESSARY).toPlainString())
-                + "&codigo=" + enc(codigo)
-                + "&tipo=" + enc(cfg.tipoYape())
+                + (codigo != null ? "&codigo=" + enc(codigo) + "&tipo=" + enc(cfg.tipoYape()) : "")
                 + (cfg.empresaId() != null ? "&empresa_id=" + enc(cfg.empresaId()) : "")
                 + "&minutos=" + minutos
                 + "&tolerancia=0";
@@ -189,9 +189,11 @@ public final class NotipagosCliente implements ConsultaNotipagos {
         String id = texto(m.get("id"));
         String hash = m.get("hash_unico") instanceof String h && !h.isBlank() ? h : null;
         BigDecimal monto = importe(m.get("monto"));
-        // El código DEBE llegar como texto de tres dígitos: un número perdería los ceros iniciales y no sería comparable.
-        String codigo = m.get("codigo_seg") instanceof String cs && cs.matches("[0-9]{3}") ? cs : null;
-        if ((id == null && hash == null) || monto == null || codigo == null) {
+        // Solo los Yape traen código. Si llega, DEBE ser texto de tres dígitos: un número perdería los ceros iniciales.
+        Object cs = m.get("codigo_seg");
+        boolean sinCodigo = cs == null || cs instanceof String t && t.isBlank();
+        String codigo = cs instanceof String t && t.matches("[0-9]{3}") ? t : null;
+        if ((id == null && hash == null) || monto == null || (!sinCodigo && codigo == null)) {
             return null;
         }
         String remitente = m.get("remitente") instanceof String r && !r.isBlank() ? r : null;
