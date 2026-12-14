@@ -244,7 +244,7 @@ public class PagoServicio {
             }
         }
 
-        // Política de mora de las operaciones NUEVAS (vigencia explícita en la base): sin pausa mensual por abono parcial.
+        // Política de mora de las operaciones NUEVAS: la que indica politicas_mora para hoy (vigente: pausa mensual por abono).
         PagoRepositorio.Politica politica = repositorio.politicaVigente(hoy);
         Resultado r = aplicarONegocio(cuotas, importe, efectiva, hasta, politica.pausaMensual());
         boolean simulado = o.medios().stream().anyMatch(m -> "SIMULADA".equals(m.procedencia()));

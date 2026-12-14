@@ -9,7 +9,7 @@ Alcance: app privada de trabajadores. El cliente paga desde su Yape; el asesor i
 El modo es estable por proceso: cambiarlo exige reiniciar. No hay fallback automático a simulación.
 
 ## Migración
-`backend/sql/2026-12-09-yape-notipagos-evidencia-y-abonos.sql` (idempotente, aditiva). ENTREGADA, NO APLICADA a la base real. Probada en PostgreSQL 16 local con esquema reducido. Mora V2 (sin pausa mensual) rige desde 2026-12-09: es decisión de negocio, ajustable en `politicas_mora` antes de aplicar.
+`backend/sql/2026-12-09-yape-notipagos-evidencia-y-abonos.sql` (idempotente, aditiva). Aplicada en la base compartida. Política de mora vigente: PAUSA_MENSUAL_V1 (un abono que reduce la cuota pausa la mora hasta fin de mes). SIN_PAUSA_V2 queda desactivada con `vigente_desde = 2999-12-31` en `politicas_mora`.
 
 ## Puesta en marcha controlada
 1. Respaldar la BD y aplicar la migración. 2. Configurar receptor por agencia (teléfono/titular) y la referencia de llave. 3. Piloto con una agencia y montos pequeños. 4. Rollback: poner YAPE_VERIFICATION_MODE=SIMULADO y reiniciar; las tablas nuevas son aditivas.
