@@ -1,4 +1,4 @@
-import { ShieldCheck, TriangleAlert } from 'lucide-react';
+import { Link2, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { PageHeader } from '@/components/layout/page-header';
@@ -122,7 +122,7 @@ function FlujoVoucher({ id }: { id: string }) {
     setAviso(null);
     setOcupado('asociando');
     try {
-      const r = await pagosApi.asociarVoucher(id, resultado.v.sello, clave.current);
+      const r = await conPausa(pagosApi.asociarVoucher(id, resultado.v.sello, clave.current));
       lecturasStore.vaciar(id);
       setFase({ tipo: 'asociado', r });
     } catch (e) {
@@ -166,6 +166,9 @@ function FlujoVoucher({ id }: { id: string }) {
       <PantallaProceso abierto={ocupado === 'verificando'} icono={ShieldCheck} titulo="Verificando con NotiPagos"
         detalle={leidas.length === 1 ? 'Buscamos tu Yape entre las notificaciones de la empresa.' : `Buscamos tus ${leidas.length} Yape entre las notificaciones de la empresa.`}
         importe={money(total)} puntos={['Monto exacto del Yape', 'Código de seguridad', 'Fecha y hora de la operación', 'Que no respalde otro pago']} />
+      <PantallaProceso abierto={ocupado === 'asociando'} icono={Link2} titulo="Asociando el pago"
+        detalle="Un momento: no cierres esta pantalla." importe={money(resultado?.v.resumen?.importeAplicado ?? 0)}
+        puntos={['Registrando el pago', 'Actualizando la deuda', 'Generando el comprobante']} />
       {aviso && <p role="alert" className="mb-5 rounded-control bg-danger-soft p-3 text-sm font-medium text-danger-ink">{aviso}</p>}
 
       {fase.tipo === 'asociado' && <PagoAsociado r={fase.r} prestamoId={id} />}
