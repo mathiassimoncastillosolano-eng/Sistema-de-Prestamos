@@ -398,6 +398,16 @@ class PagoVoucherServicioTest {
     }
 
     @Test
+    void si_el_mismo_yape_se_registra_a_la_vez_en_otro_pago_se_rechaza_sin_error_generico() {
+        String sello = selloAsociacion(PRESTAMO);
+        when(pagos.registrar(any())).thenThrow(new DuplicateKeyException("pago_medios_referencia_uq"));
+        var e = assertThrows(PrestamoException.class,
+                () -> servicio().asociar(asesor, PRESTAMO, new SolicitudAsociacion(sello, "clave-voucher-1")));
+        assertEquals(Codigo.VOUCHER_DUPLICADO, e.getCodigo());
+        verify(operaciones, never()).insertar(any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
     void si_la_deuda_cambio_desde_la_verificacion_hay_que_verificar_otra_vez() {
         String sello = selloAsociacion(PRESTAMO);
         when(pagos.deudaTotal(eq(PRESTAMO), any())).thenReturn(new BigDecimal("50.00"));

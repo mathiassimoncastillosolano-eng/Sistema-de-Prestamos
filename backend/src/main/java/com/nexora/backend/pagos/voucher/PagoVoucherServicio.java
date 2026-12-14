@@ -370,8 +370,15 @@ public class PagoVoucherServicio {
                 .map(op -> new ComprobantePago.OperacionVoucher(op.fechaHora(), op.monto(), op.importeAplicado(),
                         op.numeroOperacion(), op.remitente()))
                 .toList();
-        PagoRegistrado r = pagos.registrar(new PagoServicio.Orden(prestamoId, asesor, "VOUCHER", efectiva, null, importe,
-                medios, clave, new ComprobantePago.VoucherDatos(enComprobante), "Pago con voucher: Yape verificado en NotiPagos"));
+        PagoRegistrado r;
+        try {
+            r = pagos.registrar(new PagoServicio.Orden(prestamoId, asesor, "VOUCHER", efectiva, null, importe,
+                    medios, clave, new ComprobantePago.VoucherDatos(enComprobante), "Pago con voucher: Yape verificado en NotiPagos"));
+        } catch (DuplicateKeyException e) {
+            // Otro asesor registró el mismo Yape entretanto: la base rechaza su referencia repetida en pago_medios.
+            throw new PrestamoException(Codigo.VOUCHER_DUPLICADO,
+                    "Uno de estos Yape acaba de asociarse a otro pago. No se registró nada: verifica otra vez.");
+        }
 
         if (!r.repetido()) {
             Map<String, UUID> medioPorReferencia = operaciones.mediosPorReferencia(r.pagoId());
