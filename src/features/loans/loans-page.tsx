@@ -49,7 +49,8 @@ function Campo({ titulo, children, className }: { titulo: string; children: Reac
 }
 
 /**
- * Cartera de préstamos. Vista inicial: la sucursal del asesor, todos sus asesores, el mes en curso y todos los morosos.
+ * Cartera de préstamos. Vista inicial: la sucursal del asesor, todos sus asesores, las cuotas sin pagar del mes en curso y
+ * todos los morosos (si ya pagó la cuota del mes, el préstamo no aparece hasta que se busca).
  * Nada se esconde sin avisar: arriba siempre se lee qué sucursal y período se ven y cuántos préstamos quedan fuera, y
  * «Todos los préstamos» muestra también pagados, futuros y extrajudiciales. El período filtra VENCIMIENTOS, no la fecha en
  * que se creó el préstamo. Ver otra sucursal es solo consulta: cobrar y registrar vouchers exige ser asesor de esa sucursal.

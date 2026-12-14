@@ -96,8 +96,9 @@ public class PrestamoConsultaServicio {
      * acciones que modifican (cobrar, vouchers, registrar préstamos) exigen ser asesor de la sucursal del préstamo y se
      * comprueban aparte en el servidor. Consultar otra sucursal no concede permisos de modificación.
      *
-     * <p>Alcance CARTERA (vista inicial): préstamos no cancelados ya iniciados con alguna cuota que vence en el período,
-     * más TODOS los morosos de la sucursal aunque sus vencimientos sean anteriores. Alcance TODOS: sin ninguna exclusión
+     * <p>Alcance CARTERA (vista inicial): préstamos no cancelados ya iniciados con alguna cuota SIN PAGAR que vence en el
+     * período, más TODOS los morosos de la sucursal aunque sus vencimientos sean anteriores. Si ya pagó la cuota del
+     * período, el préstamo no aparece (se encuentra buscándolo o en TODOS). Alcance TODOS: sin ninguna exclusión
      * (pagados, futuros, extrajudiciales). El período filtra VENCIMIENTOS, no la fecha en que se creó el préstamo.
      *
      * <p>{@code estadoTexto} (opcional: Vigente, En mora o Cancelado) filtra por el estado ya calculado del préstamo.
@@ -136,10 +137,15 @@ public class PrestamoConsultaServicio {
             Evaluacion e = EvaluadorCartera.evaluar(c.estado(), cuotas.getOrDefault(c.id(), List.of()),
                     abonos.getOrDefault(c.id(), Map.of()), hoy);
             boolean venceEnPeriodo = e.cuotas().stream().anyMatch(q -> YearMonth.from(q.fechaVencimiento()).equals(periodo));
-            // Un cancelado nunca está en mora: solo entra en «Del período» si se pidió ese estado y venció en el período.
-            boolean enCartera = (pedidoCancelado || !EvaluadorCartera.PRESTAMO_CANCELADO.equals(e.estado()))
-                    && !c.fechaDesembolso().isAfter(hoy)
-                    && (venceEnPeriodo || e.cuotasVencidas() > 0);
+            // Cuota por cobrar del período: vence en el período y aún no está pagada (un abono parcial no la paga).
+            boolean porCobrarEnPeriodo = e.cuotas().stream().anyMatch(q -> !EvaluadorCartera.CUOTA_PAGADA.equals(q.estado())
+                    && YearMonth.from(q.fechaVencimiento()).equals(periodo));
+            // Un cancelado solo entra si se pidió ese estado y venció en el período. Los demás entran si tienen una cuota
+            // por cobrar del período o son morosos: pagada la cuota del mes, el préstamo sale de la vista inicial.
+            boolean enCartera = !c.fechaDesembolso().isAfter(hoy)
+                    && (EvaluadorCartera.PRESTAMO_CANCELADO.equals(e.estado())
+                            ? pedidoCancelado && venceEnPeriodo
+                            : porCobrarEnPeriodo || e.cuotasVencidas() > 0);
             boolean propio = c.asesorId().equals(perfil.getId());
             if (soloMios && !propio) {
                 continue;

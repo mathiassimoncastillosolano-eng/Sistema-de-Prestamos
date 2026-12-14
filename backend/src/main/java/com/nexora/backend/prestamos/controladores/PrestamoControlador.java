@@ -65,7 +65,7 @@ public class PrestamoControlador {
 
     /**
      * Cartera por sucursal y período. Sin parámetros: la sucursal del usuario, el mes actual (America/Lima), alcance CARTERA
-     * (vencimientos del mes + todos los morosos) y SIN «solo mis préstamos». {@code estado} (Vigente, En mora, Cancelado) filtra 
+     * (cuotas sin pagar que vencen en el mes + todos los morosos) y SIN «solo mis préstamos». {@code estado} (Vigente, En mora, Cancelado) filtra 
      * por el estado calculado del préstamo.
      */
     @GetMapping

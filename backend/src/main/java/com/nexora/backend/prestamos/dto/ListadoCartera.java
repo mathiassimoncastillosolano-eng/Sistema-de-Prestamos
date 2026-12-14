@@ -15,7 +15,7 @@ public record ListadoCartera(
         String agenciaNombre,
         /** yyyy-MM del período de vencimientos. Filtrar vencimientos NO es filtrar por mes de creación. */
         String periodo,
-        /** CARTERA (vencimientos del período + morosos) | TODOS (incluye pagados, futuros y extrajudiciales). */
+        /** CARTERA (cuotas sin pagar que vencen en el período + morosos) | TODOS (incluye pagados, futuros y extrajudiciales). */
         String alcance,
         boolean soloMios,
         /** Fecha de negocio con la que se evaluó todo (America/Lima). */
