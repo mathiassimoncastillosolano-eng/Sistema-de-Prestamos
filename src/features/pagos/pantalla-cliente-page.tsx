@@ -3,8 +3,7 @@ import { useEffect, useState } from 'react';
 import { BRAND } from '@/lib/config';
 import { money } from '@/lib/format';
 import { escuchar, type EstadoPantallaCliente } from './canal-cliente';
-import { QrDemo } from './piezas';
-import { QrReal } from './yape-panel';
+import { QrReal } from './qr-real';
 
 /**
  * Pantalla que mira el cliente (segundo monitor o laptop volteada). Es solo de lectura: todo lo decide la pantalla del
@@ -50,10 +49,8 @@ function Esperando({ estado }: { estado: EstadoPantallaCliente }) {
         <p className="mt-8 flex items-center gap-3 text-xl font-medium"><Instruccion estado={estado} /></p>
       </div>
       <div className="flex justify-center">
-        {estado.medio === 'MERCADOPAGO' && estado.qrTexto ? (
+        {(estado.medio === 'MERCADOPAGO' || estado.medio === 'YAPE') && estado.qrTexto ? (
           <QrReal texto={estado.qrTexto} className="size-80" />
-        ) : estado.medio === 'YAPE' ? (
-          estado.qrTexto ? <QrReal texto={estado.qrTexto} className="size-80" /> : <div className="w-72 [&>div]:w-full"><QrDemo semilla={`${estado.cliente}-${estado.falta}`} /></div>
         ) : (
           <IconoMedio medio={estado.medio} />
         )}
@@ -64,7 +61,9 @@ function Esperando({ estado }: { estado: EstadoPantallaCliente }) {
 
 function Instruccion({ estado }: { estado: EstadoPantallaCliente }) {
   switch (estado.medio) {
-    case 'YAPE': return <>Escanee el QR con Yape, Plin o la app de su banco y escriba {money(estado.falta)}.</>;
+    case 'YAPE': return estado.qrTexto
+      ? <>Escanee el QR con Yape. El monto ya está puesto.</>
+      : <>Su asesor está generando el QR de pago.</>;
     case 'MERCADOPAGO': return estado.qrTexto
       ? <>Escanee el QR con la cámara de su celular y pague con tarjeta o Yape. El monto ya está puesto.</>
       : <>Su asesor está generando el QR de pago.</>;

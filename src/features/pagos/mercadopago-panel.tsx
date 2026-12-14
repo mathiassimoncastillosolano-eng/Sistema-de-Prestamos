@@ -6,7 +6,7 @@ import { NumericInput } from '@/components/ui/numeric-input';
 import { money } from '@/lib/format';
 import { PrestamoApiError } from '@/services/prestamos-api';
 import { pagosApi, type CobroApi } from '@/services/pagos-api';
-import { QrReal } from './yape-panel';
+import { QrReal } from './qr-real';
 
 /** Cada cuánto se le pregunta a Mercado Pago si ya llegó el pago, mientras el QR está en pantalla. */
 const REVISAR_CADA_MS = 5000;

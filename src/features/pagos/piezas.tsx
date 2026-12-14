@@ -1,4 +1,4 @@
-import { Download, FlaskConical, ReceiptText } from 'lucide-react';
+import { Download, FlaskConical, ReceiptText, ShieldCheck } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
@@ -7,7 +7,18 @@ import { fecha } from '@/lib/dates';
 import { money } from '@/lib/format';
 import { descargarComprobantePdf, leerComprobante } from '@/lib/pdf-comprobante';
 import { cn } from '@/lib/utils';
-import { pagosApi, type AplicacionVistaApi, type PagoRegistradoApi } from '@/services/pagos-api';
+import { pagosApi, type AplicacionVistaApi, type ComponenteApi, type PagoRegistradoApi } from '@/services/pagos-api';
+
+/** De dónde viene cada operación digital del cobro: Mercado Pago, el POS de la agencia o una simulación. */
+export function EtiquetaProcedencia({ c }: { c: ComponenteApi }) {
+  if (c.procedencia === 'MERCADOPAGO') {
+    return <span className="inline-flex items-center gap-1 rounded-full border border-success/40 bg-success-soft px-2 py-0.5 text-xs font-medium text-success-ink"><ShieldCheck className="size-3" aria-hidden />Aprobado por Mercado Pago</span>;
+  }
+  if (c.procedencia === 'POS') {
+    return <span className="inline-flex items-center rounded-full border border-line px-2 py-0.5 text-xs font-medium text-ink-muted">POS de la agencia</span>;
+  }
+  return <span className="inline-flex items-center rounded-full border border-warning/40 bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning-ink">Simulado</span>;
+}
 
 /** Aviso permanente de que ningún cobro es real. Siempre visible en los flujos de pago. */
 export function AvisoSimulacion({ className, children }: { className?: string; children?: ReactNode }) {

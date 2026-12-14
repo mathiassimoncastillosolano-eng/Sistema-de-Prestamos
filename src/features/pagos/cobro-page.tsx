@@ -13,13 +13,12 @@ import { toast } from '@/components/ui/toast';
 import { fecha } from '@/lib/dates';
 import { money } from '@/lib/format';
 import { cn } from '@/lib/utils';
-import { pagosApi, nuevaClave, type CobroApi, type ComponenteApi, type PagoRegistradoApi, type VistaPreviaApi, type YapeReceptorApi } from '@/services/pagos-api';
+import { pagosApi, nuevaClave, type CobroApi, type ComponenteApi, type PagoRegistradoApi, type VistaPreviaApi } from '@/services/pagos-api';
 import { PrestamoApiError, prestamosApi, type PrestamoDetalleApi } from '@/services/prestamos-api';
 import { codigoPrestamo } from '@/features/loans/loan-utils';
 import { AvisoExtrajudicial, clienteEsExtrajudicial, esRechazoExtrajudicial } from '@/features/loans/extrajudicial';
-import { AvisoSimulacion, Linea, PagoConfirmado, QrDemo, TablaAplicacion } from './piezas';
+import { AvisoSimulacion, EtiquetaProcedencia, Linea, PagoConfirmado, QrDemo, TablaAplicacion } from './piezas';
 import { SelectorCuotas } from './selector-cuotas';
-import { EtiquetaProcedencia, PanelYape } from './yape-panel';
 import { crearEmisor, type EstadoPantallaCliente } from './canal-cliente';
 import { PanelMercadoPago } from './mercadopago-panel';
 
@@ -71,7 +70,7 @@ function TarjetaComponente({ c, ocupado, onResolver }: { c: ComponenteApi; ocupa
               </div>
             </>
           )}
-          {c.estado === 'CONFIRMADO' && <p className="mt-1 text-xs text-success-ink">{c.procedencia === 'NOTIPAGOS' ? 'Verificado, pendiente de aplicar: guardado, se conserva aunque recargues.' : tarjeta ? 'Voucher aprobado y guardado: se aplica al registrar el cobro.' : c.medio === 'MERCADOPAGO' ? 'Pago aprobado por Mercado Pago: se aplica al registrar el cobro.' : 'Confirmado (simulado) y guardado: se conserva aunque recargues la página.'}</p>}
+          {c.estado === 'CONFIRMADO' && <p className="mt-1 text-xs text-success-ink">{tarjeta ? 'Voucher aprobado y guardado: se aplica al registrar el cobro.' : c.medio === 'MERCADOPAGO' ? 'Pago aprobado por Mercado Pago: se aplica al registrar el cobro.' : 'Confirmado (simulado) y guardado: se conserva aunque recargues la página.'}</p>}
           {(c.estado === 'FALLIDO' || c.estado === 'CANCELADO') && <p className="mt-1 text-xs text-ink-muted">No se aplica a la deuda. Puedes agregar otro componente por el importe que falte.</p>}
         </div>
       </div>
@@ -109,7 +108,6 @@ export default function CobroPage() {
   const [ocupado, setOcupado] = useState(false);
   const [errorAccion, setErrorAccion] = useState<string | null>(null);
   const [resultado, setResultado] = useState<PagoRegistradoApi | null>(null);
-  const [yapeInfo, setYapeInfo] = useState<YapeReceptorApi | null>(null);
   /** «Registrar abono recibido»: el objetivo de esta atención pasa a ser SOLO lo confirmado (no la deuda ni la cuota). */
   const [soloRecibido, setSoloRecibido] = useState(false);
   const [bloqueado, setBloqueado] = useState<PrestamoDetalleApi | null>(null);
@@ -153,22 +151,15 @@ export default function CobroPage() {
   const vuelto = efAplicado > 0 ? r2(Math.max(0, efEntregado - efAplicado)) : 0;
   const entregadoInsuficiente = efAplicado > 0 && efEntregado < efAplicado;
 
-  useEffect(() => {
-    if (!cobro) return;
-    let vigente = true;
-    pagosApi.yapeReceptor(id).then((i) => { if (vigente) setYapeInfo(i); }).catch(() => { if (vigente) setYapeInfo(null); });
-    return () => { vigente = false; };
-  }, [id, cobro?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-
   // Pantalla del cliente: cada cambio del cobro se le envía a la otra ventana.
   const estadoCliente = useMemo<EstadoPantallaCliente | null>(() => {
     if (!prestamo || !(imp > 0)) return null;
     const fase = resultado ? 'REGISTRADO' : diferencia <= 0 ? 'RECIBIDO' : 'ESPERANDO';
     return {
       cliente: prestamo.clienteNombre, agencia: prestamo.agenciaNombre, monto: imp, falta: Math.max(diferencia, 0), medio,
-      qrTexto: medio === 'MERCADOPAGO' ? linkMp : yapeInfo?.qrTexto ?? null, fase, comprobante: resultado?.comprobante ?? null
+      qrTexto: medio === 'MERCADOPAGO' || medio === 'YAPE' ? linkMp : null, fase, comprobante: resultado?.comprobante ?? null
     };
-  }, [prestamo, imp, diferencia, medio, yapeInfo, resultado, linkMp]);
+  }, [prestamo, imp, diferencia, medio, resultado, linkMp]);
   const estadoClienteRef = useRef(estadoCliente);
   estadoClienteRef.current = estadoCliente;
   const emisor = useRef<ReturnType<typeof crearEmisor> | null>(null);
@@ -247,7 +238,7 @@ export default function CobroPage() {
       void accion(async () => { const c = await pagosApi.agregarComponente(cobro.id, 'TARJETA', monto, numeroOperacion); setImporteNuevo(NaN); setNumeroOperacion(''); return c; });
       return;
     }
-    void accion(async () => { const c = await pagosApi.agregarComponente(cobro.id, medio === 'TRANSFERENCIA' ? 'TRANSFERENCIA' : 'YAPE', monto); setImporteNuevo(NaN); return c; });
+    void accion(async () => { const c = await pagosApi.agregarComponente(cobro.id, 'TRANSFERENCIA', monto); setImporteNuevo(NaN); return c; });
   };
 
   const confirmar = async () => {
@@ -341,13 +332,7 @@ export default function CobroPage() {
     <>
       <Revela i={0}><PageHeader back={{ to: `/prestamos/${id}`, label: codigoPrestamo(prestamo.numero) }} title={`Cobro · ${codigoPrestamo(prestamo.numero)}`}
         actions={<Button onClick={abrirPantallaCliente}><MonitorSmartphone className="size-4" aria-hidden />Pantalla del cliente</Button>} /></Revela>
-      {cobro.modoVerificacion === 'REAL' ? (
-        <p role="note" className="mb-6 rounded-control border border-line bg-surface-2/60 px-3 py-2 text-sm text-ink-muted">
-          <b className="font-semibold text-ink">Yape verificado con NotiPagos.</b> {cobro.aviso || 'Es evidencia de notificaciones recibidas: no es conciliación bancaria certificada ni garantía antifraude.'} La transferencia sigue siendo simulada.
-        </p>
-      ) : cobro.modoVerificacion === 'MAL_CONFIGURADO' ? (
-        <p role="alert" className="mb-6 rounded-control border border-danger/40 bg-danger-soft px-3 py-2 text-sm text-danger-ink">La verificación de Yape está mal configurada: no se simula ningún éxito. Avisa al administrador. El efectivo sigue disponible.</p>
-      ) : <AvisoSimulacion className="mb-6" />}
+      <AvisoSimulacion className="mb-6" />
 
       <Revela i={1} role="region" aria-label="Cliente, préstamo y saldo" className="mb-6 grid gap-px overflow-hidden rounded-panel border border-line bg-line shadow-card sm:grid-cols-2 xl:grid-cols-4">
         <div className="min-w-0 bg-surface px-5 py-4"><p className="text-xs font-medium text-ink-muted">Cliente</p><p className="mt-1 truncate text-sm font-semibold text-ink" title={prestamo.clienteNombre}>{prestamo.clienteNombre}</p><p className="num mt-0.5 text-xs text-ink-muted">{prestamo.clienteTipoDocumento} {prestamo.clienteNumeroDocumento}</p></div>
@@ -431,32 +416,7 @@ export default function CobroPage() {
                     <Button size="sm" disabled={diferencia <= 0} onClick={() => { const v = r2(efAplicado + diferencia); setEfectivoAplicado(v); if (!(efEntregado >= v)) setEfectivoEntregado(v); }}>Completar con efectivo ({money(Math.max(diferencia, 0))})</Button>
                   </div>
                 </div>
-              ) : medio === 'YAPE' ? (
-                <div className="space-y-4">
-                  <PanelYape info={yapeInfo} cobro={cobro} maximo={imp > 0 && !soloRecibido ? Math.max(diferencia, 0) : undefined} ocupado={ocupado}
-                    onVerificar={async (v) => {
-                      try {
-                        const r = await pagosApi.verificarYape(cobro.id, v);
-                        setCobro(r.cobro);
-                        return r;
-                      } catch (e) {
-                        // El servidor recalculó el estado al verificar: si ya es extrajudicial, la pantalla se recarga con el aviso.
-                        if (esRechazoExtrajudicial(e)) setIntento((n) => n + 1);
-                        throw e;
-                      }
-                    }} />
-                  {(cobro.modoVerificacion ?? yapeInfo?.modo ?? 'SIMULADO') === 'SIMULADO' && (
-                    <details className="rounded-control border border-line px-3 py-2 text-sm">
-                      <summary className="cursor-pointer font-medium text-ink-muted">Agregar un Yape simulado sin verificar (solo pruebas)</summary>
-                      <div className="mt-3 flex flex-wrap items-end gap-3">
-                        <div className="w-full sm:w-56"><Field label="Importe"><NumericInput value={importeNuevo} onValueChange={setImporteNuevo} decimals={2} maxIntegerDigits={6} prefix="S/" placeholder="0.00" /></Field></div>
-                        <Button variant="primary" disabled={ocupado} onClick={agregar}><Plus className="size-4" aria-hidden />Agregar Yape simulado</Button>
-                        <p className="basis-full text-xs text-ink-muted">Simulación: no realiza un cobro real. El QR y la referencia son ficticios y no apuntan a ninguna cuenta.</p>
-                      </div>
-                    </details>
-                  )}
-                </div>
-              ) : medio === 'MERCADOPAGO' ? (
+              ) : medio === 'YAPE' || medio === 'MERCADOPAGO' ? (
                 <PanelMercadoPago cobro={cobro} falta={Math.max(diferencia, 0)} link={linkMp} ocupado={ocupado} onLink={setLinkMp} onCobro={setCobro} />
               ) : medio === 'TARJETA' ? (
                 <div className="flex flex-wrap items-end gap-3">

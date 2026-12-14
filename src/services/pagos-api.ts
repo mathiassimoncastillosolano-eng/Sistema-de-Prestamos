@@ -19,30 +19,16 @@ export interface VistaPreviaApi {
 }
 
 export type EstadoComponente = 'EN_ESPERA' | 'CONFIRMADO' | 'CANCELADO' | 'FALLIDO';
-/** Datos mínimos de una evidencia verificada. fechaNotif NO es hora bancaria certificada; remitente puede ser parcial. */
-export interface EvidenciaApi {
-  modo: 'SIMULADO' | 'REAL'; remitente: string | null; receptor: string | null; fechaNotif: string | null;
-  recibidoProveedor: string | null; registradoLocal: string; estado: 'RESERVADA' | 'CONSUMIDA';
-}
-export type ModoVerificacion = 'SIMULADO' | 'REAL' | 'MAL_CONFIGURADO';
 export interface ComponenteApi {
   id: string; medio: 'YAPE' | 'TRANSFERENCIA' | 'TARJETA' | 'MERCADOPAGO'; importe: number; referencia: string; estado: EstadoComponente;
   creadoEn: string; resueltoEn: string | null; qrDemostracion: string | null;
   /** Procedencia propia del componente (nunca heredada del cobro). */
-  procedencia?: 'SIMULADA' | 'NOTIPAGOS' | 'POS' | 'MERCADOPAGO'; evidencia?: EvidenciaApi | null;
+  procedencia?: 'SIMULADA' | 'POS' | 'MERCADOPAGO';
 }
 export interface CobroApi {
   id: string; prestamoId: string; estado: 'ABIERTO' | 'CONFIRMADO' | 'CANCELADO'; pagoId: string | null;
   componentes: ComponenteApi[]; totalConfirmado: number; totalEnEspera: number; simulado: boolean; aviso: string;
-  procedenciaGeneral?: 'REAL' | 'SIMULADA' | 'MIXTA' | 'SIN_DIGITAL'; modoVerificacion?: ModoVerificacion;
-}
-export interface YapeReceptorApi {
-  modo: ModoVerificacion; motivo: string; receptor: string | null; titularConfigurado: string | null; qrReal: boolean;
-  qrTexto: string | null; puedeVerificar: boolean; aviso: string;
-}
-export type ResultadoVerificacion = 'VERIFICADO' | 'NO_ENCONTRADO' | 'VARIOS' | 'RECEPTOR_NO_AUTORIZADO' | 'YA_UTILIZADO' | 'EN_CURSO' | 'ERROR';
-export interface VerificacionYapeApi {
-  resultado: ResultadoVerificacion; codigo: string; mensaje: string; esperaSegundos: number | null; cobro: CobroApi;
+  procedenciaGeneral?: 'REAL' | 'SIMULADA' | 'MIXTA' | 'SIN_DIGITAL';
 }
 export interface PagoRegistradoApi {
   pagoId: string; numero: number; comprobante: string; repetido: boolean; fechaEfectiva: string; importeAplicado: number; saldoPendiente: number;
@@ -131,7 +117,7 @@ export const pagosApi = {
 
   abrirCobro: (prestamoId: string) => llamar<CobroApi>(`/prestamos/${e(prestamoId)}/cobros`, { method: 'POST', body: {} }),
   /** numeroOperacion: solo para TARJETA, el número que imprime el POS en el voucher. */
-  agregarComponente: (cobroId: string, medio: 'YAPE' | 'TRANSFERENCIA' | 'TARJETA', importe: number, numeroOperacion?: string) =>
+  agregarComponente: (cobroId: string, medio: 'TRANSFERENCIA' | 'TARJETA', importe: number, numeroOperacion?: string) =>
     llamar<CobroApi>(`/cobros/${e(cobroId)}/componentes`, { method: 'POST', body: { medio, importe, numeroOperacion } }),
   /** Link de pago de Mercado Pago por un monto fijo; el frontend lo muestra como QR. */
   crearLinkMercadoPago: (cobroId: string, monto: number) =>
@@ -140,11 +126,6 @@ export const pagosApi = {
   revisarMercadoPago: (cobroId: string) => llamar<CobroApi>(`/cobros/${e(cobroId)}/mercadopago/revisar`, { method: 'POST', body: {} }),
   resolverComponente: (cobroId: string, componenteId: string, resultado: 'CONFIRMADO' | 'CANCELADO' | 'FALLIDO') =>
     llamar<CobroApi>(`/cobros/${e(cobroId)}/componentes/${e(componenteId)}/resolver`, { method: 'POST', body: { resultado } }),
-  /** Receptor/QR y modo de verificación Yape del préstamo (el servidor decide; el navegador solo lo muestra). */
-  yapeReceptor: (prestamoId: string) => llamar<YapeReceptorApi>(`/prestamos/${e(prestamoId)}/yape`, { method: 'GET' }),
-  /** Verifica UN Yape. POST con CSRF: monto y código nunca viajan en una URL. No aplica nada a la deuda. */
-  verificarYape: (cobroId: string, s: { monto: number; codigo: string; minutosAprox?: number }) =>
-    llamar<VerificacionYapeApi>(`/cobros/${e(cobroId)}/yape/verificar`, { method: 'POST', body: s }),
   cancelarCobro: (cobroId: string) => llamar<CobroApi>(`/cobros/${e(cobroId)}/cancelar`, { method: 'POST', body: {} }),
   confirmarCobro: (cobroId: string, s: ConfirmarCobroApi) => llamar<PagoRegistradoApi>(`/cobros/${e(cobroId)}/confirmar`, { method: 'POST', body: s }),
 

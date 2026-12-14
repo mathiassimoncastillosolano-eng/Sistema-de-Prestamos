@@ -1,4 +1,5 @@
-/* Pantalla de cobro: efectivo con vuelto, Yape simulado pendiente que bloquea la confirmación y doble clic.
+/* Pantalla de cobro: efectivo con vuelto, transferencia simulada pendiente que bloquea la confirmación, Yape con QR de
+   Mercado Pago y doble clic.
    Usa el servidor falso a nivel de fetch con las rutas de pagos en memoria (no prueba la base real). */
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -39,7 +40,7 @@ function montar() {
     if (ruta === `/api/prestamos/${DETALLE.id}/cobros` && metodo === 'POST') return json(200, estadoCobro());
     if (ruta === `/api/cobros/${COBRO_ID}/componentes` && metodo === 'POST') {
       const tarjeta = cuerpo.medio === 'TARJETA';
-      componentes = [...componentes, { id: 'k1', medio: cuerpo.medio, importe: cuerpo.importe, referencia: tarjeta ? cuerpo.numeroOperacion : 'SIM-YAPE-ABCD1234', estado: 'EN_ESPERA', creadoEn: '2026-10-18T10:00:00-05:00', resueltoEn: null, qrDemostracion: tarjeta ? null : 'SIMULACION-NO-COBRA|SIM-YAPE-ABCD1234|S/ 100.00', procedencia: tarjeta ? 'POS' : 'SIMULADA' }];
+      componentes = [...componentes, { id: 'k1', medio: cuerpo.medio, importe: cuerpo.importe, referencia: tarjeta ? cuerpo.numeroOperacion : 'SIM-TRF-ABCD1234', estado: 'EN_ESPERA', creadoEn: '2026-10-18T10:00:00-05:00', resueltoEn: null, qrDemostracion: null, procedencia: tarjeta ? 'POS' : 'SIMULADA' }];
       return json(200, estadoCobro());
     }
     if (ruta === `/api/cobros/${COBRO_ID}/componentes/k1/resolver`) {
@@ -69,7 +70,7 @@ function montar() {
 
 const campo = (n: RegExp | string) => screen.getByLabelText(n);
 
-describe('Cobro · efectivo, Yape simulado y doble clic', () => {
+describe('Cobro · efectivo, transferencia simulada y doble clic', () => {
   beforeEach(() => { window.location.hash = ''; });
 
   it('efectivo: aplica 75 con 100 recibidos → vuelto 25 que no amortiza; confirmar envía una sola vez aunque se haga doble clic', async () => {
@@ -91,16 +92,15 @@ describe('Cobro · efectivo, Yape simulado y doble clic', () => {
     expect(confirmar.mock.calls[0][0].claveIdempotencia).toBeTruthy();
   });
 
-  it('Yape en espera NO cuenta como confirmado: bloquea «Confirmar pago» hasta simular la confirmación', async () => {
+  it('una transferencia en espera NO cuenta como confirmada: bloquea «Confirmar pago» hasta simular la confirmación', async () => {
     const { confirmar } = montar();
     const u = userEvent.setup();
     await screen.findByLabelText(/Importe a pagar/);
     await u.clear(campo(/Importe a pagar/));
     await u.type(campo(/Importe a pagar/), '100');
-    await u.click(screen.getByRole('radio', { name: /Yape/ }));
-    await u.click(screen.getByText(/Agregar un Yape simulado sin verificar/));
+    await u.click(screen.getByRole('radio', { name: /Transferencia/ }));
     await u.type(campo('Importe'), '100');
-    await u.click(screen.getByRole('button', { name: /Agregar Yape simulado/ }));
+    await u.click(screen.getByRole('button', { name: /Agregar transferencia/ }));
     const resumen = await screen.findByLabelText('Resumen del cobro');
     await within(resumen).findByText('Digital en espera');
     expect(within(resumen).getByRole('button', { name: 'Confirmar pago' })).toBeDisabled();
@@ -111,16 +111,15 @@ describe('Cobro · efectivo, Yape simulado y doble clic', () => {
     expect(confirmar).not.toHaveBeenCalled(); // confirmar el componente no registra el pago
   });
 
-  it('un Yape fallido no se aplica y se puede reintentar sin perder lo escrito', async () => {
+  it('una transferencia fallida no se aplica y se puede reintentar sin perder lo escrito', async () => {
     montar();
     const u = userEvent.setup();
     await screen.findByLabelText(/Importe a pagar/);
     await u.clear(campo(/Importe a pagar/));
     await u.type(campo(/Importe a pagar/), '100');
-    await u.click(screen.getByRole('radio', { name: /Yape/ }));
-    await u.click(screen.getByText(/Agregar un Yape simulado sin verificar/));
+    await u.click(screen.getByRole('radio', { name: /Transferencia/ }));
     await u.type(campo('Importe'), '100');
-    await u.click(screen.getByRole('button', { name: /Agregar Yape simulado/ }));
+    await u.click(screen.getByRole('button', { name: /Agregar transferencia/ }));
     await u.click(await screen.findByRole('button', { name: 'Simular fallo' }));
     const resumen = await screen.findByLabelText('Resumen del cobro');
     await waitFor(() => expect(within(resumen).getByRole('button', { name: 'Confirmar pago' })).toBeDisabled());
@@ -176,5 +175,29 @@ describe('Cobro · Mercado Pago con QR', () => {
     await u.click(boton);
     await waitFor(() => expect(confirmar).toHaveBeenCalledTimes(1));
     expect(confirmar.mock.calls[0][0]).toMatchObject({ importe: 75, efectivoAplicado: 0 });
+  });
+});
+
+describe('Cobro · Yape con QR de Mercado Pago', () => {
+  beforeEach(() => { window.location.hash = ''; });
+
+  it('el botón Yape genera el QR de Mercado Pago (ya no pide monto y código para NotiPagos)', async () => {
+    const { confirmar } = montar();
+    const u = userEvent.setup();
+    await screen.findByLabelText(/Importe a pagar/);
+    await u.clear(campo(/Importe a pagar/));
+    await u.type(campo(/Importe a pagar/), '40');
+    await u.click(screen.getByRole('radio', { name: /Yape/ }));
+    expect(screen.queryByLabelText(/Código de seguridad/)).not.toBeInTheDocument();
+    await u.click(await screen.findByRole('button', { name: /Generar QR de pago/ }));
+    expect(await screen.findByRole('img', { name: 'Código QR de pago' })).toBeInTheDocument();
+
+    await u.click(screen.getByRole('button', { name: /Revisar pago ahora/ }));
+    const resumen = screen.getByLabelText('Resumen del cobro');
+    const boton = within(resumen).getByRole('button', { name: 'Confirmar pago' });
+    await waitFor(() => expect(boton).toBeEnabled());
+    await u.click(boton);
+    await waitFor(() => expect(confirmar).toHaveBeenCalledTimes(1));
+    expect(confirmar.mock.calls[0][0]).toMatchObject({ importe: 40, efectivoAplicado: 0 });
   });
 });
