@@ -384,7 +384,7 @@ export default function CobroPage() {
 
           <Revela i={4} role="region" aria-labelledby="paso-medio" className="rounded-panel border border-line bg-surface p-5 shadow-card sm:p-6">
             <Paso n={2} id="paso-medio" titulo="¿Con qué paga?" detalle="Puedes combinar medios en cualquier orden. Lo digital solo cuenta cuando está confirmado." />
-            <div role="radiogroup" aria-label="Medio de pago" className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-3 2xl:grid-cols-5">
+            <div role="radiogroup" aria-label="Medio de pago" className="mt-5 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
               {MEDIOS.map(({ id: m, nombre, icono: Icono }) => {
                 const activo = medio === m;
                 const monto = montoMedio[m];
@@ -497,10 +497,10 @@ export default function CobroPage() {
 type Medio = 'EFECTIVO' | 'YAPE' | 'TRANSFERENCIA' | 'TARJETA' | 'MERCADOPAGO';
 const MEDIOS: { id: Medio; nombre: string; icono: typeof Banknote }[] = [
   { id: 'EFECTIVO', nombre: 'Efectivo', icono: Banknote },
-  { id: 'MERCADOPAGO', nombre: 'Mercado Pago', icono: QrCode },
   { id: 'TARJETA', nombre: 'Tarjeta', icono: CreditCard },
-  { id: 'YAPE', nombre: 'Yape', icono: Smartphone },
-  { id: 'TRANSFERENCIA', nombre: 'Transferencia', icono: Landmark }
+  { id: 'YAPE', nombre: 'Yape', icono: Smartphone }
+  /* «Mercado Pago» y «Transferencia» no se ofrecen en este selector. Sus componentes ya guardados se siguen mostrando
+     (NOMBRE_MEDIO) y el QR de Mercado Pago sigue disponible desde el botón Yape. */
 ];
 const NOMBRE_MEDIO: Record<ComponenteApi['medio'], string> = { YAPE: 'Yape', TRANSFERENCIA: 'Transferencia', TARJETA: 'Tarjeta', MERCADOPAGO: 'Mercado Pago' };
 

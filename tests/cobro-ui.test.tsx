@@ -1,5 +1,5 @@
-/* Pantalla de cobro: efectivo con vuelto, transferencia simulada pendiente que bloquea la confirmación, Yape con QR de
-   Mercado Pago y doble clic.
+/* Pantalla de cobro: efectivo con vuelto, selector sin Mercado Pago ni Transferencia, tarjeta del POS pendiente o
+   rechazada, Yape con QR de Mercado Pago y doble clic.
    Usa el servidor falso a nivel de fetch con las rutas de pagos en memoria (no prueba la base real). */
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -92,35 +92,28 @@ describe('Cobro · efectivo, transferencia simulada y doble clic', () => {
     expect(confirmar.mock.calls[0][0].claveIdempotencia).toBeTruthy();
   });
 
-  it('una transferencia en espera NO cuenta como confirmada: bloquea «Confirmar pago» hasta simular la confirmación', async () => {
-    const { confirmar } = montar();
-    const u = userEvent.setup();
+  it('el selector de medios ofrece solo Efectivo, Tarjeta y Yape (sin Mercado Pago ni Transferencia)', async () => {
+    montar();
     await screen.findByLabelText(/Importe a pagar/);
-    await u.clear(campo(/Importe a pagar/));
-    await u.type(campo(/Importe a pagar/), '100');
-    await u.click(screen.getByRole('radio', { name: /Transferencia/ }));
-    await u.type(campo('Importe'), '100');
-    await u.click(screen.getByRole('button', { name: /Agregar transferencia/ }));
-    const resumen = await screen.findByLabelText('Resumen del cobro');
-    await within(resumen).findByText('Digital en espera');
-    expect(within(resumen).getByRole('button', { name: 'Confirmar pago' })).toBeDisabled();
-    expect(screen.getAllByText(/no realiza un cobro real/i).length).toBeGreaterThan(0);
-
-    await u.click(screen.getByRole('button', { name: 'Simular confirmación' }));
-    await waitFor(() => expect(within(resumen).getByRole('button', { name: 'Confirmar pago' })).toBeEnabled());
-    expect(confirmar).not.toHaveBeenCalled(); // confirmar el componente no registra el pago
+    const medios = screen.getByRole('radiogroup', { name: 'Medio de pago' });
+    expect(within(medios).getAllByRole('radio').map((r) => r.textContent)).toEqual([
+      expect.stringContaining('Efectivo'), expect.stringContaining('Tarjeta'), expect.stringContaining('Yape')
+    ]);
+    expect(within(medios).queryByRole('radio', { name: /Mercado Pago/ })).not.toBeInTheDocument();
+    expect(within(medios).queryByRole('radio', { name: /Transferencia/ })).not.toBeInTheDocument();
   });
 
-  it('una transferencia fallida no se aplica y se puede reintentar sin perder lo escrito', async () => {
+  it('una tarjeta rechazada no se aplica y se puede reintentar sin perder lo escrito', async () => {
     montar();
     const u = userEvent.setup();
     await screen.findByLabelText(/Importe a pagar/);
     await u.clear(campo(/Importe a pagar/));
     await u.type(campo(/Importe a pagar/), '100');
-    await u.click(screen.getByRole('radio', { name: /Transferencia/ }));
-    await u.type(campo('Importe'), '100');
-    await u.click(screen.getByRole('button', { name: /Agregar transferencia/ }));
-    await u.click(await screen.findByRole('button', { name: 'Simular fallo' }));
+    await u.click(screen.getByRole('radio', { name: /Tarjeta/ }));
+    await u.type(campo('Importe cobrado en el POS'), '100');
+    await u.type(campo('N.º de operación del voucher'), '004512');
+    await u.click(screen.getByRole('button', { name: /Agregar pago con tarjeta/ }));
+    await u.click(await screen.findByRole('button', { name: 'Rechazado' }));
     const resumen = await screen.findByLabelText('Resumen del cobro');
     await waitFor(() => expect(within(resumen).getByRole('button', { name: 'Confirmar pago' })).toBeDisabled());
     expect(campo(/Importe a pagar/)).toHaveValue('100.00');
@@ -147,30 +140,6 @@ describe('Cobro · tarjeta en el POS de la agencia', () => {
     expect(boton).toBeDisabled(); // en espera: todavía no es dinero recibido
 
     await u.click(screen.getByRole('button', { name: 'Voucher aprobado' }));
-    await waitFor(() => expect(boton).toBeEnabled());
-    await u.click(boton);
-    await waitFor(() => expect(confirmar).toHaveBeenCalledTimes(1));
-    expect(confirmar.mock.calls[0][0]).toMatchObject({ importe: 75, efectivoAplicado: 0 });
-  });
-});
-
-describe('Cobro · Mercado Pago con QR', () => {
-  beforeEach(() => { window.location.hash = ''; });
-
-  it('genera el QR por el monto que falta y, cuando Mercado Pago aprueba, deja confirmar el pago', async () => {
-    const { confirmar } = montar();
-    const u = userEvent.setup();
-    await screen.findByLabelText(/Importe a pagar/);
-    await u.clear(campo(/Importe a pagar/));
-    await u.type(campo(/Importe a pagar/), '75');
-    await u.click(screen.getByRole('radio', { name: /Mercado Pago/ }));
-    await u.click(await screen.findByRole('button', { name: /Generar QR de pago/ }));
-    expect(await screen.findByText('Esperando el pago…')).toBeInTheDocument();
-
-    await u.click(screen.getByRole('button', { name: /Revisar pago ahora/ }));
-    expect(await screen.findByText('1319000001')).toBeInTheDocument();
-    const resumen = screen.getByLabelText('Resumen del cobro');
-    const boton = within(resumen).getByRole('button', { name: 'Confirmar pago' });
     await waitFor(() => expect(boton).toBeEnabled());
     await u.click(boton);
     await waitFor(() => expect(confirmar).toHaveBeenCalledTimes(1));
