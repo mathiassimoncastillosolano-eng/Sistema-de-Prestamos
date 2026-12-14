@@ -234,14 +234,14 @@ export function PagoAsociado({ r, prestamoId }: { r: VoucherAsociadoApi; prestam
   const p = r.pago;
   return (
     <section aria-label="Pago asociado" className="animate-rise overflow-hidden rounded-panel border border-success/40 bg-surface shadow-pop">
-      <div className="voucher-noche relative flex flex-col items-center px-6 py-10 text-center text-white">
-        <span aria-hidden className="relative mb-4 grid size-20 place-items-center">
+      <div className="voucher-noche relative flex flex-col items-center px-6 py-6 text-center text-white">
+        <span aria-hidden className="relative mb-3 grid size-14 place-items-center">
           <span className="voucher-pulso absolute inset-0 rounded-full border border-[#2fe0c8]/50" />
-          <span className="grid size-16 animate-pop place-items-center rounded-2xl bg-[#2fe0c8] text-[#0b1830]"><PartyPopper className="size-8" /></span>
+          <span className="grid size-12 animate-pop place-items-center rounded-xl bg-[#2fe0c8] text-[#0b1830]"><PartyPopper className="size-6" /></span>
         </span>
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#2fe0c8]">{p.repetido ? 'Este pago ya estaba asociado' : 'Pago asociado'}</p>
-        <h2 className="mt-1 text-3xl font-bold tracking-tight">{p.comprobante}</h2>
-        <p className="num mt-3 text-5xl font-bold tracking-tight"><AnimatedNumber value={p.importeAplicado} format={(n) => money(n)} /></p>
+        <h2 className="mt-1 text-xl font-bold tracking-tight">{p.comprobante}</h2>
+        <p className="num mt-2 text-3xl font-bold tracking-tight"><AnimatedNumber value={p.importeAplicado} format={(n) => money(n)} /></p>
         <p className="mt-2 text-sm text-[#b9c9dc]">
           {r.operaciones === 1 ? '1 Yape verificado' : `${r.operaciones} Yape verificados`} · fecha efectiva {fecha(p.fechaEfectiva)}
         </p>
