@@ -586,7 +586,7 @@ class PrestamoConsultaServicioTest {
         assertEquals(0, servicio.listarCartera(asesor(), null, "2026-10", "CARTERA", false, "Cancelado").mostrados()); // sin cuotas en octubre
         assertEquals(1, servicio.listarCartera(asesor(), null, "2026-03", "CARTERA", false, "Cancelado").mostrados()); // cuota del 5-mar-2026
         assertEquals(1, servicio.listarCartera(asesor(), null, "2026-10", "TODOS", false, "Cancelado").mostrados());
-        // Sin pedir «Cancelado», la cartera sigue sin traerlos aunque venzan en el período.
+        // Sin pedir «Cancelado», la cartera no trae a los cancelados (ni siquiera para los chips): se encuentran buscándolos.
         assertTrue(servicio.listarCartera(asesor(), null, "2026-03", "CARTERA", false, null).prestamos().stream()
                 .noneMatch(p -> p.id().equals(idCancelado)));
         // El vigente al día vence en octubre y en diciembre, pero no en agosto de 2027.
@@ -612,9 +612,58 @@ class PrestamoConsultaServicioTest {
         assertFalse(r.prestamos().get(0).puedeOperar() && r.agenciaId().equals(otraAgenciaId) && false); // ver nota
     }
 
+    /** Préstamos que se ven al entrar (vista inicial del período). */
     private List<UUID> idsEnCartera(String periodo) {
         return servicio.listarCartera(asesor(), null, periodo, "CARTERA", false).prestamos().stream()
-                .map(PrestamoListado::id).toList();
+                .filter(PrestamoListado::enVistaInicial).map(PrestamoListado::id).toList();
+    }
+
+    @Test
+    void losChipsRecibenTodosLosPrestamosActivosPeroAlEntrarSoloSeVeLaRegla() {
+        // 18-oct-2026.
+        // A: cuota de octubre pendiente → se ve al entrar.
+        // B: ya pagó la de octubre → no se ve al entrar; su color es NEGRO («Pagado»).
+        // C: desembolsado el 10-oct, primera cuota el 8-nov → no se ve al entrar; su color es NEUTRO («Al día»).
+        // D: canceló todo (su última cuota venció en octubre) → no viene: se encuentra buscándolo.
+        // E: desembolso futuro (1-nov) → no viene.
+        UUID pendiente = UUID.randomUUID();
+        UUID pagoOctubre = UUID.randomUUID();
+        UUID nuevo = UUID.randomUUID();
+        UUID cancelado = UUID.randomUUID();
+        UUID futuro = UUID.randomUUID();
+        BigDecimal mil = new BigDecimal("1000.00");
+        LocalDate desembolso = LocalDate.of(2026, 9, 25); // cuota 1: 24-oct
+        LocalDate reciente = LocalDate.of(2026, 10, 10);  // cuota 1: 8-nov
+        LocalDate antiguo = LocalDate.of(2026, 4, 27);    // 6 cuotas: la última vence en octubre
+        LocalDate manana = LocalDate.of(2026, 11, 1);
+        when(repo.cabeceras(any())).thenReturn(List.of(
+                cabecera(pendiente, 4001, asesorId, mil, desembolso, "Vigente"),
+                cabecera(pagoOctubre, 4002, asesorId, mil, desembolso, "Vigente"),
+                cabecera(nuevo, 4003, asesorId, mil, reciente, "Vigente"),
+                cabecera(cancelado, 4004, asesorId, mil, antiguo, "Vigente"),
+                cabecera(futuro, 4005, asesorId, mil, manana, "Vigente")));
+        List<CuotaDePrestamo> cs = new ArrayList<>(cuotas(pendiente, mil, desembolso, 0));
+        cs.addAll(cuotas(pagoOctubre, mil, desembolso, 1));
+        cs.addAll(cuotas(nuevo, mil, reciente, 0));
+        cs.addAll(cuotas(cancelado, mil, antiguo, 6));
+        cs.addAll(cuotas(futuro, mil, manana, 0));
+        when(repo.cuotas(any())).thenReturn(cs);
+
+        var r = servicio.listarCartera(asesor(), null, "2026-10", "CARTERA", false);
+
+        assertEquals(List.of(pendiente), idsEnCartera("2026-10"));
+        assertEquals(1, r.mostrados()); // solo cuenta lo que se ve al entrar
+        assertEquals(List.of(pendiente, pagoOctubre, nuevo), r.prestamos().stream().map(PrestamoListado::id).toList());
+        PrestamoListado pagado = r.prestamos().get(1);
+        assertFalse(pagado.enVistaInicial());
+        assertEquals("NEGRO", pagado.senal());
+        PrestamoListado alDia = r.prestamos().get(2);
+        assertFalse(alDia.enVistaInicial());
+        assertEquals("NEUTRO", alDia.senal());
+        // En «Todos los préstamos» todo está a la vista, cancelados y futuros incluidos.
+        var todosLosPrestamos = servicio.listarCartera(asesor(), null, "2026-10", "TODOS", false).prestamos();
+        assertEquals(5, todosLosPrestamos.size());
+        assertTrue(todosLosPrestamos.stream().allMatch(PrestamoListado::enVistaInicial));
     }
 
     @Test
