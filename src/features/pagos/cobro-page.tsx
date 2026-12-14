@@ -1,4 +1,4 @@
-import { Banknote, ChevronDown, CircleCheck, CircleX, CreditCard, Hourglass, Landmark, MonitorSmartphone, QrCode, RotateCcw, Smartphone, TriangleAlert } from 'lucide-react';
+import { Banknote, Check, ChevronDown, CircleCheck, CircleX, CreditCard, Hourglass, Landmark, MonitorSmartphone, QrCode, RotateCcw, Smartphone, TriangleAlert } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { PageHeader } from '@/components/layout/page-header';
@@ -353,18 +353,24 @@ export default function CobroPage() {
           </Revela>
 
           <Revela i={4} role="region" aria-labelledby="paso-medio" className="rounded-panel border border-line bg-surface p-5 shadow-card sm:p-6">
-            <Paso n={2} id="paso-medio" titulo="¿Con qué paga?" detalle="Puedes combinar medios en cualquier orden. Lo digital solo cuenta cuando está confirmado." />
-            <div role="radiogroup" aria-label="Medio de pago" className="mt-5 grid grid-cols-2 gap-2.5">
-              {MEDIOS.map(({ id: m, nombre, icono: Icono }) => {
+            <Paso n={2} id="paso-medio" titulo="¿Con qué paga?" detalle="Puedes combinar efectivo y pago digital. Lo digital cuenta cuando Mercado Pago lo aprueba." />
+            <div role="radiogroup" aria-label="Medio de pago" className="mt-5 grid gap-3 sm:grid-cols-2">
+              {MEDIOS.map(({ id: m, nombre, detalle, icono: Icono }) => {
                 const activo = medio === m;
                 const monto = montoMedio[m];
                 return (
                   <button key={m} type="button" role="radio" aria-checked={activo} onClick={() => setMedio(m)}
-                    className={cn('relative flex flex-col items-start gap-2 rounded-card border p-3.5 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-teal/30',
+                    className={cn('relative flex items-center gap-4 rounded-card border-2 p-4 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-teal/30',
                       activo ? 'border-teal bg-teal-soft/50 shadow-card' : 'border-line bg-surface hover:border-line-strong hover:bg-surface-2/60')}>
-                    <span aria-hidden className={cn('grid size-9 place-items-center rounded-lg transition-colors', activo ? 'bg-teal text-on-teal' : 'bg-surface-2 text-ink-muted')}><Icono className="size-[1.125rem]" /></span>
-                    <span className="text-sm font-semibold text-ink">{nombre}</span>
-                    <span className={cn('num text-xs', monto > 0 ? 'font-semibold text-teal-ink' : 'text-ink-muted')}>{monto > 0 ? money(monto) : 'Sin importe'}</span>
+                    <span aria-hidden className={cn('grid size-12 shrink-0 place-items-center rounded-xl transition-colors', activo ? 'bg-teal text-on-teal' : 'bg-surface-2 text-ink-muted')}><Icono className="size-6" /></span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-base font-semibold text-ink">{nombre}</span>
+                      <span className="mt-0.5 block text-xs text-ink-muted">{detalle}</span>
+                      <span className={cn('num mt-1.5 block text-sm', monto > 0 ? 'font-semibold text-teal-ink' : 'text-ink-muted')}>{monto > 0 ? money(monto) : 'Sin importe'}</span>
+                    </span>
+                    <span aria-hidden className={cn('grid size-5 shrink-0 place-items-center self-start rounded-full border-2 transition-colors', activo ? 'border-teal bg-teal text-on-teal' : 'border-line-strong')}>
+                      {activo && <Check className="size-3.5" strokeWidth={3} />}
+                    </span>
                   </button>
                 );
               })}
@@ -372,8 +378,8 @@ export default function CobroPage() {
 
             <div className="mt-5 animate-rise" key={medio}>
               {medio === 'EFECTIVO' ? (
-                <div className="space-y-4">
-                  <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-4 rounded-panel border border-line bg-surface-2/40 p-4 sm:p-5">
+                  <div className="grid gap-4 sm:grid-cols-2 [&_input]:h-12 [&_input]:text-lg [&_input]:font-semibold">
                     <Field label="Aplicado a la deuda" hint={topeEfectivo !== undefined ? `Máximo ${money(topeEfectivo)}` : undefined}>
                       <NumericInput value={efectivoAplicado} onValueChange={setEfectivoAplicado} maxValue={topeEfectivo} decimals={2} maxIntegerDigits={6} prefix="S/" placeholder="0.00" />
                     </Field>
@@ -381,9 +387,12 @@ export default function CobroPage() {
                       <NumericInput value={efectivoEntregado} onValueChange={setEfectivoEntregado} decimals={2} maxIntegerDigits={6} prefix="S/" placeholder="0.00" />
                     </Field>
                   </div>
-                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-control bg-surface-2/70 px-4 py-3">
-                    <p className="text-sm text-ink-muted">Vuelto a entregar <b className={cn('num ml-1.5 text-lg', vuelto > 0 ? 'text-ink' : 'text-ink-muted')}>{money(vuelto)}</b></p>
-                    <Button size="sm" disabled={diferencia <= 0} onClick={() => { const v = r2(efAplicado + diferencia); setEfectivoAplicado(v); if (!(efEntregado >= v)) setEfectivoEntregado(v); }}>Completar con efectivo ({money(Math.max(diferencia, 0))})</Button>
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-line bg-surface px-4 py-3">
+                    <div>
+                      <p className="text-xs font-medium text-ink-muted">Vuelto a entregar</p>
+                      <p className={cn('num text-2xl font-semibold tracking-tight', vuelto > 0 ? 'text-teal-ink' : 'text-ink-muted')}>{money(vuelto)}</p>
+                    </div>
+                    <Button className="w-full sm:w-auto" disabled={diferencia <= 0} onClick={() => { const v = r2(efAplicado + diferencia); setEfectivoAplicado(v); if (!(efEntregado >= v)) setEfectivoEntregado(v); }}><Banknote className="size-4" aria-hidden />Completar con efectivo ({money(Math.max(diferencia, 0))})</Button>
                   </div>
                 </div>
               ) : (
@@ -447,9 +456,9 @@ export default function CobroPage() {
 
 /** Pago Digital = QR de Mercado Pago (el cliente paga con tarjeta o Yape). Los componentes antiguos de otros medios se siguen mostrando. */
 type Medio = 'EFECTIVO' | 'DIGITAL';
-const MEDIOS: { id: Medio; nombre: string; icono: typeof Banknote }[] = [
-  { id: 'EFECTIVO', nombre: 'Pago Efectivo', icono: Banknote },
-  { id: 'DIGITAL', nombre: 'Pago Digital', icono: Smartphone }
+const MEDIOS: { id: Medio; nombre: string; detalle: string; icono: typeof Banknote }[] = [
+  { id: 'EFECTIVO', nombre: 'Pago Efectivo', detalle: 'Billetes y monedas en caja, con vuelto', icono: Banknote },
+  { id: 'DIGITAL', nombre: 'Pago Digital', detalle: 'QR de Mercado Pago: tarjeta o Yape', icono: Smartphone }
 ];
 const NOMBRE_MEDIO: Record<ComponenteApi['medio'], string> = { YAPE: 'Yape', TRANSFERENCIA: 'Transferencia', TARJETA: 'Tarjeta', MERCADOPAGO: 'Pago Digital (Mercado Pago)' };
 
