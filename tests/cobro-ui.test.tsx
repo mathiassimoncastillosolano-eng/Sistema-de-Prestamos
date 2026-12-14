@@ -23,7 +23,9 @@ function montar() {
     simulado: true, aviso: 'Simulación: no realiza un cobro real.'
   });
   const cuotas = [
-    { numero: 1, fechaVencimiento: '2026-09-18', importeCuota: 600, pagadoCuota: 0, moraPendiente: 9.5, totalPendiente: 609.5, pagada: false },
+    { numero: 1, vencimiento: '2026-09-18', fechaVencimiento: '2026-09-18', importeCuota: 600, pagadoCuota: 0, moraPendiente: 9.5, totalPendiente: 609.5, pagada: false,
+      moraDevengada: 174, moraPagada: 164.5,
+      tramosMora: [{ desde: '2026-09-19', hasta: '2026-10-17', dias: 29, saldoBase: 600, cargoDiario: 6, mora: 174, pausado: false }] },
     { numero: 2, fechaVencimiento: '2026-10-18', importeCuota: 600, pagadoCuota: 0, moraPendiente: 0, totalPendiente: 600, pagada: false }
   ];
   const vista = (importe: number) => ({
@@ -125,5 +127,35 @@ describe('Cobro · Pago Digital con QR de Mercado Pago', () => {
     await u.click(boton);
     await waitFor(() => expect(confirmar).toHaveBeenCalledTimes(1));
     expect(confirmar.mock.calls[0][0]).toMatchObject({ importe: 40, efectivoAplicado: 0 });
+  });
+});
+
+describe('Cobro · de dónde sale la mora', () => {
+  beforeEach(() => { window.location.hash = ''; });
+
+  it('explica la mora de la cuota vencida: venció, hoy, días cobrados, tramos y lo ya pagado', async () => {
+    montar();
+    const seccion = await screen.findByRole('region', { name: 'Mora de la cuota 1' });
+    expect(screen.getByRole('button', { name: /¿De dónde sale la mora\?/ })).toHaveAttribute('aria-expanded', 'true');
+    expect(within(seccion).getByText('30 días de atraso')).toBeInTheDocument();
+    const fechas = within(seccion).getByLabelText('Fechas de la mora');
+    expect(fechas).toHaveTextContent(/Venció.*18 sept? 2026/i);
+    expect(fechas).toHaveTextContent(/Hoy.*18 oct 2026/i);
+    expect(fechas).toHaveTextContent(/Días con mora.*29/);
+    const fila = within(within(seccion).getByRole('table', { name: 'Cálculo de la mora por tramos' })).getAllByRole('row')[1];
+    expect(fila).toHaveTextContent('29');
+    expect(fila).toHaveTextContent(/174\.00/);
+    expect(within(seccion).getByText('Ya pagada en abonos anteriores')).toBeInTheDocument();
+    expect(within(seccion).getByText('Mora a cobrar hoy', { selector: 'dt' })).toBeInTheDocument();
+  });
+
+  it('se puede cerrar y volver a abrir sin perder el cálculo', async () => {
+    montar();
+    const u = userEvent.setup();
+    const boton = await screen.findByRole('button', { name: /¿De dónde sale la mora\?/ });
+    await u.click(boton);
+    expect(screen.queryByRole('region', { name: 'Mora de la cuota 1' })).not.toBeInTheDocument();
+    await u.click(boton);
+    expect(screen.getByRole('region', { name: 'Mora de la cuota 1' })).toBeInTheDocument();
   });
 });

@@ -1,10 +1,11 @@
-import { Banknote, Check, ChevronDown, CircleCheck, CircleX, CreditCard, Hourglass, Landmark, MonitorSmartphone, QrCode, RotateCcw, Smartphone, TriangleAlert } from 'lucide-react';
+import { Banknote, Check, CircleCheck, CircleX, CreditCard, Hourglass, Landmark, MonitorSmartphone, QrCode, RotateCcw, Smartphone, TriangleAlert } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { PageHeader } from '@/components/layout/page-header';
 import { PantallaCobro } from '@/components/ui/pantallas-carga';
 import { Revela } from '@/components/ui/revela';
 import { Button } from '@/components/ui/button';
+import { Disclosure } from '@/components/ui/disclosure';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Field } from '@/components/ui/field';
 import { NumericInput } from '@/components/ui/numeric-input';
@@ -18,6 +19,7 @@ import { codigoPrestamo } from '@/features/loans/loan-utils';
 import { AvisoExtrajudicial, clienteEsExtrajudicial, esRechazoExtrajudicial } from '@/features/loans/extrajudicial';
 import { EtiquetaProcedencia, Linea, PagoConfirmado, TablaAplicacion } from './piezas';
 import { SelectorCuotas } from './selector-cuotas';
+import { DesgloseMora, cuotasConMora } from './desglose-mora';
 import { crearEmisor, type EstadoPantallaCliente } from './canal-cliente';
 import { PanelMercadoPago } from './mercadopago-panel';
 
@@ -86,7 +88,6 @@ export default function CobroPage() {
   const [errorVista, setErrorVista] = useState<string | null>(null);
   const [medio, setMedio] = useState<Medio>('EFECTIVO');
   const [linkMp, setLinkMp] = useState<string | null>(null);
-  const [verDetalle, setVerDetalle] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const [errorAccion, setErrorAccion] = useState<string | null>(null);
   const [resultado, setResultado] = useState<PagoRegistradoApi | null>(null);
@@ -164,6 +165,8 @@ export default function CobroPage() {
   }, [id, prestamo, hastaCuota, imp]);
 
   const cuotasConDeuda = useMemo(() => (vista?.cuotas ?? []).filter((c) => !c.pagada), [vista]);
+  const conMora = useMemo(() => cuotasConMora(cuotasConDeuda), [cuotasConDeuda]);
+  const resumenMora = `${money(r2(conMora.reduce((a, c) => a + c.moraPendiente, 0)))} · ${conMora.length === 1 ? `cuota ${conMora[0].numero}` : `${conMora.length} cuotas`}`;
   const primera = cuotasConDeuda[0];
   const saldoDespues = vista?.aplicaciones.length ? vista.deudaDespues : (vista?.deudaTotal ?? 0);
   const excede = !!vista && imp > 0 && imp > r2(vista.deudaHastaCuota);
@@ -339,16 +342,15 @@ export default function CobroPage() {
             )}
             {errorVista && <p role="alert" className="mt-3 text-sm font-medium text-danger-ink">{errorVista}</p>}
 
-            <div className="mt-5 border-t border-line pt-4">
-              <button type="button" aria-expanded={verDetalle} onClick={() => setVerDetalle((v) => !v)} className="flex w-full items-center justify-between gap-3 rounded-control py-1 text-left text-sm focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-teal/30">
-                <span><span className="font-semibold text-ink">Cómo se aplicaría</span><span className="ml-2 text-ink-muted">{resumenAplicacion}</span></span>
-                <ChevronDown className={cn('size-4 shrink-0 text-ink-muted transition-transform duration-200', verDetalle && 'rotate-180')} aria-hidden />
-              </button>
-              {verDetalle && (
-                <div className="mt-3 animate-rise space-y-4">
-                  <TablaAplicacion filas={vista?.aplicaciones ?? []} />
-                </div>
+            <div className="mt-5 divide-y divide-line border-t border-line [&>*]:py-3 [&>*:last-child]:pb-0">
+              {vista && conMora.length > 0 && (
+                <Disclosure titulo="¿De dónde sale la mora?" resumen={resumenMora} abiertoAlInicio>
+                  <DesgloseMora cuotas={cuotasConDeuda} hoy={vista.fechaEfectiva} />
+                </Disclosure>
               )}
+              <Disclosure titulo="Cómo se aplicaría" resumen={resumenAplicacion}>
+                <TablaAplicacion filas={vista?.aplicaciones ?? []} />
+              </Disclosure>
             </div>
           </Revela>
 
