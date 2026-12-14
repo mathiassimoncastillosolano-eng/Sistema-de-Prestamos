@@ -39,4 +39,9 @@ public record PrestamoListado(
         /** El préstamo tiene alguna cuota que vence dentro del período consultado. */
         boolean venceEnPeriodo,
         /** El usuario puede registrar pagos sobre este préstamo (asesor de la misma agencia). */
-        boolean puedeOperar) { }
+        boolean puedeOperar,
+        /**
+         * Se ve al entrar (cuota del período por cobrar o moroso). En CARTERA, false = no se ve al entrar, pero el chip de
+         * su color lo cuenta y lo muestra. En TODOS, siempre true.
+         */
+        boolean enVistaInicial) { }
