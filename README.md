@@ -38,7 +38,7 @@ npm test           # Vitest
 
 ### Despliegue
 - **Vercel (frontend):** edita `vercel.json` y sustituye `REEMPLAZA-CON-LA-URL-DE-TU-BACKEND` por la URL HTTPS del backend; así `/api` es del mismo origen y la cookie es de primera parte. No hay variables de entorno en el frontend.
-- **Lectura de vouchers:** el backend necesita `OPENAI_API_KEY` y `OPENAI_MODEL` (un modelo que admita imágenes, PDF y salidas estructuradas). Sin ellas la pantalla avisa que falta configurar. Los archivos se envían a OpenAI y el sistema no los guarda.
+- **Pago con voucher:** el backend necesita `OPENAI_API_KEY` y `OPENAI_MODEL` (un modelo que admita imágenes, PDF y salidas estructuradas) para leer las capturas, y `NOTIPAGOS_API_KEY` para verificarlas. Sin ellas la pantalla avisa que falta configurar. Las capturas se envían a OpenAI y el sistema no las guarda. Detalle en `docs/GUIA_YAPE_NOTIPAGOS.md`.
 - **Backend:** variables `SUPABASE_DB_URL`, `SUPABASE_DB_USER`, `SUPABASE_DB_PASSWORD` (y opcionales documentadas en `backend/.env.example`). `SESSION_COOKIE_SECURE` debe quedar en `true` en producción. Las sesiones viven en memoria: una sola instancia (con varias, usar Spring Session JDBC).
 
 ## Stack
@@ -184,7 +184,7 @@ Sistema **interno de uso exclusivo del personal** (sin portal de clientes, sin p
 - **Cartera con filtros visibles**: por defecto la sucursal del asesor, todos sus asesores, «Solo mis préstamos» apagado, período editable y la opción «Todos los préstamos». Muestra vigentes con vencimiento en el mes más **todos** los morosos; la línea de estado dice «N de M» para que no haya filtros ocultos. Cualquier trabajador **consulta** otras sucursales; **solo el asesor de la sucursal del préstamo puede operar** (cobrar, voucher, registrar); gerencia consulta sin modificar.
 - **Señales** (semana lunes–domingo, America/Lima): negro = cuota pagada por completo; rojo = vencida con saldo; amarillo = vence hoy; verde = vence esta semana; neutro = el resto. La prioridad del préstamo es negro > rojo > amarillo > verde > neutro. Un abono parcial no vuelve negra la cuota. Cada señal lleva icono y texto (nunca solo color). El estado judicial es una etiqueta aparte: solo existe «Extrajudicial» (regla de 1 año ya existente) o «Sin proceso»; **nunca se inventa «Judicial»**.
 - **Cobro** (`/prestamos/:id/cobro`): cuota completa, abono parcial o varias cuotas; efectivo + Yape + transferencia en cualquier orden; en efectivo se separa lo aplicado, lo recibido y el vuelto (aplicar 75, recibir 100, vuelto 25; los 100 no amortizan). Yape/transferencia simulados: QR de demostración sin destino real, referencia ficticia `SIM-…`, estados en espera / confirmado / fallido / cancelado. Lo que está en espera **no** se aplica; un cobro con componentes ya confirmados se retoma tras recargar. Doble clic, reintentos y cobros concurrentes se protegen con clave de idempotencia, bloqueo de la fila del préstamo y unicidad de referencias.
-- **Pago con voucher** (`/prestamos/voucher`): archivo real (PNG/JPG/PDF ≤ 5 MB, validado por firma de bytes, guardado y enlazado), lectura **simulada y determinista** (no es OCR), revisión y corrección por el asesor y recién con «Confirmar pago» se registra. Se valida titular≈cliente, destinatario=agencia, moneda, número de operación y archivo/operación duplicados; un caso incompleto o inconsistente bloquea con el motivo. Se distingue la **fecha efectiva** (declarada por el asesor) de la **fecha de registro**: un voucher presentado al día siguiente de un cierre no genera atraso adicional. Sin calendario de feriados ni prórrogas automáticas.
+- **Pago con voucher** (`/prestamos/:id/voucher`): una o varias capturas de Yape (PNG/JPG/PDF ≤ 5 MB, validadas por firma de bytes, no se guardan) que la IA lee sin que el asesor pueda editarlas. «Verificar con NotiPagos» confirma cada operación por monto, código de seguridad y fecha y hora (±2 min) y que no respalde otro pago; luego muestra deuda con mora, lo aplicado por cuota, cuotas cubiertas, deuda restante y excedente. Solo «Asociar pago» registra. La **fecha efectiva** es la del Yape más reciente, no la del registro.
 - **Comprobante** PDF por cada pago confirmado: número único (`CP-000001`…), emisor, cliente, préstamo y cuotas, sucursal y trabajador, fecha efectiva y de registro, medios, referencias simuladas, aplicación mora→cuota por cuota, total aplicado, vuelto, saldo y marca «operación simulada». Se guarda como JSON inmutable con huella SHA-256 y el PDF se reconstruye desde él: la reimpresión conserva número y datos. No es boleta, factura ni documento SUNAT. Si falla el PDF, el pago queda y se puede volver a generar.
 
 ### Regla de mora (académica/simulada; no validada para cobranza real)
@@ -199,12 +199,14 @@ Sistema **interno de uso exclusivo del personal** (sin portal de clientes, sin p
 | `backend/sql/respaldo/respaldar-caja.sh` + `RESTAURAR-CAJA.md` | Respaldo recuperable de caja/reposiciones y procedimiento de restauración | Probado en una base local de prueba |
 | `backend/sql/2026-12-08-retiro-caja-y-reposiciones.sql` | Retira los objetos exclusivos de caja en una transacción, en orden, **sin CASCADE**, copiándolos antes al esquema `respaldo_caja_20261208` | Probado en una base local de prueba; **NO aplicado a la base real** |
 | `backend/sql/2026-12-08-pagos-vouchers-y-comprobantes.sql` | Crea cobros, componentes, pagos, medios, aplicaciones, vouchers y comprobantes (solo-inserción, RLS) | Probado en una base local de prueba; **NO aplicado a la base real** |
+| `backend/sql/2026-12-14-voucher-operaciones-notipagos.sql` | Crea `voucher_operaciones` (Yape verificados en NotiPagos, solo inserción, sin duplicados) | Probado en PostgreSQL local; aplicar **antes** del despliegue |
+| `backend/sql/2026-12-14-limpieza-notipagos-cobro.sql` | Retira evidencias/receptores de Yape del cobro, fixtures y la tabla `vouchers` antigua si no tienen datos | Probado en PostgreSQL local; aplicar **después** del despliegue |
 | `backend/sql/2026-10-26-caja-y-reposiciones.sql` | Migración **histórica** que creó la caja; se conserva solo para reconstruir bases antiguas. No ejecutar en bases nuevas | Histórica |
 
 Orden para una base real: 1) `respaldar-caja.sh`; 2) revisar el respaldo; 3) retiro de caja; 4) pagos/vouchers/comprobantes. Rollback: ver `RESTAURAR-CAJA.md`.
 
 ### Pruebas
-- Frontend: `npm test` (Vitest), `npx tsc -b`, `npm run build`. Cubren fecha/simulación, filtros de cartera, señales con texto, cobro (efectivo con vuelto, Yape pendiente bloquea, doble clic), voucher (adjuntar no registra; confirmar sí; rechazo conserva datos) y PDF del comprobante.
+- Frontend: `npm test` (Vitest), `npx tsc -b`, `npm run build`. Cubren fecha/simulación, filtros de cartera, señales con texto, cobro (efectivo con vuelto, Yape pendiente bloquea, doble clic), voucher (leer y verificar no registran; solo «Asociar pago»; capturas no verificadas bloquean) y PDF del comprobante.
 - Backend: `./mvnw test` (con `PRUEBA_PG_URL`/`PRUEBA_PG_USER` para las de PostgreSQL). Dominio de mora/aplicación/validador/comprobante verificado con 29 pruebas JUnit.
 - **Limitación honesta:** en el entorno de desarrollo no se pudo descargar Maven Central, por lo que la **capa Spring (servicios, repositorios, controladores y sus pruebas) no se compiló aquí**. Ejecuta `./mvnw test` antes de desplegar.
 
@@ -212,5 +214,5 @@ Orden para una base real: 1) `respaldar-caja.sh`; 2) revisar el respaldo; 3) ret
 - No existe en la base un dato de proceso judicial: solo se distingue Extrajudicial / Sin proceso.
 - Se **rechaza** un pago con fecha efectiva anterior a otro ya aplicado a las mismas cuotas (evita reescribir la historia); si se necesita, hay que definir un procedimiento de reproceso.
 - El Dashboard sigue leyendo `cuotas.estado` y no refleja abonos parciales.
-- La extracción del voucher es simulada y determinista, no una lectura real; los datos no están verificados.
+- El voucher se verifica contra las notificaciones de NotiPagos de la cuenta Yape de la empresa: un Yape que NotiPagos no recibió no se puede asociar.
 - Las notificaciones y la cartera no son en tiempo real.
