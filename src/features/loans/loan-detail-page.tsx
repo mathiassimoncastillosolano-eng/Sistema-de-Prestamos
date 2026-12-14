@@ -162,7 +162,7 @@ export default function LoanDetailPage() {
           </CardBody>
         </Card></Revela>
         <Revela i={4}><Card className="overflow-hidden">
-          <CardHeader title="Pagos registrados" description="Operaciones simuladas: no movieron dinero real. Cada pago tiene su comprobante." className="pb-3" />
+          <CardHeader title="Pagos registrados" description="Cada pago tiene su comprobante." className="pb-3" />
           <CardBody className="pt-0">
             {errorPagos && <p role="alert" className="text-sm text-danger-ink">No se pudo cargar el historial de pagos.</p>}
             {!errorPagos && pagos === null && <Skeleton className="h-12 w-full" />}

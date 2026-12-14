@@ -70,7 +70,7 @@ function montar() {
 
 const campo = (n: RegExp | string) => screen.getByLabelText(n);
 
-describe('Cobro · efectivo, transferencia simulada y doble clic', () => {
+describe('Cobro · efectivo, medios y doble clic', () => {
   beforeEach(() => { window.location.hash = ''; });
 
   it('efectivo: aplica 75 con 100 recibidos → vuelto 25 que no amortiza; confirmar envía una sola vez aunque se haga doble clic', async () => {
@@ -92,71 +92,28 @@ describe('Cobro · efectivo, transferencia simulada y doble clic', () => {
     expect(confirmar.mock.calls[0][0].claveIdempotencia).toBeTruthy();
   });
 
-  it('el selector de medios ofrece solo Efectivo, Tarjeta y Yape (sin Mercado Pago ni Transferencia)', async () => {
+  it('el selector ofrece solo Pago Efectivo y Pago Digital, sin avisos de simulación', async () => {
     montar();
     await screen.findByLabelText(/Importe a pagar/);
     const medios = screen.getByRole('radiogroup', { name: 'Medio de pago' });
     expect(within(medios).getAllByRole('radio').map((r) => r.textContent)).toEqual([
-      expect.stringContaining('Efectivo'), expect.stringContaining('Tarjeta'), expect.stringContaining('Yape')
+      expect.stringContaining('Pago Efectivo'), expect.stringContaining('Pago Digital')
     ]);
-    expect(within(medios).queryByRole('radio', { name: /Mercado Pago/ })).not.toBeInTheDocument();
-    expect(within(medios).queryByRole('radio', { name: /Transferencia/ })).not.toBeInTheDocument();
-  });
-
-  it('una tarjeta rechazada no se aplica y se puede reintentar sin perder lo escrito', async () => {
-    montar();
-    const u = userEvent.setup();
-    await screen.findByLabelText(/Importe a pagar/);
-    await u.clear(campo(/Importe a pagar/));
-    await u.type(campo(/Importe a pagar/), '100');
-    await u.click(screen.getByRole('radio', { name: /Tarjeta/ }));
-    await u.type(campo('Importe cobrado en el POS'), '100');
-    await u.type(campo('N.º de operación del voucher'), '004512');
-    await u.click(screen.getByRole('button', { name: /Agregar pago con tarjeta/ }));
-    await u.click(await screen.findByRole('button', { name: 'Rechazado' }));
-    const resumen = await screen.findByLabelText('Resumen del cobro');
-    await waitFor(() => expect(within(resumen).getByRole('button', { name: 'Confirmar pago' })).toBeDisabled());
-    expect(campo(/Importe a pagar/)).toHaveValue('100.00');
+    expect(within(medios).queryByRole('radio', { name: /Tarjeta|Yape|Transferencia/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Simulaci[oó]n/i)).not.toBeInTheDocument();
   });
 });
 
-describe('Cobro · tarjeta en el POS de la agencia', () => {
+describe('Cobro · Pago Digital con QR de Mercado Pago', () => {
   beforeEach(() => { window.location.hash = ''; });
 
-  it('registra el voucher del POS, solo cuenta cuando el asesor lo marca aprobado y luego confirma el pago', async () => {
-    const { confirmar } = montar();
-    const u = userEvent.setup();
-    await screen.findByLabelText(/Importe a pagar/);
-    await u.clear(campo(/Importe a pagar/));
-    await u.type(campo(/Importe a pagar/), '75');
-    await u.click(screen.getByRole('radio', { name: /Tarjeta/ }));
-    await u.type(campo('Importe cobrado en el POS'), '75');
-    await u.type(campo('N.º de operación del voucher'), '004512');
-    await u.click(screen.getByRole('button', { name: /Agregar pago con tarjeta/ }));
-
-    const resumen = await screen.findByLabelText('Resumen del cobro');
-    const boton = within(resumen).getByRole('button', { name: 'Confirmar pago' });
-    await screen.findByText('004512');
-    expect(boton).toBeDisabled(); // en espera: todavía no es dinero recibido
-
-    await u.click(screen.getByRole('button', { name: 'Voucher aprobado' }));
-    await waitFor(() => expect(boton).toBeEnabled());
-    await u.click(boton);
-    await waitFor(() => expect(confirmar).toHaveBeenCalledTimes(1));
-    expect(confirmar.mock.calls[0][0]).toMatchObject({ importe: 75, efectivoAplicado: 0 });
-  });
-});
-
-describe('Cobro · Yape con QR de Mercado Pago', () => {
-  beforeEach(() => { window.location.hash = ''; });
-
-  it('el botón Yape genera el QR de Mercado Pago (ya no pide monto y código para NotiPagos)', async () => {
+  it('Pago Digital genera el QR de Mercado Pago y el pago aprobado permite confirmar', async () => {
     const { confirmar } = montar();
     const u = userEvent.setup();
     await screen.findByLabelText(/Importe a pagar/);
     await u.clear(campo(/Importe a pagar/));
     await u.type(campo(/Importe a pagar/), '40');
-    await u.click(screen.getByRole('radio', { name: /Yape/ }));
+    await u.click(screen.getByRole('radio', { name: /Pago Digital/ }));
     expect(screen.queryByLabelText(/Código de seguridad/)).not.toBeInTheDocument();
     await u.click(await screen.findByRole('button', { name: /Generar QR de pago/ }));
     expect(await screen.findByRole('img', { name: 'Código QR de pago' })).toBeInTheDocument();
