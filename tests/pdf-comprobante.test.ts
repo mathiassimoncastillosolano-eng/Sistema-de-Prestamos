@@ -27,4 +27,22 @@ describe('Comprobante PDF', () => {
     const a = leerComprobante(JSON.stringify(DATOS)); const b = leerComprobante(JSON.stringify(DATOS));
     expect(a.numero).toBe(b.numero); expect(a.totales).toEqual(b.totales);
   });
+  it('un pago con Yape verificado en NotiPagos no lleva la marca de simulación y lista sus operaciones', async () => {
+    const d = leerComprobante(JSON.stringify({
+      ...DATOS, origen: 'VOUCHER', simulado: false, leyenda: 'Recibo interno del pago',
+      medios: [{ medio: 'YAPE', importeAplicado: 200, importeEntregado: 200, vuelto: 0, referencia: '991', procedencia: 'NOTIPAGOS' }],
+      voucher: { operaciones: [{ fechaHora: '2026-12-08T09:58', monto: 250, importeAplicado: 200, numeroOperacion: '12345678', remitente: 'Rosa M.' }], nota: 'Operaciones de Yape verificadas en NotiPagos.' }
+    }));
+    const texto = (await crearComprobantePdf(d)).output();
+    expect(texto).toContain('RECIBO INTERNO DE PAGO');
+    expect(texto).not.toContain('OPERACION SIMULADA');
+    expect(texto).toMatch(/Yape \\?\(verificado en NotiPagos\\?\)/);
+    expect(texto).toContain('VOUCHER: YAPE VERIFICADOS EN NOTIPAGOS');
+    expect(texto).toContain('12345678');
+  });
+  it('los comprobantes antiguos (sin marca) siguen saliendo como simulados', async () => {
+    const texto = (await crearComprobantePdf(leerComprobante(JSON.stringify(DATOS)))).output();
+    expect(texto).toContain('OPERACION SIMULADA');
+    expect(texto).toMatch(/Yape \\?\(simulado\\?\)/);
+  });
 });

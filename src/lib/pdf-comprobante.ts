@@ -1,6 +1,7 @@
 /* =========================================================
-   COMPROBANTE DE PAGO (SIMULADO). El PDF se dibuja SIEMPRE desde el JSON inmutable que guardó el servidor al confirmar el pago:
-   reimprimir conserva número y datos originales. No es boleta, factura ni comprobante electrónico (SUNAT). No envía nada.
+   COMPROBANTE DE PAGO. El PDF se dibuja SIEMPRE desde el JSON inmutable que guardó el servidor al confirmar el pago:
+   reimprimir conserva número y datos originales. Es simulado si alguno de sus medios lo es (los comprobantes antiguos no
+   traen la marca y se tratan como simulados). No es boleta, factura ni comprobante electrónico (SUNAT). No envía nada.
    ========================================================= */
 import { BRAND } from './config';
 import { fecha } from './dates';
@@ -16,25 +17,30 @@ const ALERTA: [number, number, number] = [143, 91, 10];
 
 const seguro = (t: string) => t.replace(/[‐-―−]/g, '-').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/ /g, ' ');
 
-interface Medio { medio: string; importeAplicado: number; importeEntregado: number; vuelto: number; referencia: string | null }
+interface Medio { medio: string; importeAplicado: number; importeEntregado: number; vuelto: number; referencia: string | null; procedencia?: string | null }
+/** Yape de un voucher verificado en NotiPagos. `fechaHora`: «2026-12-13T09:58» (Lima). */
+interface OperacionVoucher { fechaHora: string; monto: number; importeAplicado: number; numeroOperacion: string | null; remitente: string | null }
+/** Voucher simulado de los comprobantes antiguos: datos declarados por el asesor. */
+interface VoucherDeclarado { archivo: string; titularOrigen: string; destinatario: string; fechaHoraOperacion: string | null; numeroOperacion: string; nota: string }
 interface Aplicacion {
   cuota: number; vencimiento: string; moraPendienteAntes: number; saldoCuotaAntes: number; aMora: number; aCuota: number;
   moraPendienteDespues: number; saldoCuotaDespues: number; pausaMoraHasta: string | null;
 }
 export interface DatosComprobante {
-  numero: string; leyenda: string; emisor: { denominacion: string; ruc: string | null; domicilio: string | null };
+  numero: string; leyenda: string; simulado?: boolean; emisor: { denominacion: string; ruc: string | null; domicilio: string | null };
   cliente: { nombre: string; tipoDocumento: string; numeroDocumento: string };
   prestamo: { codigo: string; fechaPrestamo: string };
   agencia: string; trabajador: string; origen: string; fechaEfectiva: string; registradoEn: string;
   medios: Medio[]; aplicaciones: Aplicacion[];
   totales: { aplicado: number; aMora: number; aCuota: number; efectivoEntregado: number; vuelto: number; deudaAntes: number; saldoPendiente: number };
-  voucher?: { archivo: string; titularOrigen: string; destinatario: string; fechaHoraOperacion: string | null; numeroOperacion: string; nota: string };
+  voucher?: VoucherDeclarado | { operaciones: OperacionVoucher[]; nota: string };
 }
 
 export const leerComprobante = (json: string): DatosComprobante => JSON.parse(json) as DatosComprobante;
 export const nombreArchivoComprobante = (numero: string) => `${BRAND.archivo}-comprobante-${numero}.pdf`;
 
 const NOMBRE_MEDIO: Record<string, string> = { EFECTIVO: 'Efectivo', YAPE: 'Yape (simulado)', TRANSFERENCIA: 'Transferencia (simulada)', TARJETA: 'Tarjeta (POS)', MERCADOPAGO: 'Mercado Pago' };
+const nombreMedio = (m: Medio) => (m.medio === 'YAPE' && m.procedencia === 'NOTIPAGOS' ? 'Yape (verificado en NotiPagos)' : NOMBRE_MEDIO[m.medio] ?? m.medio);
 /** «2026-12-08T02:10:00-05:00» → «08 dic 2026 · 02:10». */
 const fechaHora = (v: string) => `${fecha(v.slice(0, 10))} · ${v.slice(11, 16)} (Lima)`;
 
@@ -75,9 +81,15 @@ export async function crearComprobantePdf(d: DatosComprobante) {
   doc.setFont('helvetica', 'normal').setFontSize(7.5).setTextColor(...APAGADO).text('Comprobante interno de pago', ancho - MARGEN, 20, { align: 'right' });
   doc.setDrawColor(...MARCA).setLineWidth(0.6).line(MARGEN, 24, ancho - MARGEN, 24);
 
-  doc.setFillColor(251, 240, 217).roundedRect(MARGEN, 27, util, 11, 1.5, 1.5, 'F');
-  doc.setFont('helvetica', 'bold').setFontSize(9).setTextColor(...ALERTA).text('OPERACION SIMULADA - NO SE MOVIO DINERO REAL', MARGEN + 3, 32);
-  doc.setFont('helvetica', 'normal').setFontSize(7.5).text('Documento de practica. No es boleta, factura ni comprobante electronico (SUNAT).', MARGEN + 3, 36);
+  if (d.simulado !== false) {
+    doc.setFillColor(251, 240, 217).roundedRect(MARGEN, 27, util, 11, 1.5, 1.5, 'F');
+    doc.setFont('helvetica', 'bold').setFontSize(9).setTextColor(...ALERTA).text('OPERACION SIMULADA - NO SE MOVIO DINERO REAL', MARGEN + 3, 32);
+    doc.setFont('helvetica', 'normal').setFontSize(7.5).text('Documento de practica. No es boleta, factura ni comprobante electronico (SUNAT).', MARGEN + 3, 36);
+  } else {
+    doc.setFillColor(...FONDO).roundedRect(MARGEN, 27, util, 11, 1.5, 1.5, 'F');
+    doc.setFont('helvetica', 'bold').setFontSize(9).setTextColor(...MARCA).text('RECIBO INTERNO DE PAGO', MARGEN + 3, 32);
+    doc.setFont('helvetica', 'normal').setFontSize(7.5).setTextColor(...APAGADO).text('No es boleta, factura ni comprobante electronico (SUNAT).', MARGEN + 3, 36);
+  }
 
   doc.setFont('helvetica', 'bold').setFontSize(16).setTextColor(...TINTA).text('Comprobante de pago', MARGEN, 48);
   let y = 56;
@@ -98,8 +110,8 @@ export async function crearComprobantePdf(d: DatosComprobante) {
   y = seccion('Medios de pago', y);
   autoTable(doc, {
     startY: y, margin: { left: MARGEN, right: MARGEN }, tableWidth: util, theme: 'plain',
-    head: [['Medio', 'Referencia simulada', 'Aplicado', 'Entregado', 'Vuelto']],
-    body: d.medios.map((m) => [NOMBRE_MEDIO[m.medio] ?? m.medio, m.referencia ?? '-', money(m.importeAplicado), money(m.importeEntregado), money(m.vuelto)].map(seguro)),
+    head: [['Medio', d.simulado === false ? 'Referencia' : 'Referencia simulada', 'Aplicado', 'Entregado', 'Vuelto']],
+    body: d.medios.map((m) => [nombreMedio(m), m.referencia ?? '-', money(m.importeAplicado), money(m.importeEntregado), money(m.vuelto)].map(seguro)),
     styles: { font: 'helvetica', fontSize: 8.5, textColor: TINTA, cellPadding: 1.8, lineColor: LINEA, lineWidth: { bottom: 0.2 } },
     headStyles: { fillColor: FONDO, textColor: APAGADO, fontStyle: 'bold', fontSize: 8 },
     columnStyles: { 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' } },
@@ -143,7 +155,20 @@ export async function crearComprobantePdf(d: DatosComprobante) {
   });
   y += 22;
 
-  if (d.voucher) {
+  if (d.voucher && 'operaciones' in d.voucher) {
+    if (y > 235) { doc.addPage(); y = 20; }
+    y = seccion('Voucher: Yape verificados en NotiPagos', y);
+    autoTable(doc, {
+      startY: y, margin: { left: MARGEN, right: MARGEN, bottom: 30 }, tableWidth: util, theme: 'plain', rowPageBreak: 'avoid',
+      head: [['Fecha y hora (Lima)', 'N.º de operación', 'Remitente', 'Monto', 'Aplicado']],
+      body: d.voucher.operaciones.map((o) => [fechaHora(`${o.fechaHora}:00-05:00`).replace(' (Lima)', ''), o.numeroOperacion ?? '-', o.remitente ?? '-', money(o.monto), money(o.importeAplicado)].map(seguro)),
+      styles: { font: 'helvetica', fontSize: 8.5, textColor: TINTA, cellPadding: 1.8, lineColor: LINEA, lineWidth: { bottom: 0.2 } },
+      headStyles: { fillColor: FONDO, textColor: APAGADO, fontStyle: 'bold', fontSize: 8 },
+      didParseCell: (c) => { if (c.column.index >= 3) c.cell.styles.halign = 'right'; }
+    });
+    y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 4;
+    doc.setFont('helvetica', 'normal').setFontSize(7.5).setTextColor(...APAGADO).text(seguro(d.voucher.nota), MARGEN, y, { maxWidth: util });
+  } else if (d.voucher) {
     if (y > 245) { doc.addPage(); y = 20; }
     y = seccion('Voucher (datos declarados por el asesor)', y);
     y = cuadricula([
