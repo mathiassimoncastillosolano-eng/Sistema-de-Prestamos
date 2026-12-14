@@ -12,7 +12,8 @@ public final class NotipagosTipos {
 
     /**
      * Operación tal como la informa NotiPagos. {@code remitente} puede ser parcial: no es prueba de titularidad civil.
-     * {@code fechaNotif} es la hora en que NotiPagos recibió la notificación del Yape.
+     * {@code fechaNotif} es la hora en que NotiPagos recibió la notificación. {@code codigoSeg} solo existe en los Yape;
+     * {@code tipo} es el medio que la recibió (yape, plin, un banco…).
      */
     public record Candidato(String id, String hashUnico, BigDecimal monto, String moneda, String remitente, String codigoSeg,
                             OffsetDateTime fechaNotif, OffsetDateTime recibidoAt, String tipo) { }
@@ -42,10 +43,11 @@ public final class NotipagosTipos {
         }
     }
 
-    /** Consulta bajo demanda de operaciones de Yape recibidas. Nunca lanza por errores del proveedor: devuelve {@code Resultado.error}. */
+    /** Consulta bajo demanda de operaciones recibidas. Nunca lanza por errores del proveedor: devuelve {@code Resultado.error}. */
     public interface ConsultaNotipagos {
         /**
-         * @param minutos ventana hacia atrás desde ahora (1 a 1440, límite del proveedor)
+         * @param codigoSeguridad código de un Yape, o null para buscar solo por monto en todos los medios
+         * @param minutos         ventana hacia atrás desde ahora (1 a 1440, límite del proveedor)
          */
         Resultado buscar(BigDecimal monto, String codigoSeguridad, int minutos);
     }

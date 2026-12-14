@@ -93,7 +93,7 @@ class LecturaVoucherServicioTest {
     @Test
     void otra_copia_del_mismo_yape_se_rechaza_por_sus_datos() {
         when(ia.leer(any(), any())).thenReturn(VoucherPrueba.yape("15.00", "071", "2026-12-13", "09:58"));
-        when(operaciones.usoExistente(any(), any(), any(), eq("071"), any(), any())).thenReturn(Optional.of("CP-000045"));
+        when(operaciones.usoExistente(any(), any(), any(), eq("071"), any(), any(), any())).thenReturn(Optional.of("CP-000045"));
         var e = assertThrows(PrestamoException.class, () -> servicio.leer(VoucherPrueba.asesor(), VoucherPrueba.PRESTAMO.id(), PNG));
         assertEquals(Codigo.VOUCHER_DUPLICADO, e.getCodigo());
         assertTrue(e.getMessage().contains("misma evidencia"));

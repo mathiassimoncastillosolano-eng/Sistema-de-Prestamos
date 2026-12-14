@@ -46,7 +46,7 @@ export interface LecturaVoucherApi {
   emisorNombre: string | null; emisorCuenta: string | null; origenEntidad: string | null;
   destinatarioNombre: string | null; destinatarioCuenta: string | null; destinoEntidad: string | null;
   numeroOperacion: string | null;
-  /** Código de seguridad de 3 dígitos del Yape (con sus ceros). */
+  /** Código de seguridad de 3 dígitos (con sus ceros). Solo lo tienen las constancias de Yape. */
   codigoSeguridad: string | null;
   monto: number | null; moneda: string | null; fecha: string | null; hora: string | null;
   estadoOperacion: string | null; concepto: string | null; comision: string | null;
@@ -58,11 +58,14 @@ export interface LecturaVoucherApi {
  */
 export interface LecturaSelladaApi { lectura: LecturaVoucherApi; huella: string; faltantes: string[]; sello: string }
 
-export type EstadoOperacionVoucher = 'VERIFICADA' | 'NO_ENCONTRADA' | 'YA_UTILIZADA' | 'REPETIDA' | 'DATOS_INCOMPLETOS' | 'SOBRANTE' | 'SIN_RESPUESTA';
-/** Resultado de una captura. `indice`: su posición en la lista enviada. `fechaHora`: «2026-12-13T09:58» (Lima). */
+export type EstadoOperacionVoucher = 'VERIFICADA' | 'NO_ENCONTRADA' | 'YA_UTILIZADA' | 'REPETIDA' | 'DATOS_INCOMPLETOS' | 'SOBRANTE' | 'AMBIGUA' | 'SIN_RESPUESTA';
+/**
+ * Resultado de una captura. `indice`: su posición en la lista enviada. `fechaHora`: «2026-12-13T09:58» (Lima).
+ * `medio`: app o banco con que se pagó («Yape», «Plin», «Interbank»…). `codigoSeguridad` solo existe en los Yape.
+ */
 export interface OperacionVerificadaApi {
-  indice: number; estado: EstadoOperacionVoucher; mensaje: string; monto: number | null; codigoSeguridad: string | null;
-  fechaHora: string | null; remitente: string | null; importeAplicado: number | null;
+  indice: number; estado: EstadoOperacionVoucher; mensaje: string; medio: string | null; monto: number | null;
+  codigoSeguridad: string | null; numeroOperacion: string | null; fechaHora: string | null; remitente: string | null; importeAplicado: number | null;
 }
 /** Cálculo con las capturas verificadas. `cuotasCubiertas` admite fracción (1.5 = una cuota y media). */
 export interface ResumenVoucherApi {

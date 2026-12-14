@@ -10,7 +10,7 @@ import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-/** Tabla {@code voucher_operaciones}: cada Yape de un voucher que respalda un pago (solo inserción). */
+/** Tabla {@code voucher_operaciones}: cada operación de un voucher (Yape, Plin, banco…) que respalda un pago (solo inserción). */
 @Repository
 public class VoucherOperacionRepositorio {
 
@@ -22,10 +22,11 @@ public class VoucherOperacionRepositorio {
 
     /**
      * Comprobante (CP-000123) del pago que ya usa esta operación, buscando por cualquiera de sus identidades: id o hash de
-     * NotiPagos, datos visibles (monto + código + fecha y hora) o la misma captura. Los argumentos nulos no se comparan.
+     * NotiPagos, datos visibles (monto + código o n.º de operación + fecha y hora) o la misma captura. Los argumentos nulos no
+     * se comparan.
      */
     public Optional<String> usoExistente(String notipagosId, String notipagosHash, BigDecimal monto, String codigo,
-                                         OffsetDateTime fechaHora, String huella) {
+                                         String numeroOperacion, OffsetDateTime fechaHora, String huella) {
         return jdbc.query("""
                 select p.numero
                   from public.voucher_operaciones v
@@ -33,10 +34,12 @@ public class VoucherOperacionRepositorio {
                  where (cast(? as text) is not null and v.notipagos_id = ?)
                     or (cast(? as text) is not null and v.notipagos_hash = ?)
                     or (v.monto = ? and v.codigo_seguridad = ? and v.fecha_hora_operacion = ?)
+                    or (v.monto = ? and v.numero_operacion = ? and v.fecha_hora_operacion = ?)
                     or (cast(? as text) is not null and v.archivo_sha256 = ?)
                  limit 1
                 """, (rs, i) -> ComprobantePago.codigo(rs.getLong(1)),
-                notipagosId, notipagosId, notipagosHash, notipagosHash, monto, codigo, fechaHora, huella, huella)
+                notipagosId, notipagosId, notipagosHash, notipagosHash, monto, codigo, fechaHora, monto, numeroOperacion, fechaHora,
+                huella, huella)
                 .stream().findFirst();
     }
 
@@ -67,10 +70,11 @@ public class VoucherOperacionRepositorio {
         jdbc.update("""
                 insert into public.voucher_operaciones
                     (pago_id, pago_medio_id, prestamo_id, notipagos_id, notipagos_hash, monto, codigo_seguridad,
-                     fecha_hora_operacion, fecha_notificacion, remitente, importe_aplicado, archivo_sha256, lectura_ia, registrado_por)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     fecha_hora_operacion, fecha_notificacion, remitente, importe_aplicado, archivo_sha256, lectura_ia, registrado_por,
+                     numero_operacion, medio_origen)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, pagoId, pagoMedioId, prestamoId, op.notipagosId(), op.notipagosHash(), op.monto(), op.codigoSeguridad(),
                 fechaHora, fechaNotificacion, op.remitente(), op.importeAplicado(), op.huella(), op.lecturaJson(),
-                registradoPor);
+                registradoPor, op.numeroOperacion(), op.origen());
     }
 }

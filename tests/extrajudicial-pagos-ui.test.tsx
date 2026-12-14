@@ -91,7 +91,7 @@ describe('Voucher · cliente extrajudicial', () => {
     const { subirVoucher } = montar({ detalle: DETALLE, abrirCobro: () => json(409, RECHAZO_EXTRAJUDICIAL), ruta: 'voucher' });
     const u = userEvent.setup();
 
-    const entrada = await screen.findByLabelText('Capturas de Yape');
+    const entrada = await screen.findByLabelText('Capturas de pago');
     await u.upload(entrada, new File([new Uint8Array([137, 80, 78, 71])], 'voucher.png', { type: 'image/png' }));
 
     await waitFor(() => expect(subirVoucher).toHaveBeenCalledTimes(1));

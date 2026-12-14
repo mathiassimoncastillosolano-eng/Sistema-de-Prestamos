@@ -42,6 +42,8 @@ public class LectorVoucherOpenAI {
             - Copia solo lo que se ve en el documento. Si un dato no figura o no se puede leer, usa null. No inventes ni deduzcas.
             - Las cuentas y celulares van tal como se muestran, incluso si están enmascarados.
             - monto es el importe de la operación como número; moneda es el código ISO (PEN, USD).
+            - medio es la app o servicio con que se pagó, como se ve en el documento (por ejemplo Yape, Plin, la app de \
+            BCP, Interbank, BBVA o Scotiabank, transferencia o depósito); origenEntidad es el banco o billetera de quien pagó.
             - fecha en formato AAAA-MM-DD y hora en formato HH:mm de 24 horas.
             - codigoSeguridad es el «Código de seguridad» de 3 dígitos que muestran las constancias de Yape: cópialo como \
             texto, con sus ceros a la izquierda (por ejemplo "071"). No lo confundas con el número de operación. Si no \

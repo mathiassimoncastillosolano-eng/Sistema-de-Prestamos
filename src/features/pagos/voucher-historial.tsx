@@ -9,7 +9,8 @@ const resumen = (l: Lectura) => {
   if (l.estado === 'error') return 'No se pudo leer';
   const d = l.datos?.lectura;
   if (!d?.esComprobante) return 'No es un comprobante';
-  return [importe(d), d.codigoSeguridad && `cód. ${d.codigoSeguridad}`].filter(Boolean).join(' · ') || 'Datos leídos';
+  const id = d.codigoSeguridad ? `cód. ${d.codigoSeguridad}` : d.numeroOperacion && `op. ${d.numeroOperacion}`;
+  return [importe(d), d.medio, id].filter(Boolean).join(' · ') || 'Datos leídos';
 };
 const incompleta = (l: Lectura) => l.estado === 'lista' && (l.datos?.faltantes.length ?? 0) > 0;
 const hora = (d: Date) => d.toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' });

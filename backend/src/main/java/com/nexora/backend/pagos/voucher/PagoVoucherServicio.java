@@ -51,17 +51,19 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Pago con voucher: el asesor sube capturas de Yape, la IA las lee ({@link LecturaVoucherServicio}) y aquí:
+ * Pago con voucher: el asesor sube capturas de pago (Yape, Plin, apps de bancos), la IA las lee ({@link LecturaVoucherServicio}) y aquí:
  *
  * <ol>
- *   <li>{@link #verificar}: cada captura se busca en NotiPagos por monto y código de seguridad, y se exige que la hora de la
- *       notificación esté a ±{@value #TOLERANCIA_MINUTOS} minutos de la hora de la captura; luego se comprueba que la
- *       operación no respalde ya otro pago. NO escribe nada: devuelve el cálculo y, si todo cuadra, un sello.</li>
- *   <li>{@link #asociar}: solo con ese sello (los datos no se pueden cambiar) registra UN pago en el libro y una fila por Yape
- *       en {@code voucher_operaciones}, que impide usar la misma operación dos veces.</li>
+ *   <li>{@link #verificar}: cada captura se busca en NotiPagos por monto (y, si es un Yape, por su código de seguridad), y se
+ *       exige que la hora de la notificación esté a ±{@value #TOLERANCIA_MINUTOS} minutos de la hora de la captura. Sin código
+ *       (Plin, apps de bancos, transferencias) el nombre de quien pagó debe coincidir con el que informa NotiPagos cuando
+ *       ambos se conocen, y si quedan varias operaciones posibles no se elige ninguna. Luego se comprueba que la operación no
+ *       respalde ya otro pago. NO escribe nada: devuelve el cálculo y, si todo cuadra, un sello.</li>
+ *   <li>{@link #asociar}: solo con ese sello (los datos no se pueden cambiar) registra UN pago en el libro y una fila por
+ *       operación en {@code voucher_operaciones}, que impide usar la misma operación dos veces.</li>
  * </ol>
  *
- * <p>Varios Yape forman un solo pago con la fecha efectiva del más reciente. Si suman más que la deuda, se aplica hasta
+ * <p>Varias operaciones forman un solo pago con la fecha efectiva de la más reciente. Si suman más que la deuda, se aplica hasta
  * saldarla (en orden cronológico) y el resto se informa como excedente a devolver.
  */
 @Service
@@ -108,6 +110,8 @@ public class PagoVoucherServicio {
         final LecturaVoucher lectura;
         BigDecimal monto;
         String codigo;
+        String numeroOperacion;
+        String medio;
         LocalDateTime fechaHora;
         EstadoOperacion estado;
         String mensaje;
@@ -141,7 +145,7 @@ public class PagoVoucherServicio {
         }
         List<String> sellos = solicitud == null || solicitud.sellos() == null ? List.of() : solicitud.sellos();
         if (sellos.isEmpty()) {
-            throw new PrestamoException(Codigo.DATOS_INVALIDOS, "Sube al menos una captura de Yape.");
+            throw new PrestamoException(Codigo.DATOS_INVALIDOS, "Sube al menos una captura de pago.");
         }
         if (sellos.size() > MAX_CAPTURAS) {
             throw new PrestamoException(Codigo.DATOS_INVALIDOS, "Verifica como máximo " + MAX_CAPTURAS + " capturas a la vez.");
@@ -163,11 +167,14 @@ public class PagoVoucherServicio {
         for (Captura c : capturas) {
             List<String> faltan = RevisionLectura.faltantes(c.lectura);
             c.monto = RevisionLectura.monto(c.lectura);
-            c.codigo = RevisionLectura.codigo(c.lectura);
+            c.codigo = RevisionLectura.esYape(c.lectura) ? RevisionLectura.codigo(c.lectura) : null;
+            c.numeroOperacion = RevisionLectura.numeroOperacion(c.lectura);
+            c.medio = RevisionLectura.medio(c.lectura);
             c.fechaHora = RevisionLectura.fechaHora(c.lectura);
+            String identidad = c.codigo != null ? "codigo:" + c.codigo : "operacion:" + c.numeroOperacion;
             if (!faltan.isEmpty()) {
                 c.marcar(EstadoOperacion.DATOS_INCOMPLETOS, String.join(" ", faltan) + " Sube una captura más nítida.");
-            } else if (!huellas.add(c.sello.huella()) || !datos.add(c.monto + "|" + c.codigo + "|" + c.fechaHora)) {
+            } else if (!huellas.add(c.sello.huella()) || !datos.add(c.monto + "|" + identidad + "|" + c.fechaHora)) {
                 c.marcar(EstadoOperacion.REPETIDA, "Esta operación ya está en la lista: quita la captura repetida.");
             }
         }
@@ -200,7 +207,7 @@ public class PagoVoucherServicio {
             LocalDate efectiva = verificadas.get(verificadas.size() - 1).fechaHora.toLocalDate();
             BigDecimal deudaAntes = pagos.deudaTotal(prestamoId, efectiva);
             if (deudaAntes.signum() == 0) {
-                throw new PrestamoException(Codigo.PAGO_SIN_DEUDA, "El préstamo no tiene deuda pendiente a la fecha del Yape.");
+                throw new PrestamoException(Codigo.PAGO_SIN_DEUDA, "El préstamo no tiene deuda pendiente a la fecha del pago.");
             }
             BigDecimal restante = deudaAntes;
             BigDecimal total = Dinero.CERO;
@@ -210,7 +217,7 @@ public class PagoVoucherServicio {
                 restante = restante.subtract(c.aplicado);
                 if (c.aplicado.signum() == 0) {
                     c.marcar(EstadoOperacion.SOBRANTE,
-                            "La deuda ya queda saldada con los Yape anteriores: quita esta captura y devuelve ese Yape al cliente.");
+                            "La deuda ya queda saldada con los pagos anteriores: quita esta captura y devuelve ese importe al cliente.");
                     c.aplicado = null;
                 } else {
                     c.marcar(EstadoOperacion.VERIFICADA, "Operación confirmada en NotiPagos.");
@@ -246,15 +253,56 @@ public class PagoVoucherServicio {
             c.marcar(EstadoOperacion.SIN_RESPUESTA, sinRespuesta(r));
             return;
         }
-        Optional<Candidato> elegido = r.candidatos().stream()
-                .filter(x -> x.monto() != null && x.monto().compareTo(c.monto) == 0 && c.codigo.equals(x.codigoSeg()))
+        List<Candidato> cercanos = r.candidatos().stream()
+                .filter(x -> x.monto() != null && x.monto().compareTo(c.monto) == 0)
+                .filter(x -> c.codigo == null || c.codigo.equals(x.codigoSeg()))
                 .filter(x -> distanciaMinutos(x, c.fechaHora) <= TOLERANCIA_MINUTOS)
-                .min(Comparator.comparingLong(x -> distanciaMinutos(x, c.fechaHora)));
-        if (elegido.isEmpty()) {
+                .sorted(Comparator.comparingLong(x -> distanciaMinutos(x, c.fechaHora)))
+                .toList();
+        if (cercanos.isEmpty()) {
             c.marcar(EstadoOperacion.NO_ENCONTRADA, noEncontrada());
             return;
         }
-        c.candidato = elegido.get();
+        if (c.codigo != null) {
+            // El código de seguridad identifica el Yape.
+            c.candidato = cercanos.get(0);
+            return;
+        }
+        elegirSinCodigo(c, cercanos);
+    }
+
+    /**
+     * Sin código de seguridad el monto y la hora pueden coincidir con otro pago. Por eso: si se conocen el nombre de quien pagó
+     * (en la captura) y el remitente (en NotiPagos), deben coincidir; se descartan las operaciones que ya respaldan otro pago; y
+     * si aun así queda más de una, no se elige ninguna.
+     */
+    private void elegirSinCodigo(Captura c, List<Candidato> cercanos) {
+        String pagador = c.lectura.emisorNombre();
+        List<Candidato> compatibles = cercanos.stream()
+                .filter(x -> !NombresCompatibles.ambosConocidos(pagador, x.remitente()) || NombresCompatibles.coinciden(pagador, x.remitente()))
+                .toList();
+        if (compatibles.isEmpty()) {
+            c.marcar(EstadoOperacion.NO_ENCONTRADA, noEncontrada());
+            return;
+        }
+        List<Candidato> libres = compatibles.stream()
+                .filter(x -> operaciones.usoExistente(x.id(), x.hashUnico(), null, null, null, null, null).isEmpty())
+                .toList();
+        if (libres.isEmpty()) {
+            // Todas ya respaldan otro pago: la comprobación siguiente lo informa con su comprobante.
+            c.candidato = compatibles.get(0);
+            return;
+        }
+        if (libres.size() > 1) {
+            List<Candidato> porNombre = libres.stream().filter(x -> NombresCompatibles.coinciden(pagador, x.remitente())).toList();
+            if (porNombre.size() != 1) {
+                c.marcar(EstadoOperacion.AMBIGUA, "NotiPagos tiene varios pagos de S/ " + c.monto.toPlainString()
+                        + " a esa hora y la captura no permite saber cuál es. Sube una captura donde se lea el nombre completo de quien pagó.");
+                return;
+            }
+            libres = porNombre;
+        }
+        c.candidato = libres.get(0);
     }
 
     /** Minutos entre la notificación (Lima, al minuto) y la hora de la captura; MAX si NotiPagos no informa la hora. */
@@ -269,15 +317,15 @@ public class PagoVoucherServicio {
 
     private Optional<String> usoPrevio(Captura c, Candidato x) {
         return operaciones.usoExistente(x == null ? null : x.id(), x == null ? null : x.hashUnico(), c.monto, c.codigo,
-                c.fechaHora.atZone(LIMA).toOffsetDateTime(), c.sello.huella());
+                c.numeroOperacion, c.fechaHora.atZone(LIMA).toOffsetDateTime(), c.sello.huella());
     }
 
     private static String yaUtilizada(String comprobante) {
-        return "Este Yape ya respalda el pago " + comprobante + ": no se puede usar otra vez.";
+        return "Esta operación ya respalda el pago " + comprobante + ": no se puede usar otra vez.";
     }
 
     private static String noEncontrada() {
-        return "NotiPagos no registra esta operación. Revisa que la captura sea del Yape de la empresa y esté completa.";
+        return "NotiPagos no registra esta operación. Revisa que la captura sea de un pago a la cuenta de la empresa y esté completa.";
     }
 
     private static String sinRespuesta(Resultado r) {
@@ -302,12 +350,18 @@ public class PagoVoucherServicio {
         OffsetDateTime notif = c.candidato.fechaNotif() != null ? c.candidato.fechaNotif() : c.candidato.recibidoAt();
         return new Sellos.Operacion(c.candidato.id(), c.candidato.hashUnico(), c.monto, c.codigo, c.fechaHora.toString(),
                 notif == null ? null : notif.toString(), c.candidato.remitente(),
-                c.aplicado, c.sello.huella(), c.lectura.numeroOperacion(), lecturaJson);
+                c.aplicado, c.sello.huella(), c.numeroOperacion, lecturaJson, medioPago(c), c.medio);
+    }
+
+    /** Medio en el libro: YAPE si el dinero llegó al Yape de la empresa (aunque el cliente pagara desde Plin o su banco). */
+    private static String medioPago(Captura c) {
+        String tipo = c.candidato.tipo() == null ? "" : c.candidato.tipo().trim().toLowerCase(java.util.Locale.ROOT);
+        return tipo.contains("yape") || (tipo.isEmpty() && c.codigo != null) ? "YAPE" : "TRANSFERENCIA";
     }
 
     private static OperacionVerificada vista(Captura c) {
         boolean verificada = c.estado == EstadoOperacion.VERIFICADA || c.estado == EstadoOperacion.SOBRANTE;
-        return new OperacionVerificada(c.indice, c.estado, c.mensaje, c.monto, c.codigo,
+        return new OperacionVerificada(c.indice, c.estado, c.mensaje, c.medio, c.monto, c.codigo, c.numeroOperacion,
                 c.fechaHora == null ? null : c.fechaHora.toString(), verificada ? c.candidato.remitente() : null, c.aplicado);
     }
 
@@ -346,7 +400,8 @@ public class PagoVoucherServicio {
         BigDecimal importe = a.operaciones().stream().map(Sellos.Operacion::importeAplicado).reduce(Dinero.CERO, BigDecimal::add);
         BigDecimal totalAbonado = a.operaciones().stream().map(Sellos.Operacion::monto).reduce(Dinero.CERO, BigDecimal::add);
         List<PagoServicio.Medio> medios = a.operaciones().stream()
-                .map(op -> new PagoServicio.Medio("YAPE", op.importeAplicado(), op.importeAplicado(), op.notipagosId(), null, "NOTIPAGOS"))
+                .map(op -> new PagoServicio.Medio(op.medioPago(), op.importeAplicado(), op.importeAplicado(), op.notipagosId(), null,
+                        "NOTIPAGOS"))
                 .toList();
         String clave = solicitud.claveIdempotencia() == null ? null : solicitud.claveIdempotencia().trim();
         boolean reintento = clave != null && !clave.isEmpty() && pagosRepo.pagoPorClave(prestamoId, clave).isPresent();
@@ -355,7 +410,7 @@ public class PagoVoucherServicio {
             estados.exigirNoExtrajudicial(prestamo.clienteId());
             for (Sellos.Operacion op : a.operaciones()) {
                 Optional<String> uso = operaciones.usoExistente(op.notipagosId(), op.notipagosHash(), op.monto(), op.codigoSeguridad(),
-                        enLima(op.fechaHora()), op.huella());
+                        op.numeroOperacion(), enLima(op.fechaHora()), op.huella());
                 if (uso.isPresent()) {
                     throw duplicado(op, uso.get());
                 }
@@ -368,16 +423,16 @@ public class PagoVoucherServicio {
 
         List<ComprobantePago.OperacionVoucher> enComprobante = a.operaciones().stream()
                 .map(op -> new ComprobantePago.OperacionVoucher(op.fechaHora(), op.monto(), op.importeAplicado(),
-                        op.numeroOperacion(), op.remitente()))
+                        op.numeroOperacion(), op.remitente(), op.origen()))
                 .toList();
         PagoRegistrado r;
         try {
             r = pagos.registrar(new PagoServicio.Orden(prestamoId, asesor, "VOUCHER", efectiva, null, importe,
-                    medios, clave, new ComprobantePago.VoucherDatos(enComprobante), "Pago con voucher: Yape verificado en NotiPagos"));
+                    medios, clave, new ComprobantePago.VoucherDatos(enComprobante), "Pago con voucher verificado en NotiPagos"));
         } catch (DuplicateKeyException e) {
-            // Otro asesor registró el mismo Yape entretanto: la base rechaza su referencia repetida en pago_medios.
+            // Otro asesor registró la misma operación entretanto: la base rechaza su referencia repetida en pago_medios.
             throw new PrestamoException(Codigo.VOUCHER_DUPLICADO,
-                    "Uno de estos Yape acaba de asociarse a otro pago. No se registró nada: verifica otra vez.");
+                    "Una de estas operaciones acaba de asociarse a otro pago. No se registró nada: verifica otra vez.");
         }
 
         if (!r.repetido()) {
@@ -385,7 +440,7 @@ public class PagoVoucherServicio {
             for (Sellos.Operacion op : a.operaciones()) {
                 UUID medioId = medioPorReferencia.get(op.notipagosId());
                 if (medioId == null) {
-                    throw new IllegalStateException("El medio del Yape " + op.notipagosId() + " no se registró con el pago.");
+                    throw new IllegalStateException("El medio de la operación " + op.notipagosId() + " no se registró con el pago.");
                 }
                 try {
                     operaciones.insertar(r.pagoId(), medioId, prestamoId, op, enLima(op.fechaHora()),
@@ -399,7 +454,7 @@ public class PagoVoucherServicio {
     }
 
     private static PrestamoException duplicado(Sellos.Operacion op, String comprobante) {
-        return new PrestamoException(Codigo.VOUCHER_DUPLICADO, "El Yape de S/ " + op.monto().toPlainString() + " ("
+        return new PrestamoException(Codigo.VOUCHER_DUPLICADO, "El pago de S/ " + op.monto().toPlainString() + " ("
                 + op.fechaHora().substring(11) + ") ya respalda " + (comprobante.startsWith("CP-") ? "el pago " : "") + comprobante
                 + ". No se registró nada: verifica otra vez.");
     }

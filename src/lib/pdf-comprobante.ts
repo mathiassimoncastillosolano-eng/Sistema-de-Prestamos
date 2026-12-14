@@ -18,8 +18,8 @@ const ALERTA: [number, number, number] = [143, 91, 10];
 const seguro = (t: string) => t.replace(/[‐-―−]/g, '-').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/ /g, ' ');
 
 interface Medio { medio: string; importeAplicado: number; importeEntregado: number; vuelto: number; referencia: string | null; procedencia?: string | null }
-/** Yape de un voucher verificado en NotiPagos. `fechaHora`: «2026-12-13T09:58» (Lima). */
-interface OperacionVoucher { fechaHora: string; monto: number; importeAplicado: number; numeroOperacion: string | null; remitente: string | null }
+/** Pago de un voucher verificado en NotiPagos. `fechaHora`: «2026-12-13T09:58» (Lima). `medio`: app o banco con que pagó (comprobantes nuevos). */
+interface OperacionVoucher { fechaHora: string; monto: number; importeAplicado: number; numeroOperacion: string | null; remitente: string | null; medio?: string | null }
 /** Voucher simulado de los comprobantes antiguos: datos declarados por el asesor. */
 interface VoucherDeclarado { archivo: string; titularOrigen: string; destinatario: string; fechaHoraOperacion: string | null; numeroOperacion: string; nota: string }
 interface Aplicacion {
@@ -40,7 +40,8 @@ export const leerComprobante = (json: string): DatosComprobante => JSON.parse(js
 export const nombreArchivoComprobante = (numero: string) => `${BRAND.archivo}-comprobante-${numero}.pdf`;
 
 const NOMBRE_MEDIO: Record<string, string> = { EFECTIVO: 'Efectivo', YAPE: 'Yape (simulado)', TRANSFERENCIA: 'Transferencia (simulada)', TARJETA: 'Tarjeta (POS)', MERCADOPAGO: 'Mercado Pago' };
-const nombreMedio = (m: Medio) => (m.medio === 'YAPE' && m.procedencia === 'NOTIPAGOS' ? 'Yape (verificado en NotiPagos)' : NOMBRE_MEDIO[m.medio] ?? m.medio);
+const VERIFICADO: Record<string, string> = { YAPE: 'Yape (verificado en NotiPagos)', TRANSFERENCIA: 'Transferencia (verificada en NotiPagos)' };
+const nombreMedio = (m: Medio) => (m.procedencia === 'NOTIPAGOS' && VERIFICADO[m.medio]) || NOMBRE_MEDIO[m.medio] || m.medio;
 /** «2026-12-08T02:10:00-05:00» → «08 dic 2026 · 02:10». */
 const fechaHora = (v: string) => `${fecha(v.slice(0, 10))} · ${v.slice(11, 16)} (Lima)`;
 
@@ -157,14 +158,14 @@ export async function crearComprobantePdf(d: DatosComprobante) {
 
   if (d.voucher && 'operaciones' in d.voucher) {
     if (y > 235) { doc.addPage(); y = 20; }
-    y = seccion('Voucher: Yape verificados en NotiPagos', y);
+    y = seccion('Voucher: pagos verificados en NotiPagos', y);
     autoTable(doc, {
       startY: y, margin: { left: MARGEN, right: MARGEN, bottom: 30 }, tableWidth: util, theme: 'plain', rowPageBreak: 'avoid',
-      head: [['Fecha y hora (Lima)', 'N.º de operación', 'Remitente', 'Monto', 'Aplicado']],
-      body: d.voucher.operaciones.map((o) => [fechaHora(`${o.fechaHora}:00-05:00`).replace(' (Lima)', ''), o.numeroOperacion ?? '-', o.remitente ?? '-', money(o.monto), money(o.importeAplicado)].map(seguro)),
+      head: [['Fecha y hora (Lima)', 'Medio', 'N.º de operación', 'Remitente', 'Monto', 'Aplicado']],
+      body: d.voucher.operaciones.map((o) => [fechaHora(`${o.fechaHora}:00-05:00`).replace(' (Lima)', ''), o.medio ?? 'Yape', o.numeroOperacion ?? '-', o.remitente ?? '-', money(o.monto), money(o.importeAplicado)].map(seguro)),
       styles: { font: 'helvetica', fontSize: 8.5, textColor: TINTA, cellPadding: 1.8, lineColor: LINEA, lineWidth: { bottom: 0.2 } },
       headStyles: { fillColor: FONDO, textColor: APAGADO, fontStyle: 'bold', fontSize: 8 },
-      didParseCell: (c) => { if (c.column.index >= 3) c.cell.styles.halign = 'right'; }
+      didParseCell: (c) => { if (c.column.index >= 4) c.cell.styles.halign = 'right'; }
     });
     y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 4;
     doc.setFont('helvetica', 'normal').setFontSize(7.5).setTextColor(...APAGADO).text(seguro(d.voucher.nota), MARGEN, y, { maxWidth: util });

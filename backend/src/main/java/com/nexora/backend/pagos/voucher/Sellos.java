@@ -19,12 +19,14 @@ final class Sellos {
             implements FirmaVoucher.Sellable { }
 
     /**
-     * Un Yape verificado en NotiPagos, con lo que se le aplica. Fechas en texto ISO: {@code fechaHora} yyyy-MM-ddTHH:mm (Lima);
-     * {@code fechaNotificacion} con zona horaria, o null.
+     * Un pago verificado en NotiPagos, con lo que se le aplica. Fechas en texto ISO: {@code fechaHora} yyyy-MM-ddTHH:mm (Lima);
+     * {@code fechaNotificacion} con zona horaria, o null. {@code medioPago}: YAPE si NotiPagos lo recibió en Yape, si no
+     * TRANSFERENCIA. {@code origen}: app o banco con que pagó el cliente, como se ve en la captura. {@code codigoSeguridad}
+     * solo en los Yape.
      */
     record Operacion(String notipagosId, String notipagosHash, BigDecimal monto, String codigoSeguridad, String fechaHora,
                      String fechaNotificacion, String remitente, BigDecimal importeAplicado, String huella,
-                     String numeroOperacion, String lecturaJson) { }
+                     String numeroOperacion, String lecturaJson, String medioPago, String origen) { }
 
     /** Verificación aprobada: lo único que se puede asociar. {@code deudaAntes} detecta si la deuda cambió entretanto. */
     record Asociacion(String tipo, long vence, UUID prestamoId, UUID asesorId, String fechaEfectiva, BigDecimal deudaAntes,

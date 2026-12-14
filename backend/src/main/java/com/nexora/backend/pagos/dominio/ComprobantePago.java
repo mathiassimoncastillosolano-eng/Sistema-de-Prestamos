@@ -41,11 +41,14 @@ public final class ComprobantePago {
         }
     }
 
-    /** Yape de un voucher, verificado en NotiPagos. {@code fechaHora}: yyyy-MM-ddTHH:mm (Lima), tal como figura en la captura. */
+    /**
+     * Pago de un voucher, verificado en NotiPagos. {@code fechaHora}: yyyy-MM-ddTHH:mm (Lima), tal como figura en la captura.
+     * {@code medio}: app o banco con que pagó el cliente (Yape, Plin, Interbank…), o null.
+     */
     public record OperacionVoucher(String fechaHora, BigDecimal monto, BigDecimal importeAplicado, String numeroOperacion,
-                                   String remitente) { }
+                                   String remitente, String medio) { }
 
-    /** Operaciones de Yape que respaldan un pago con voucher. */
+    /** Operaciones que respaldan un pago con voucher. */
     public record VoucherDatos(List<OperacionVoucher> operaciones) { }
 
     public record Entrada(
@@ -155,12 +158,13 @@ public final class ComprobantePago {
                 o.put("importeAplicado", op.importeAplicado());
                 o.put("numeroOperacion", op.numeroOperacion());
                 o.put("remitente", op.remitente());
+                o.put("medio", op.medio());
                 operaciones.add(o);
             }
             Map<String, Object> v = new LinkedHashMap<>();
             v.put("operaciones", operaciones);
-            v.put("nota", "Operaciones de Yape leídas de las capturas y verificadas en NotiPagos (monto, código de seguridad, "
-                    + "fecha y hora).");
+            v.put("nota", "Operaciones leídas de las capturas y verificadas en NotiPagos (monto, fecha y hora; en Yape, también "
+                    + "el código de seguridad).");
             raiz.put("voucher", v);
         }
         return JsonSimple.escribir(raiz);

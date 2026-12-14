@@ -36,10 +36,19 @@ class RevisionLecturaTest {
     }
 
     @Test
-    void debe_ser_un_yape_en_soles() {
-        LecturaVoucher plin = new LecturaVoucher(true, "Constancia", "Plin", null, null, "BBVA", null, null, null, null, "071",
+    void cualquier_constancia_de_pago_en_soles_sirve_y_solo_el_yape_exige_codigo() {
+        LecturaVoucher plin = VoucherPrueba.otroMedio("Plin", "Juan Perez", "0045 1234", "10", "2026-12-13", "09:58");
+        assertTrue(RevisionLectura.faltantes(plin).isEmpty(), "Plin no tiene código de seguridad");
+        assertEquals("Plin", RevisionLectura.medio(plin));
+        assertEquals("00451234", RevisionLectura.numeroOperacion(plin));
+        LecturaVoucher banco = VoucherPrueba.otroMedio("Interbank", null, null, "10", "2026-12-13", "09:58");
+        assertTrue(RevisionLectura.faltantes(banco).isEmpty());
+        assertEquals("Interbank", RevisionLectura.medio(banco));
+        LecturaVoucher dolares = new LecturaVoucher(true, "Constancia", "Plin", null, null, "BBVA", null, null, null, null, null,
                 new BigDecimal("10"), "USD", "2026-12-13", "09:58", null, null, null, List.of(), List.of());
-        assertEquals(List.of("No es una constancia de Yape.", "El Yape debe ser en soles."), RevisionLectura.faltantes(plin));
+        assertEquals(List.of("El pago debe ser en soles."), RevisionLectura.faltantes(dolares));
+        assertEquals(List.of("No se pudo leer el código de seguridad (3 dígitos)."),
+                RevisionLectura.faltantes(VoucherPrueba.yape("15.00", null, "2026-12-13", "09:58")), "un Yape sí exige el código");
         LecturaVoucher noEs = new LecturaVoucher(false, null, null, null, null, null, null, null, null, null, null, null, null, null,
                 null, null, null, null, List.of(), List.of("Es una foto de un gato."));
         assertEquals(List.of("La imagen no parece una constancia de pago."), RevisionLectura.faltantes(noEs));

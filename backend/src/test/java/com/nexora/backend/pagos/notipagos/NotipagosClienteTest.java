@@ -143,12 +143,26 @@ class NotipagosClienteTest {
     }
 
     @Test
+    void sin_codigo_busca_solo_por_monto_en_todos_los_medios_y_acepta_operaciones_sin_codigo() {
+        body = "{\"ok\":true,\"data\":[{\"id\":7,\"tipo\":\"plin\",\"monto\":15.00,\"remitente\":\"Juan P.\","
+                + "\"fecha_notif\":\"2026-12-08T19:00:00-05:00\"}]}";
+        Resultado r = cliente(null).buscar(QUINCE, null, 60);
+        assertTrue(r.ok());
+        assertEquals("7", r.candidatos().get(0).id());
+        assertEquals("plin", r.candidatos().get(0).tipo());
+        assertEquals(null, r.candidatos().get(0).codigoSeg());
+        assertTrue(ultimaQuery.contains("monto=15.00"));
+        assertFalse(ultimaQuery.contains("codigo="), "sin código no se envía");
+        assertFalse(ultimaQuery.contains("tipo="), "sin código se busca en todos los medios");
+    }
+
+    @Test
     void respuestas_fuera_de_contrato_no_se_aceptan() {
         NotipagosCliente p = cliente(null);
         body = "<html>";
         assertEquals(Falla.RESPUESTA_INVALIDA, p.buscar(QUINCE, "071", 60).falla());
-        body = "{\"ok\":true,\"data\":[{\"id\":1,\"monto\":15.00}]}";
-        assertEquals(Falla.CONTRATO_INESPERADO, p.buscar(QUINCE, "071", 60).falla(), "sin codigo_seg");
+        body = "{\"ok\":true,\"data\":[{\"monto\":15.00}]}";
+        assertEquals(Falla.CONTRATO_INESPERADO, p.buscar(QUINCE, "071", 60).falla(), "sin id ni hash");
         body = "{\"ok\":true,\"data\":[{\"id\":1,\"monto\":15.00,\"codigo_seg\":71}]}";
         assertEquals(Falla.CONTRATO_INESPERADO, p.buscar(QUINCE, "071", 60).falla(), "código numérico pierde ceros");
         body = "{\"ok\":true}";

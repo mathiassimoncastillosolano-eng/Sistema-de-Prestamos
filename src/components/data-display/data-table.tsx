@@ -28,6 +28,13 @@ interface Props<T> {
   vacio: ReactNode;
   /** Presentación alternativa en pantallas pequeñas. */
   tarjeta: (fila: T) => ReactNode;
+  /**
+   * Media query desde la que se dibuja la tabla; por debajo, las tarjetas. Por defecto 768 px. Una tabla con muchas columnas
+   * pide más ancho para que no aparezca scroll horizontal.
+   */
+  tablaDesde?: string;
+  /** Clases de la lista de tarjetas (por ejemplo, una cuadrícula de dos columnas en tablet). */
+  claseTarjetas?: string;
   alAbrir?: (fila: T) => void;
   etiqueta: string;
   /** Nombre en plural para el pie ("clientes"). */
@@ -35,9 +42,9 @@ interface Props<T> {
 }
 
 /** Tabla profesional: ordenación, filtros, paginación, skeletons, estados vacíos y tarjetas en móvil. */
-export function DataTable<T>({ data, columns, getRowId, textoBusqueda, busqueda = '', filtros = SIN_FILTROS, ordenInicial = SIN_ORDEN, tamanoPagina = 8, cargando, vacio, tarjeta, alAbrir, etiqueta, unidad }: Props<T>) {
+export function DataTable<T>({ data, columns, getRowId, textoBusqueda, busqueda = '', filtros = SIN_FILTROS, ordenInicial = SIN_ORDEN, tamanoPagina = 8, cargando, vacio, tarjeta, tablaDesde = '(min-width: 768px)', claseTarjetas, alAbrir, etiqueta, unidad }: Props<T>) {
   const [orden, setOrden] = useState<SortingState>(ordenInicial);
-  const escritorio = useMediaQuery('(min-width: 768px)');
+  const escritorio = useMediaQuery(tablaDesde);
 
   const table = useReactTable({
     data, columns, getRowId,
@@ -123,7 +130,7 @@ export function DataTable<T>({ data, columns, getRowId, textoBusqueda, busqueda 
           </table>
         </div>
       ) : (
-        <ul className="divide-y divide-line" aria-label={etiqueta}>
+        <ul className={cn('divide-y divide-line', claseTarjetas)} aria-label={etiqueta}>
           {filas.map((row) => <li key={row.id}>{tarjeta(row.original)}</li>)}
         </ul>
       )}

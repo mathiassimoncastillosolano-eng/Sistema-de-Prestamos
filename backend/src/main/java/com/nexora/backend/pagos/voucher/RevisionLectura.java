@@ -12,7 +12,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
-/** Qué necesita una lectura para poder consultarse en NotiPagos: que sea un Yape en soles con monto, código, fecha y hora. */
+/**
+ * Qué necesita una lectura para poder consultarse en NotiPagos: una constancia de pago (Yape, Plin, app de banco o
+ * transferencia) en soles con monto, fecha y hora. Un Yape además debe mostrar su código de seguridad.
+ */
 final class RevisionLectura {
 
     private static final Pattern CODIGO = Pattern.compile("^[0-9]{3}$");
@@ -28,16 +31,13 @@ final class RevisionLectura {
             f.add("La imagen no parece una constancia de pago.");
             return f;
         }
-        if (!esYape(l)) {
-            f.add("No es una constancia de Yape.");
-        }
         if (monto(l) == null) {
             f.add("No se pudo leer el monto.");
         }
         if (l.moneda() != null && !l.moneda().isBlank() && !"PEN".equalsIgnoreCase(l.moneda().trim())) {
-            f.add("El Yape debe ser en soles.");
+            f.add("El pago debe ser en soles.");
         }
-        if (codigo(l) == null) {
+        if (esYape(l) && codigo(l) == null) {
             f.add("No se pudo leer el código de seguridad (3 dígitos).");
         }
         if (fechaHora(l) == null) {
@@ -52,6 +52,25 @@ final class RevisionLectura {
 
     private static boolean contieneYape(String s) {
         return s != null && s.toLowerCase(Locale.ROOT).contains("yape");
+    }
+
+    /** Medio o app con que se pagó, para mostrarlo: «Yape», «Plin», el banco de origen… o null si no se leyó. */
+    static String medio(LecturaVoucher l) {
+        if (esYape(l)) {
+            return "Yape";
+        }
+        for (String s : new String[] {l.medio(), l.origenEntidad(), l.tipoDocumento()}) {
+            if (s != null && !s.isBlank()) {
+                return s.trim().length() > 60 ? s.trim().substring(0, 60) : s.trim();
+            }
+        }
+        return null;
+    }
+
+    /** Número de operación sin espacios, o null. Identifica pagos que no son Yape (no tienen código de seguridad). */
+    static String numeroOperacion(LecturaVoucher l) {
+        String n = l.numeroOperacion() == null ? null : l.numeroOperacion().replaceAll("\\s+", "");
+        return n == null || n.isEmpty() || n.length() > 40 ? null : n;
     }
 
     /** Monto positivo con 2 decimales como máximo, o null. */

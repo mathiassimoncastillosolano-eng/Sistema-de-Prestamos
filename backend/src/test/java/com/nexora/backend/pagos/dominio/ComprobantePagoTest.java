@@ -50,8 +50,8 @@ class ComprobantePagoTest {
     @Test
     void unVoucherVerificadoEnNotipagosNoEsSimuladoYListaSusOperaciones() {
         VoucherDatos v = new VoucherDatos(List.of(
-                new OperacionVoucher("2026-10-07T09:15", new BigDecimal("60.00"), new BigDecimal("60.00"), "12345678", "Maria L. Q."),
-                new OperacionVoucher("2026-10-07T10:02", new BigDecimal("50.00"), new BigDecimal("40.00"), null, "Maria L. Q.")));
+                new OperacionVoucher("2026-10-07T09:15", new BigDecimal("60.00"), new BigDecimal("60.00"), "12345678", "Maria L. Q.", "Yape"),
+                new OperacionVoucher("2026-10-07T10:02", new BigDecimal("50.00"), new BigDecimal("40.00"), null, "Maria L. Q.", "Plin")));
         String json = ComprobantePago.aJson(entrada("VOUCHER", List.of(
                 new Medio("YAPE", new BigDecimal("60.00"), new BigDecimal("60.00"), BigDecimal.ZERO.setScale(2), "991", "NOTIPAGOS"),
                 new Medio("YAPE", new BigDecimal("40.00"), new BigDecimal("40.00"), BigDecimal.ZERO.setScale(2), "992", "NOTIPAGOS")), v));

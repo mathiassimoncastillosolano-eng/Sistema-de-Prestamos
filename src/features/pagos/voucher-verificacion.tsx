@@ -1,6 +1,6 @@
 import {
   ArrowLeft, Ban, BadgeCheck, CircleSlash, Copy, Download, FileWarning, HandCoins, Link2, PartyPopper, SearchX, ShieldCheck,
-  Trash2, WifiOff, type LucideIcon
+  Trash2, UsersRound, WifiOff, type LucideIcon
 } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -27,6 +27,7 @@ const ESTADOS: Record<EstadoOperacionVoucher, { t: string; i: LucideIcon; tono: 
   REPETIDA: { t: 'Repetida', i: Copy, tono: 'aviso' },
   DATOS_INCOMPLETOS: { t: 'Datos incompletos', i: FileWarning, tono: 'aviso' },
   SOBRANTE: { t: 'No hace falta', i: CircleSlash, tono: 'aviso' },
+  AMBIGUA: { t: 'Varias coincidencias', i: UsersRound, tono: 'aviso' },
   SIN_RESPUESTA: { t: 'Sin respuesta', i: WifiOff, tono: 'aviso' }
 };
 const TONO = {
@@ -81,9 +82,10 @@ function Operacion({ o, lectura, alQuitar }: { o: OperacionVerificadaApi; lectur
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <p className="num text-base font-bold text-ink">{o.monto === null ? 'Monto ilegible' : money(o.monto)}</p>
+            {o.medio && <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs font-semibold text-ink-muted">{o.medio}</span>}
             <span className={cn('inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold', TONO[e.tono])}>{e.t}</span>
           </div>
-          <p className="num text-xs text-ink-muted">{momento(o.fechaHora)}{o.codigoSeguridad && ` · código ${o.codigoSeguridad}`}{o.remitente && ` · de ${o.remitente}`}</p>
+          <p className="num text-xs text-ink-muted">{momento(o.fechaHora)}{o.codigoSeguridad ? ` · código ${o.codigoSeguridad}` : o.numeroOperacion && ` · op. ${o.numeroOperacion}`}{o.remitente && ` · de ${o.remitente}`}</p>
           <p className={cn('mt-1 text-sm', o.estado === 'VERIFICADA' ? 'text-ink-muted' : e.tono === 'mal' ? 'text-danger-ink' : 'text-warning-ink')}>{o.mensaje}</p>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">
@@ -120,7 +122,7 @@ function Cobertura({ r }: { r: ResumenVoucherApi }) {
         <HandCoins aria-hidden className="pointer-events-none absolute -right-3 -top-3 size-24 text-white/[0.05]" />
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#2fe0c8]">Total abonado</p>
         <p className="num text-3xl font-bold tracking-tight"><AnimatedNumber value={r.totalAbonado} format={(n) => money(n)} /></p>
-        <p className="mt-1 text-sm text-[#b9c9dc]">Fecha efectiva del pago: <b className="text-white">{fecha(r.fechaEfectiva)}</b> (la del Yape más reciente)</p>
+        <p className="mt-1 text-sm text-[#b9c9dc]">Fecha efectiva del pago: <b className="text-white">{fecha(r.fechaEfectiva)}</b> (la del pago más reciente)</p>
         <div className="mt-3">
           <div className="flex items-baseline justify-between gap-3 text-sm">
             <span className="font-semibold">Cubre {cuotasTexto(r.cuotasCubiertas)}</span>
@@ -169,7 +171,7 @@ export function ResultadoVerificacion({ v, lecturas, asociando, alQuitar, alVolv
         </span>
         <div className="min-w-0 flex-1">
           <h2 className={cn('text-base font-bold tracking-tight', v.lista ? 'text-success-ink' : 'text-warning-ink')}>
-            {v.lista ? (v.operaciones.length === 1 ? 'Yape verificado en NotiPagos' : `${v.operaciones.length} Yape verificados en NotiPagos`) : `${pendientes} de ${v.operaciones.length} capturas por revisar`}
+            {v.lista ? (v.operaciones.length === 1 ? 'Pago verificado en NotiPagos' : `${v.operaciones.length} pagos verificados en NotiPagos`) : `${pendientes} de ${v.operaciones.length} capturas por revisar`}
           </h2>
           <p className={cn('text-sm', v.lista ? 'text-success-ink' : 'text-warning-ink')}>
             {v.lista ? 'Revisa el cálculo y asocia el pago. Hasta entonces no se registra nada.' : 'Quita las capturas marcadas y verifica otra vez. No se registró nada.'}
@@ -215,7 +217,7 @@ export function ResultadoVerificacion({ v, lecturas, asociando, alQuitar, alVolv
             </div>
           )}>
           <dl className="divide-y divide-line text-sm">
-            {[['Yape verificados', String(v.operaciones.length)], ['Total abonado', money(r.totalAbonado)], ['Se aplica a la deuda', money(r.importeAplicado)],
+            {[['Pagos verificados', String(v.operaciones.length)], ['Total abonado', money(r.totalAbonado)], ['Se aplica a la deuda', money(r.importeAplicado)],
               ['Fecha efectiva', fecha(r.fechaEfectiva)], ['Deuda restante', money(r.deudaDespues)],
               ...(r.excedente > 0 ? [['A devolver al cliente', money(r.excedente)]] : [])].map(([k, val]) => (
               <div key={k} className="flex justify-between gap-4 py-2"><dt className="text-ink-muted">{k}</dt><dd className="num font-semibold text-ink">{val}</dd></div>
@@ -243,7 +245,7 @@ export function PagoAsociado({ r, prestamoId }: { r: VoucherAsociadoApi; prestam
         <h2 className="mt-1 text-xl font-bold tracking-tight">{p.comprobante}</h2>
         <p className="num mt-2 text-3xl font-bold tracking-tight"><AnimatedNumber value={p.importeAplicado} format={(n) => money(n)} /></p>
         <p className="mt-2 text-sm text-[#b9c9dc]">
-          {r.operaciones === 1 ? '1 Yape verificado' : `${r.operaciones} Yape verificados`} · fecha efectiva {fecha(p.fechaEfectiva)}
+          {r.operaciones === 1 ? '1 pago verificado' : `${r.operaciones} pagos verificados`} · fecha efectiva {fecha(p.fechaEfectiva)}
         </p>
       </div>
       <div className="space-y-4 p-5 sm:p-6">
