@@ -7,6 +7,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Skeleton } from '@/components/ui/skeleton';
 import { AvisoExtrajudicial, clienteEsExtrajudicial, esRechazoExtrajudicial } from '@/features/loans/extrajudicial';
 import { codigoPrestamo } from '@/features/loans/loan-utils';
+import { money } from '@/lib/format';
 import { lecturasStore, useLecturas, useRechazos, type Lectura } from '@/services/lecturas-store';
 import { nuevaClave, pagosApi, type VerificacionVoucherApi, type VoucherAsociadoApi } from '@/services/pagos-api';
 import { PrestamoApiError, prestamosApi, type PrestamoDetalleApi } from '@/services/prestamos-api';
@@ -15,6 +16,7 @@ import { LecturaEnCurso } from './voucher-en-curso';
 import { ErrorLectura } from './voucher-estados';
 import { Historial } from './voucher-historial';
 import { Pasos } from './voucher-pasos';
+import { PantallaProceso } from './voucher-proceso';
 import { EvidenciaRepetida } from './voucher-repetida';
 import { BarraVerificacion, PagoAsociado, ResultadoVerificacion } from './voucher-verificacion';
 import { VisorDocumento } from './voucher-visor';
@@ -28,6 +30,13 @@ import { ZonaCarga } from './voucher-zona-carga';
  */
 const MAX_BYTES = 5 * 1024 * 1024;
 const TIPOS = ['image/png', 'image/jpeg', 'application/pdf'];
+/** Lo mínimo que se ve la pantalla de proceso, para que una respuesta rápida no parpadee. Un error no espera. */
+const PAUSA = 800;
+
+async function conPausa<T>(peticion: Promise<T>): Promise<T> {
+  const [r] = await Promise.all([peticion, new Promise((ok) => window.setTimeout(ok, PAUSA))]);
+  return r;
+}
 
 type Fase =
   | { tipo: 'capturas' }
@@ -96,7 +105,7 @@ function FlujoVoucher({ id }: { id: string }) {
     setAviso(null);
     setOcupado('verificando');
     try {
-      const v = await pagosApi.verificarVouchers(id, enviadas.map((l) => l.datos!.sello));
+      const v = await conPausa(pagosApi.verificarVouchers(id, enviadas.map((l) => l.datos!.sello)));
       clave.current = nuevaClave();
       setFase({ tipo: 'resultado', v, enviadas });
     } catch (e) {
@@ -154,6 +163,9 @@ function FlujoVoucher({ id }: { id: string }) {
 
       <Pasos actual={paso} />
       <EvidenciaRepetida rechazos={rechazos} />
+      <PantallaProceso abierto={ocupado === 'verificando'} icono={ShieldCheck} titulo="Verificando con NotiPagos"
+        detalle={leidas.length === 1 ? 'Buscamos tu Yape entre las notificaciones de la empresa.' : `Buscamos tus ${leidas.length} Yape entre las notificaciones de la empresa.`}
+        importe={money(total)} puntos={['Monto exacto del Yape', 'Código de seguridad', 'Fecha y hora de la operación', 'Que no respalde otro pago']} />
       {aviso && <p role="alert" className="mb-5 rounded-control bg-danger-soft p-3 text-sm font-medium text-danger-ink">{aviso}</p>}
 
       {fase.tipo === 'asociado' && <PagoAsociado r={fase.r} prestamoId={id} />}
