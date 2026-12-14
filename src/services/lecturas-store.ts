@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { bytesDe, mismosBytes } from './duplicados';
+import { bytesDe, coincidencias, mismosBytes } from './duplicados';
 import { pagosApi, type LecturaSelladaApi } from './pagos-api';
 import { PrestamoApiError } from './prestamos-api';
 
@@ -69,8 +69,27 @@ async function revisarArchivo(l: Lectura) {
 
 function pedir(l: Lectura) {
   pagosApi.leerVoucher(l.prestamoId, l.archivo)
-    .then((datos) => actualizar(l.id, { estado: 'lista', datos }))
-    .catch((e: unknown) => actualizar(l.id, { estado: 'error', error: e instanceof PrestamoApiError ? e : new PrestamoApiError('DESCONOCIDO', 'No se pudo leer el archivo.') }));
+    .then((datos) => { actualizar(l.id, { estado: 'lista', datos }); revisarDatos(l.id); })
+    .catch((e: unknown) => {
+      const error = e instanceof PrestamoApiError ? e : new PrestamoApiError('DESCONOCIDO', 'No se pudo leer el archivo.');
+      // Ya respalda un pago registrado: no se queda en la lista.
+      if (error.codigo === 'VOUCHER_DUPLICADO') rechazar(l, error.message);
+      else actualizar(l.id, { estado: 'error', error });
+    });
+}
+
+/** Segundo filtro: otra foto del mismo Yape. Se conserva la que se subió primero. */
+function revisarDatos(id: string) {
+  const nueva = lecturas.find((l) => l.id === id);
+  if (!nueva?.datos) return;
+  for (const otra of lecturas) {
+    if (otra.id === id || otra.prestamoId !== nueva.prestamoId || !otra.datos) continue;
+    const iguales = coincidencias(nueva.datos.lectura, otra.datos.lectura);
+    if (!iguales) continue;
+    const [primera, segunda] = orden(otra) < orden(nueva) ? [otra, nueva] : [nueva, otra];
+    rechazar(segunda, `Sus datos son los mismos que los de «${primera.archivo.name}»: es la misma operación.`, iguales);
+    return;
+  }
 }
 
 export const lecturasStore = {
