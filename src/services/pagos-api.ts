@@ -1,7 +1,7 @@
 import { PrestamoApiError, type CodigoPrestamo } from './prestamos-api';
 
 /*
- * CLIENTE DE LA API DE PAGOS Y DEL PAGO CON VOUCHER (lectura con IA, verificación en NotiPagos y asociación). Misma sesión por cookie y CSRF que prestamos-api.ts. Ningún importe se calcula
+ * CLIENTE DE LA API DE PAGOS Y DEL PAGO CON VOUCHER (lectura con IA, verificación en NotiPagos o con la constancia, y asociación). Misma sesión por cookie y CSRF que prestamos-api.ts. Ningún importe se calcula
  * aquí: la vista previa de aplicación (mora → cuota, por cuota) la devuelve el servidor, y el navegador solo la muestra.
  */
 
@@ -51,6 +51,8 @@ export interface LecturaVoucherApi {
   monto: number | null; moneda: string | null; fecha: string | null; hora: string | null;
   estadoOperacion: string | null; concepto: string | null; comision: string | null;
   otrosDatos: { etiqueta: string; valor: string }[]; observaciones: string[];
+  /** BILLETERA: fue a un Yape o Plin (lo confirma NotiPagos). CUENTA: transferencia o depósito a una cuenta (se valida la constancia). */
+  destinoTipo?: 'BILLETERA' | 'CUENTA' | null;
 }
 /**
  * Lectura sellada por el servidor: el navegador la devuelve tal cual para verificarla (no puede cambiar el monto ni los datos).
@@ -58,7 +60,9 @@ export interface LecturaVoucherApi {
  */
 export interface LecturaSelladaApi { lectura: LecturaVoucherApi; huella: string; faltantes: string[]; sello: string }
 
-export type EstadoOperacionVoucher = 'VERIFICADA' | 'NO_ENCONTRADA' | 'YA_UTILIZADA' | 'REPETIDA' | 'DATOS_INCOMPLETOS' | 'SOBRANTE' | 'AMBIGUA' | 'SIN_RESPUESTA';
+export type EstadoOperacionVoucher = 'VERIFICADA' | 'NO_ENCONTRADA' | 'YA_UTILIZADA' | 'REPETIDA' | 'DATOS_INCOMPLETOS' | 'DESTINO_INCORRECTO' | 'SOBRANTE' | 'AMBIGUA' | 'SIN_RESPUESTA';
+/** Cómo se comprobó el pago: en NotiPagos (Yape o Plin) o con la constancia (transferencia o depósito a la cuenta BCP). */
+export type VerificacionVoucher = 'NOTIPAGOS' | 'CONSTANCIA';
 /**
  * Resultado de una captura. `indice`: su posición en la lista enviada. `fechaHora`: «2026-12-13T09:58» (Lima).
  * `medio`: app o banco con que se pagó («Yape», «Plin», «Interbank»…). `codigoSeguridad` solo existe en los Yape.
@@ -66,6 +70,7 @@ export type EstadoOperacionVoucher = 'VERIFICADA' | 'NO_ENCONTRADA' | 'YA_UTILIZ
 export interface OperacionVerificadaApi {
   indice: number; estado: EstadoOperacionVoucher; mensaje: string; medio: string | null; monto: number | null;
   codigoSeguridad: string | null; numeroOperacion: string | null; fechaHora: string | null; remitente: string | null; importeAplicado: number | null;
+  verificacion?: VerificacionVoucher | null;
 }
 /** Cálculo con las capturas verificadas. `cuotasCubiertas` admite fracción (1.5 = una cuota y media). */
 export interface ResumenVoucherApi {
@@ -161,7 +166,7 @@ export const pagosApi = {
     f.append('archivo', archivo);
     return llamar<LecturaSelladaApi>(`/prestamos/${e(prestamoId)}/vouchers/lectura`, { method: 'POST', formData: f });
   },
-  /** Busca cada captura en NotiPagos y calcula cómo se aplicaría. No registra nada. */
+  /** Verifica cada captura (Yape o Plin en NotiPagos; transferencias con la constancia) y calcula cómo se aplicaría. No registra nada. */
   verificarVouchers: (prestamoId: string, sellos: string[]) =>
     llamar<VerificacionVoucherApi>(`/prestamos/${e(prestamoId)}/vouchers/verificacion`, { method: 'POST', body: { sellos } }),
   /** Registra el pago con lo verificado. Repetir con la misma clave devuelve el mismo pago. */

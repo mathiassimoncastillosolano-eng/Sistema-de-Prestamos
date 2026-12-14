@@ -4,6 +4,8 @@ import { Link, useParams } from 'react-router-dom';
 import { PageHeader } from '@/components/layout/page-header';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
+import { prepararFoto } from '@/lib/optimizar-foto';
+import { BotonMediosPago } from './boton-medios-pago';
 import { Revela } from '@/components/ui/revela';
 import { Skeleton } from '@/components/ui/skeleton';
 import { AvisoExtrajudicial, clienteEsExtrajudicial, esRechazoExtrajudicial } from '@/features/loans/extrajudicial';
@@ -24,9 +26,10 @@ import { VisorDocumento } from './voucher-visor';
 import { ZonaCarga } from './voucher-zona-carga';
 
 /*
- * PAGO CON VOUCHER. 1) El asesor sube una o varias capturas de pago (Yape, Plin, apps de bancos o transferencias). 2) La IA (OpenAI, desde el servidor) lee cada una y el
- * servidor sella lo leído: los datos no se editan. 3) «Verificar con NotiPagos» confirma que cada operación existe y no se
- * usó antes, y calcula cómo se aplica. 4) Solo «Asociar pago» registra el pago. Las capturas viven en memoria
+ * PAGO CON VOUCHER. 1) El asesor sube una o varias capturas de pago (Yape, Plin, apps de bancos, transferencias, depósitos) o fotos
+ * de vouchers impresos. 2) La IA (OpenAI, desde el servidor) lee cada una y el servidor sella lo leído: los datos no se editan.
+ * 3) «Verificar pagos» confirma que cada operación fue a la empresa (Yape y Plin en NotiPagos; transferencias y depósitos a la
+ * cuenta BCP, con la constancia) y no se usó antes, y calcula cómo se aplica. 4) Solo «Asociar pago» registra el pago. Las capturas viven en memoria
  * (services/lecturas-store.ts) y nunca se guardan.
  */
 const MAX_BYTES = 5 * 1024 * 1024;
@@ -89,9 +92,11 @@ function FlujoVoucher({ id }: { id: string }) {
   const firma = lista.map((l) => l.id).sort().join();
   const resultado = fase.tipo === 'resultado' && fase.enviadas.map((l) => l.id).sort().join() === firma ? fase : null;
 
-  const subir = (archivos: File[]) => {
-    if (!prestamo || archivos.length === 0) return;
+  const subir = async (elegidos: File[]) => {
+    if (!prestamo || elegidos.length === 0) return;
     setAviso(null);
+    // Las fotos de vouchers impresos se reducen en el navegador: suelen pesar más de 5 MB.
+    const archivos = await Promise.all(elegidos.map(prepararFoto));
     const malos = archivos.filter((f) => !TIPOS.includes(f.type) || f.size > MAX_BYTES);
     if (malos.length) setAviso(`${malos.map((f) => f.name).join(', ')}: formato no admitido o más de 5 MB. Adjunta imágenes PNG o JPG, o PDF.`);
     let ultima: string | null = null;
@@ -156,17 +161,18 @@ function FlujoVoucher({ id }: { id: string }) {
   return (
     <>
       <Revela i={0}><PageHeader back={volver} title={`Pago con voucher · ${codigoPrestamo(prestamo.numero)}`}
-        description={<>{prestamo.clienteNombre} · {prestamo.clienteTipoDocumento} {prestamo.clienteNumeroDocumento} · {prestamo.agenciaNombre}</>} /></Revela>
+        description={<>{prestamo.clienteNombre} · {prestamo.clienteTipoDocumento} {prestamo.clienteNumeroDocumento} · {prestamo.agenciaNombre}</>}
+        actions={<BotonMediosPago prestamo={prestamo} />} /></Revela>
       <Revela i={1}><p role="note" className="mb-5 flex items-start gap-2 rounded-control border border-info/30 bg-info-soft px-3 py-2 text-sm text-info-ink">
         <ShieldCheck className="mt-0.5 size-4 shrink-0" aria-hidden />
-        <span><b className="font-semibold">Nada se registra hasta «Asociar pago».</b> Cada captura pasa por la lectura inteligente y se comprueba en NotiPagos; la misma evidencia no puede usarse dos veces. Las imágenes no se guardan.</span>
+        <span><b className="font-semibold">Nada se registra hasta «Asociar pago».</b> Cada captura pasa por la lectura inteligente: los pagos a Yape o Plin se confirman en NotiPagos y las transferencias o depósitos a la cuenta BCP, con la constancia. La misma evidencia no puede usarse dos veces. Las imágenes no se guardan.</span>
       </p></Revela>
 
       <Revela i={2}><Pasos actual={paso} /></Revela>
       <EvidenciaRepetida rechazos={rechazos} />
-      <PantallaProceso abierto={ocupado === 'verificando'} icono={ShieldCheck} titulo="Verificando con NotiPagos"
-        detalle={leidas.length === 1 ? 'Buscamos el pago entre las notificaciones de la empresa.' : `Buscamos los ${leidas.length} pagos entre las notificaciones de la empresa.`}
-        importe={money(total)} puntos={['Monto exacto', 'Código de seguridad (Yape) o nombre de quien pagó', 'Fecha y hora de la operación', 'Que no respalde otro pago']} />
+      <PantallaProceso abierto={ocupado === 'verificando'} icono={ShieldCheck} titulo="Verificando los pagos"
+        detalle={leidas.length === 1 ? 'Comprobamos que el pago llegó a la empresa.' : `Comprobamos que los ${leidas.length} pagos llegaron a la empresa.`}
+        importe={money(total)} puntos={['Que el pago fue a la empresa', 'Monto, fecha y hora de la operación', 'Yape y Plin: confirmación en NotiPagos', 'Que no respalde otro pago']} />
       <PantallaProceso abierto={ocupado === 'asociando'} icono={Link2} titulo="Asociando el pago"
         detalle="Un momento: no cierres esta pantalla." importe={money(resultado?.v.resumen?.importeAplicado ?? 0)}
         puntos={['Registrando el pago', 'Actualizando la deuda', 'Generando el comprobante']} />
@@ -181,7 +187,7 @@ function FlujoVoucher({ id }: { id: string }) {
 
       {fase.tipo !== 'asociado' && !resultado && (
         <>
-          <Revela i={3}><ZonaCarga compacta={lista.length > 0} alElegir={subir} /></Revela>
+          <Revela i={3}><ZonaCarga compacta={lista.length > 0} alElegir={(a) => void subir(a)} /></Revela>
           {activa && (
             <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[22rem_minmax(0,1fr)]">
               <div className="space-y-4 lg:sticky lg:top-24">

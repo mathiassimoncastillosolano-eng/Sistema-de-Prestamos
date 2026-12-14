@@ -1,4 +1,4 @@
-import { ArrowRight, Copy, Hash, KeyRound, Lock, ReceiptText, TriangleAlert } from 'lucide-react';
+import { ArrowRight, Copy, Hash, KeyRound, Landmark, Lock, ReceiptText, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { AnimatedNumber } from '@/components/data-display/animated-number';
 import { Button } from '@/components/ui/button';
 import { toast } from '@/components/ui/toast';
@@ -12,8 +12,19 @@ export function importe(d: Pick<LecturaVoucherApi, 'monto' | 'moneda'>) {
   if (d.monto === null) return null;
   return !d.moneda || d.moneda === 'PEN' ? money(d.monto) : `${d.moneda} ${d.monto.toFixed(2)}`;
 }
-/** Constancia de Yape: es la única que trae código de seguridad. */
-const esYape = (d: LecturaVoucherApi) => [d.medio, d.tipoDocumento, d.origenEntidad].some((s) => s?.toLowerCase().includes('yape'));
+/**
+ * Cómo se verificará (lo decide el servidor; esto solo lo anticipa): un pago a una cuenta bancaria, con la constancia; uno a
+ * Yape o Plin, en NotiPagos.
+ */
+export const esPagoACuenta = (d: Pick<LecturaVoucherApi, 'destinoTipo' | 'destinoEntidad' | 'destinatarioNombre' | 'destinatarioCuenta'>) => {
+  if (d.destinoTipo) return d.destinoTipo === 'CUENTA';
+  const destino = `${d.destinoEntidad ?? ''} ${d.destinatarioNombre ?? ''}`.toLowerCase();
+  if (/yape|plin|celular/.test(destino)) return false;
+  return (d.destinatarioCuenta?.replace(/[^0-9*•x]/gi, '').length ?? 0) >= 12 || /bcp|cr[eé]dito|cuenta|cci/.test((d.destinoEntidad ?? '').toLowerCase());
+};
+/** Pago hecho desde la app Yape: el único que trae código de seguridad (un yapeo desde la app de un banco no lo tiene). */
+const esYape = (d: LecturaVoucherApi) => !esPagoACuenta(d)
+  && (d.origenEntidad ? d.origenEntidad.toLowerCase().includes('yape') : [d.medio, d.tipoDocumento].some((s) => s?.toLowerCase().includes('yape')));
 
 const dia = (iso: string | null) => (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso) ? fecha(iso) : iso);
 
@@ -100,7 +111,7 @@ function Completitud({ valores }: { valores: (string | number | null)[] }) {
   );
 }
 
-/** Lo que impedirá verificar la captura en NotiPagos. */
+/** Lo que impedirá verificar la captura. */
 function Faltantes({ lista }: { lista: string[] }) {
   if (!lista.length) return null;
   return (
@@ -148,6 +159,11 @@ export function TarjetaLectura({ datos: d, faltantes = [] }: { datos: LecturaVou
             <li key={i} className="num rounded-full border border-white/15 bg-white/[0.08] px-3 py-1 text-xs font-medium text-[#e6eef8]">{t}</li>
           ))}
         </ul>
+        <p className="relative mt-3 inline-flex items-center gap-1.5 text-xs text-[#b9c9dc]">
+          {esPagoACuenta(d)
+            ? <><Landmark className="size-3.5 text-[#2fe0c8]" aria-hidden />Transferencia o depósito a cuenta: se valida con la constancia (cuenta de destino, beneficiario y n.º de operación).</>
+            : <><ShieldCheck className="size-3.5 text-[#2fe0c8]" aria-hidden />Pago a Yape o Plin: se confirmará en NotiPagos.</>}
+        </p>
       </header>
       <div className="space-y-4 p-5 sm:p-6">
         <Faltantes lista={faltantes} />
