@@ -18,6 +18,7 @@ import com.nexora.backend.prestamos.dominio.EvaluadorCartera.Evaluacion;
 import com.nexora.backend.prestamos.dto.PrestamoDetalle;
 import com.nexora.backend.prestamos.dto.PrestamoDetalle.CuotaDetalle;
 import com.nexora.backend.prestamos.dto.PrestamoDetalle.EventoHistorial;
+import com.nexora.backend.prestamos.dto.PrestamoDetalle.PagoEvento;
 import com.nexora.backend.prestamos.dto.PerfilFinancieroRespuesta;
 import com.nexora.backend.prestamos.dto.PerfilFinancieroRespuesta.IntegranteRespuesta;
 import com.nexora.backend.prestamos.dto.PerfilFinancieroRespuesta.PrestamoConsolidadoRespuesta;
@@ -535,8 +536,10 @@ public class PrestamoConsultaServicio {
                 .thenComparingLong(PagoResumen::numero).reversed();
         List<EventoHistorial> eventos = new ArrayList<>();
         pagosDelPrestamo.stream().sorted(masRecientePrimero).forEach(p -> eventos.add(new EventoHistorial(
-                p.registradoEn().atZoneSameInstant(LIMA).format(FECHA_HORA_HISTORIAL), "Pago registrado", descripcionDePago(p),
-                p.registradoPor())));
+            p.registradoEn().atZoneSameInstant(LIMA).format(FECHA_HORA_HISTORIAL), "Pago registrado", descripcionDePago(p),
+            p.registradoPor(),
+            new PagoEvento(ComprobantePago.codigo(p.numero()), p.importeAplicado(), p.importeMora(), p.importeCuota(),
+                    codigosDeMedios(p.medios())))));
         eventos.add(new EventoHistorial(c.registradoEn(), "Préstamo registrado",
                 "PR-" + c.numero() + " por " + soles(c.capital()) + " a " + c.clienteNombre()
                         + " · fecha del préstamo " + c.fechaDesembolso(), c.asesorNombre()));
@@ -544,14 +547,26 @@ public class PrestamoConsultaServicio {
     }
 
     /** Ej.: "CP-000007 · S/ 200.00 (mora S/ 6.00, cuota S/ 194.00) · Efectivo + Yape". */
+        /** Ej.: "CP-000007 · S/ 200.00 (mora S/ 6.00, cuota S/ 194.00) · Efectivo + Yape". */
     private static String descripcionDePago(PagoResumen p) {
         StringBuilder d = new StringBuilder(ComprobantePago.codigo(p.numero())).append(" · ").append(soles(p.importeAplicado()))
                 .append(" (mora ").append(soles(p.importeMora())).append(", cuota ").append(soles(p.importeCuota())).append(")");
-        if (p.medios() != null && !p.medios().isBlank()) {
-            d.append(" · ").append(String.join(" + ", java.util.Arrays.stream(p.medios().split(","))
-                    .map(PrestamoConsultaServicio::nombreMedio).toList()));
+        List<String> medios = codigosDeMedios(p.medios());
+        if (!medios.isEmpty()) {
+            d.append(" · ").append(String.join(" + ", medios.stream().map(PrestamoConsultaServicio::nombreMedio).toList()));
         }
         return d.toString();
+    }
+
+    /** "EFECTIVO,YAPE" -> ["EFECTIVO","YAPE"]; null o en blanco -> lista vacía. */
+    private static List<String> codigosDeMedios(String medios) {
+        if (medios == null || medios.isBlank()) {
+            return List.of();
+        }
+        return java.util.Arrays.stream(medios.split(","))
+                .map(String::trim)
+                .filter(m -> !m.isEmpty())
+                .toList();
     }
 
     private static String nombreMedio(String medio) {

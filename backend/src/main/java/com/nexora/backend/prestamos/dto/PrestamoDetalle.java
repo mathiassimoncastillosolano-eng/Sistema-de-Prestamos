@@ -72,6 +72,18 @@ public record PrestamoDetalle(
             LocalDate pausaMoraHasta,
             String senal) { }
 
-    /** {@code fechaHora} = yyyy-MM-dd HH:mm en America/Lima. */
-    public record EventoHistorial(String fechaHora, String tipo, String descripcion, String usuario) { }
+        /**
+     * {@code fechaHora} = yyyy-MM-dd HH:mm en America/Lima. {@code pago} solo viene en los eventos "Pago registrado"
+     * (datos estructurados para que la pantalla no tenga que leer el texto de {@code descripcion}); en el resto es null.
+     */
+    public record EventoHistorial(String fechaHora, String tipo, String descripcion, String usuario, PagoEvento pago) {
+
+        /** Evento sin datos de pago (p. ej. "Préstamo registrado"). */
+        public EventoHistorial(String fechaHora, String tipo, String descripcion, String usuario) {
+            this(fechaHora, tipo, descripcion, usuario, null);
+        }
+    }
+
+    /** Datos del pago de un evento. {@code medios} son códigos: EFECTIVO, YAPE, TRANSFERENCIA, TARJETA, MERCADOPAGO. */
+    public record PagoEvento(String comprobante, BigDecimal importe, BigDecimal mora, BigDecimal cuota, List<String> medios) { }
 }

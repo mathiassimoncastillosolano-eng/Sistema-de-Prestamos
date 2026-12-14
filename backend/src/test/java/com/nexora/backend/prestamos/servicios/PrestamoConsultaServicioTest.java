@@ -162,6 +162,16 @@ class PrestamoConsultaServicioTest {
         assertEquals("Camila Ortiz", det.historial().get(0).usuario());
         assertEquals("CP-000003 · S/ 100.00 (mora S/ 0.00, cuota S/ 100.00) · Efectivo + Yape", det.historial().get(1).descripcion());
         assertEquals("Préstamo registrado", det.historial().get(2).tipo());
+        
+        // Datos estructurados del pago, para que la pantalla muestre comprobante, montos y medios sin leer el texto.
+        var pagoReciente = det.historial().get(0).pago();
+        assertEquals("CP-000007", pagoReciente.comprobante());
+        assertEquals(new BigDecimal("200.00"), pagoReciente.importe());
+        assertEquals(new BigDecimal("6.00"), pagoReciente.mora());
+        assertEquals(new BigDecimal("194.00"), pagoReciente.cuota());
+        assertEquals(List.of("EFECTIVO"), pagoReciente.medios());
+        assertEquals(List.of("EFECTIVO", "YAPE"), det.historial().get(1).pago().medios());
+        assertNull(det.historial().get(2).pago());
     }
 
     @Test
