@@ -82,6 +82,24 @@ class LecturaVoucherServicioTest {
     }
 
     @Test
+    void un_archivo_ya_asociado_se_rechaza_sin_llamar_a_la_ia() {
+        when(operaciones.usoPorArchivo(ArchivoVoucher.sha256(PNG))).thenReturn(Optional.of("CP-000045"));
+        var e = assertThrows(PrestamoException.class, () -> servicio.leer(VoucherPrueba.asesor(), VoucherPrueba.PRESTAMO.id(), PNG));
+        assertEquals(Codigo.VOUCHER_DUPLICADO, e.getCodigo());
+        assertTrue(e.getMessage().contains("CP-000045"));
+        verify(ia, never()).leer(any(), any());
+    }
+
+    @Test
+    void otra_copia_del_mismo_yape_se_rechaza_por_sus_datos() {
+        when(ia.leer(any(), any())).thenReturn(VoucherPrueba.yape("15.00", "071", "2026-12-13", "09:58"));
+        when(operaciones.usoExistente(any(), any(), any(), eq("071"), any(), any())).thenReturn(Optional.of("CP-000045"));
+        var e = assertThrows(PrestamoException.class, () -> servicio.leer(VoucherPrueba.asesor(), VoucherPrueba.PRESTAMO.id(), PNG));
+        assertEquals(Codigo.VOUCHER_DUPLICADO, e.getCodigo());
+        assertTrue(e.getMessage().contains("misma evidencia"));
+    }
+
+    @Test
     void detecta_el_tipo_real_por_su_firma() {
         assertEquals("image/png", ArchivoVoucher.detectar(PNG));
         assertEquals("image/jpeg", ArchivoVoucher.detectar(new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 0}));
