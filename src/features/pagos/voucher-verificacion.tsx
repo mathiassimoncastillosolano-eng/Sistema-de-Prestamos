@@ -49,10 +49,10 @@ export function BarraVerificacion({ cantidad, total, bloqueo, verificando, alVer
   return (
     <section aria-label="Verificación" className="voucher-noche sticky bottom-3 z-10 mt-5 overflow-hidden rounded-panel text-white shadow-pop">
       <div className="flex flex-wrap items-center gap-4 px-5 py-4 sm:px-6">
-        <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-2xl bg-white/10 text-[#2fe0c8]"><ShieldCheck className="size-6" /></span>
+        <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-xl bg-white/10 text-[#2fe0c8]"><ShieldCheck className="size-5" /></span>
         <div className="min-w-0 flex-1">
           <p className="text-xs uppercase tracking-wider text-[#b9c9dc]">{cantidad === 1 ? '1 captura leída' : `${cantidad} capturas leídas`}</p>
-          <p className="num text-2xl font-bold tracking-tight"><AnimatedNumber value={total} format={(n) => money(n)} /></p>
+          <p className="num text-xl font-bold tracking-tight"><AnimatedNumber value={total} format={(n) => money(n)} /></p>
           <p className="text-xs text-[#b9c9dc]">{bloqueo ?? 'Se buscan en NotiPagos por monto, código de seguridad, fecha y hora (±2 min). No se registra nada todavía.'}</p>
         </div>
         <Button size="lg" loading={verificando} disabled={!!bloqueo} onClick={alVerificar}
@@ -74,13 +74,13 @@ function Operacion({ o, lectura, alQuitar }: { o: OperacionVerificadaApi; lectur
   return (
     <li className={cn('animate-rise rounded-card border bg-surface p-3.5 shadow-card transition-shadow hover:shadow-pop', o.estado === 'VERIFICADA' ? 'border-success/40' : e.tono === 'mal' ? 'border-danger/40' : 'border-warning/40')}>
       <div className="flex items-start gap-3">
-        <span aria-hidden className="relative grid size-14 shrink-0 place-items-center overflow-hidden rounded-xl border border-line bg-surface-2">
+        <span aria-hidden className="relative grid size-11 shrink-0 place-items-center overflow-hidden rounded-xl border border-line bg-surface-2">
           {imagen ? <img src={imagen} alt="" className="size-full object-cover" /> : <FileWarning className="size-5 text-ink-muted" />}
           <span className={cn('absolute -bottom-0.5 -right-0.5 grid size-6 place-items-center rounded-full border-2 border-surface', o.estado === 'VERIFICADA' ? 'bg-success text-white' : e.tono === 'mal' ? 'bg-danger text-white' : 'bg-warning text-white')}><Icono className="size-3.5" /></span>
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <p className="num text-lg font-bold text-ink">{o.monto === null ? 'Monto ilegible' : money(o.monto)}</p>
+            <p className="num text-base font-bold text-ink">{o.monto === null ? 'Monto ilegible' : money(o.monto)}</p>
             <span className={cn('inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold', TONO[e.tono])}>{e.t}</span>
           </div>
           <p className="num text-xs text-ink-muted">{momento(o.fechaHora)}{o.codigoSeguridad && ` · código ${o.codigoSeguridad}`}{o.remitente && ` · de ${o.remitente}`}</p>
@@ -101,9 +101,9 @@ function Operacion({ o, lectura, alQuitar }: { o: OperacionVerificadaApi; lectur
 
 function Indicador({ k, v, ayuda, tono }: { k: string; v: number; ayuda?: string; tono?: 'ok' | 'alerta' }) {
   return (
-    <div className="rounded-card border border-line bg-surface px-4 py-3.5 shadow-card">
+    <div className="rounded-card border border-line bg-surface px-3.5 py-2.5 shadow-card">
       <p className="text-xs font-medium uppercase tracking-wider text-ink-muted">{k}</p>
-      <p className={cn('num mt-1 text-2xl font-bold tracking-tight', tono === 'ok' ? 'text-success-ink' : tono === 'alerta' ? 'text-danger-ink' : 'text-ink')}>
+      <p className={cn('num mt-0.5 text-lg font-bold tracking-tight', tono === 'ok' ? 'text-success-ink' : tono === 'alerta' ? 'text-danger-ink' : 'text-ink')}>
         <AnimatedNumber value={v} format={(n) => money(n)} />
       </p>
       {ayuda && <p className="mt-0.5 text-xs text-ink-muted">{ayuda}</p>}
@@ -116,17 +116,17 @@ function Cobertura({ r }: { r: ResumenVoucherApi }) {
   const porcentaje = r.deudaAntes > 0 ? Math.min(100, (r.importeAplicado / r.deudaAntes) * 100) : 0;
   return (
     <section aria-label="Resumen del abono" className="overflow-hidden rounded-panel border border-line bg-surface shadow-card">
-      <div className="voucher-noche relative p-5 text-white sm:p-6">
-        <HandCoins aria-hidden className="pointer-events-none absolute -right-4 -top-4 size-36 text-white/[0.05]" />
+      <div className="voucher-noche relative px-5 py-4 text-white sm:px-6">
+        <HandCoins aria-hidden className="pointer-events-none absolute -right-3 -top-3 size-24 text-white/[0.05]" />
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#2fe0c8]">Total abonado</p>
-        <p className="num text-5xl font-bold tracking-tight"><AnimatedNumber value={r.totalAbonado} format={(n) => money(n)} /></p>
+        <p className="num text-3xl font-bold tracking-tight"><AnimatedNumber value={r.totalAbonado} format={(n) => money(n)} /></p>
         <p className="mt-1 text-sm text-[#b9c9dc]">Fecha efectiva del pago: <b className="text-white">{fecha(r.fechaEfectiva)}</b> (la del Yape más reciente)</p>
-        <div className="mt-5">
+        <div className="mt-3">
           <div className="flex items-baseline justify-between gap-3 text-sm">
             <span className="font-semibold">Cubre {cuotasTexto(r.cuotasCubiertas)}</span>
             <span className="num text-[#b9c9dc]">{Math.round(porcentaje)}% de la deuda</span>
           </div>
-          <div aria-hidden className="mt-2 h-2.5 overflow-hidden rounded-full bg-white/10">
+          <div aria-hidden className="mt-2 h-2 overflow-hidden rounded-full bg-white/10">
             <span className="block h-full rounded-full bg-gradient-to-r from-[#2fe0c8] to-[#7ef0de] transition-[width] duration-700" style={{ width: `${porcentaje}%` }} />
           </div>
           {r.cuotasSaldadas > 0 && <p className="mt-2 text-xs text-[#b9c9dc]">{r.cuotasSaldadas === 1 ? '1 cuota queda pagada por completo.' : `${r.cuotasSaldadas} cuotas quedan pagadas por completo.`}</p>}
@@ -163,12 +163,12 @@ export function ResultadoVerificacion({ v, lecturas, asociando, alQuitar, alVolv
   const pendientes = v.operaciones.filter((o) => o.estado !== 'VERIFICADA').length;
   return (
     <div className="space-y-5">
-      <section aria-label="Resultado de la verificación" className={cn('animate-rise flex flex-wrap items-center gap-4 rounded-panel border p-5 shadow-card', v.lista ? 'border-success/40 bg-success-soft' : 'border-warning/40 bg-warning-soft')}>
-        <span aria-hidden className={cn('grid size-14 shrink-0 animate-pop place-items-center rounded-2xl text-white', v.lista ? 'bg-success' : 'bg-warning')}>
-          {v.lista ? <BadgeCheck className="size-7" /> : <FileWarning className="size-7" />}
+      <section aria-label="Resultado de la verificación" className={cn('animate-rise flex flex-wrap items-center gap-3 rounded-panel border px-5 py-3.5 shadow-card', v.lista ? 'border-success/40 bg-success-soft' : 'border-warning/40 bg-warning-soft')}>
+        <span aria-hidden className={cn('grid size-10 shrink-0 animate-pop place-items-center rounded-xl text-white', v.lista ? 'bg-success' : 'bg-warning')}>
+          {v.lista ? <BadgeCheck className="size-5" /> : <FileWarning className="size-5" />}
         </span>
         <div className="min-w-0 flex-1">
-          <h2 className={cn('text-xl font-bold tracking-tight', v.lista ? 'text-success-ink' : 'text-warning-ink')}>
+          <h2 className={cn('text-base font-bold tracking-tight', v.lista ? 'text-success-ink' : 'text-warning-ink')}>
             {v.lista ? (v.operaciones.length === 1 ? 'Yape verificado en NotiPagos' : `${v.operaciones.length} Yape verificados en NotiPagos`) : `${pendientes} de ${v.operaciones.length} capturas por revisar`}
           </h2>
           <p className={cn('text-sm', v.lista ? 'text-success-ink' : 'text-warning-ink')}>
@@ -197,7 +197,7 @@ export function ResultadoVerificacion({ v, lecturas, asociando, alQuitar, alVolv
         <section aria-label="Asociar pago" className="voucher-noche sticky bottom-3 z-10 flex flex-wrap items-center gap-4 rounded-panel px-5 py-4 text-white shadow-pop sm:px-6">
           <div className="min-w-0 flex-1">
             <p className="text-xs uppercase tracking-wider text-[#b9c9dc]">Se registrará un pago de</p>
-            <p className="num text-2xl font-bold">{money(r.importeAplicado)}</p>
+            <p className="num text-xl font-bold">{money(r.importeAplicado)}</p>
           </div>
           <Button size="lg" loading={asociando} onClick={() => setConfirmar(true)} className="bg-[#2fe0c8] font-semibold text-[#0b1830] shadow-pop hover:bg-[#51d6c5]">
             <Link2 className="size-4" aria-hidden />Asociar pago
