@@ -63,7 +63,7 @@ public class VoucherOperacionRepositorio {
         return ComprobantePago.codigo(rs.getLong("numero"), rs.getString("serie"), rs.getObject("correlativo", Integer.class));
     }
 
-    /** Medios del pago por referencia (la referencia de un Yape de voucher es su id en NotiPagos). */
+    /** Medios del pago por referencia (ver {@link Sellos.Operacion#referencia()}). */
     public Map<String, UUID> mediosPorReferencia(UUID pagoId) {
         Map<String, UUID> m = new HashMap<>();
         jdbc.query("select id, referencia from public.pago_medios where pago_id = ?",
@@ -79,10 +79,11 @@ public class VoucherOperacionRepositorio {
                 insert into public.voucher_operaciones
                     (pago_id, pago_medio_id, prestamo_id, notipagos_id, notipagos_hash, monto, codigo_seguridad,
                      fecha_hora_operacion, fecha_notificacion, remitente, importe_aplicado, archivo_sha256, lectura_ia, registrado_por,
-                     numero_operacion, medio_origen)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     numero_operacion, medio_origen, verificacion, cuenta_destino, beneficiario)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, pagoId, pagoMedioId, prestamoId, op.notipagosId(), op.notipagosHash(), op.monto(), op.codigoSeguridad(),
                 fechaHora, fechaNotificacion, op.remitente(), op.importeAplicado(), op.huella(), op.lecturaJson(),
-                registradoPor, op.numeroOperacion(), op.origen());
+                registradoPor, op.numeroOperacion(), op.origen(),
+                "CONSTANCIA".equals(op.verificacion()) ? "CONSTANCIA" : "NOTIPAGOS", op.cuentaDestino(), op.beneficiario());
     }
 }

@@ -46,11 +46,19 @@ public final class ComprobantePago {
     }
 
     /**
-     * Pago de un voucher, verificado en NotiPagos. {@code fechaHora}: yyyy-MM-ddTHH:mm (Lima), tal como figura en la captura.
-     * {@code medio}: app o banco con que pagó el cliente (Yape, Plin, Interbank…), o null.
+     * Pago de un voucher. {@code fechaHora}: yyyy-MM-ddTHH:mm (Lima), tal como figura en la captura. {@code medio}: app o banco
+     * con que pagó el cliente (Yape, Plin, Interbank…), o null. {@code verificacion}: NOTIPAGOS (Yape o Plin confirmado en
+     * NotiPagos) o CONSTANCIA (transferencia o depósito a la cuenta BCP validado con la constancia).
      */
     public record OperacionVoucher(String fechaHora, BigDecimal monto, BigDecimal importeAplicado, String numeroOperacion,
-                                   String remitente, String medio) { }
+                                   String remitente, String medio, String verificacion) {
+
+        /** Operación de un voucher verificado en NotiPagos. */
+        public OperacionVoucher(String fechaHora, BigDecimal monto, BigDecimal importeAplicado, String numeroOperacion,
+                                String remitente, String medio) {
+            this(fechaHora, monto, importeAplicado, numeroOperacion, remitente, medio, "NOTIPAGOS");
+        }
+    }
 
     /** Operaciones que respaldan un pago con voucher. */
     public record VoucherDatos(List<OperacionVoucher> operaciones) { }
@@ -226,11 +234,16 @@ public final class ComprobantePago {
                 o.put("numeroOperacion", op.numeroOperacion());
                 o.put("remitente", op.remitente());
                 o.put("medio", op.medio());
+                o.put("verificacion", op.verificacion());
                 operaciones.add(o);
             }
             Map<String, Object> v = new LinkedHashMap<>();
             v.put("operaciones", operaciones);
-            v.put("nota", "Operaciones leídas de las capturas y verificadas en NotiPagos (monto, fecha y hora; en Yape, también "
+            boolean hayConstancia = e.voucher().operaciones().stream().anyMatch(op -> "CONSTANCIA".equals(op.verificacion()));
+            v.put("nota", hayConstancia
+                    ? "Operaciones leídas de las capturas. Los pagos a Yape o Plin se verificaron en NotiPagos; las transferencias "
+                    + "y depósitos, con la constancia (cuenta de destino de la empresa, n.º de operación, monto, fecha y hora)."
+                    : "Operaciones leídas de las capturas y verificadas en NotiPagos (monto, fecha y hora; en Yape, también "
                     + "el código de seguridad).");
             raiz.put("voucher", v);
         }

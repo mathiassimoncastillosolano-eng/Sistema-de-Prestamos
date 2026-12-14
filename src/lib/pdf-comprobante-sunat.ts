@@ -7,7 +7,7 @@
 import { BRAND } from './config';
 import { money } from './format';
 import { montoEnLetras } from './numero-letras';
-import { APAGADO, FONDO, LINEA, MARCA, MARGEN, TINTA, fechaHora, nombreMedio, seguro, type DatosComprobante } from './pdf-comprobante';
+import { APAGADO, FONDO, LINEA, MARCA, MARGEN, TINTA, fechaHora, nombreMedio, seguro, type DatosComprobante, type OperacionVoucher } from './pdf-comprobante';
 
 const TITULO = { BOLETA: 'BOLETA DE VENTA ELECTRÓNICA', FACTURA: 'FACTURA ELECTRÓNICA' } as const;
 /** Código de unidad de medida de SUNAT para servicios. */
@@ -128,16 +128,21 @@ export async function crearBoletaOFacturaPdf(d: DatosComprobante) {
   });
   y = finTabla() + 6;
 
-  // 6. Voucher: operaciones verificadas en NotiPagos.
+  // 6. Voucher: operaciones verificadas en NotiPagos (Yape, Plin) o con la constancia bancaria (transferencias, depósitos).
   if (d.voucher && 'operaciones' in d.voucher) {
     if (y > 235) { doc.addPage(); y = 20; }
-    y = titulo('Pagos verificados en NotiPagos', y);
+    const conConstancia = d.voucher.operaciones.some((o) => o.verificacion === 'CONSTANCIA');
+    y = titulo(conConstancia ? 'Pagos verificados' : 'Pagos verificados en NotiPagos', y);
+    const verificadoCon = (o: OperacionVoucher) => (o.verificacion === 'CONSTANCIA' ? 'Constancia' : 'NotiPagos');
     autoTable(doc, {
       startY: y, margin: { left: MARGEN, right: MARGEN, bottom: 25 }, tableWidth: util, theme: 'plain', rowPageBreak: 'avoid', ...estiloTabla,
       headStyles: { fillColor: FONDO, textColor: APAGADO, fontStyle: 'bold', fontSize: 8 },
-      head: [['Fecha y hora', 'Medio', 'N.º de operación', 'Remitente', 'Monto', 'Aplicado']],
-      body: d.voucher.operaciones.map((o) => [fechaHora(`${o.fechaHora}:00-05:00`).replace(' (Lima)', ''), o.medio ?? 'Yape', o.numeroOperacion ?? '-', o.remitente ?? '-', importe(o.monto), importe(o.importeAplicado)].map(seguro)),
-      didParseCell: (c) => { if (c.column.index >= 4) c.cell.styles.halign = 'right'; }
+      head: [conConstancia
+        ? ['Fecha y hora', 'Medio', 'Verificado con', 'N.º de operación', 'Remitente', 'Monto', 'Aplicado']
+        : ['Fecha y hora', 'Medio', 'N.º de operación', 'Remitente', 'Monto', 'Aplicado']],
+      body: d.voucher.operaciones.map((o) => [fechaHora(`${o.fechaHora}:00-05:00`).replace(' (Lima)', ''), o.medio ?? 'Yape',
+        ...(conConstancia ? [verificadoCon(o)] : []), o.numeroOperacion ?? '-', o.remitente ?? '-', importe(o.monto), importe(o.importeAplicado)].map(seguro)),
+      didParseCell: (c) => { if (c.column.index >= (conConstancia ? 5 : 4)) c.cell.styles.halign = 'right'; }
     });
     y = finTabla() + 6;
   }

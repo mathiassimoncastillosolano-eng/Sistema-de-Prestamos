@@ -13,8 +13,9 @@ import java.util.Locale;
 import java.util.regex.Pattern;
 
 /**
- * Qué necesita una lectura para poder consultarse en NotiPagos: una constancia de pago (Yape, Plin, app de banco o
- * transferencia) en soles con monto, fecha y hora. Un Yape además debe mostrar su código de seguridad.
+ * Qué necesita una lectura para poder verificarse: una constancia de pago en soles con monto, fecha y hora. Un pago hecho
+ * desde la app Yape además debe mostrar su código de seguridad; una transferencia o depósito a la cuenta BCP, su número de
+ * operación y la cuenta de destino (ver {@link DestinoEmpresa}).
  */
 final class RevisionLectura {
 
@@ -37,7 +38,14 @@ final class RevisionLectura {
         if (l.moneda() != null && !l.moneda().isBlank() && !"PEN".equalsIgnoreCase(l.moneda().trim())) {
             f.add("El pago debe ser en soles.");
         }
-        if (esYape(l) && codigo(l) == null) {
+        if (DestinoEmpresa.via(l) == DestinoEmpresa.Via.CONSTANCIA) {
+            if (numeroOperacion(l) == null) {
+                f.add("No se pudo leer el número de operación.");
+            }
+            if (!DestinoEmpresa.cuentaLegible(l)) {
+                f.add("No se pudo leer la cuenta de destino.");
+            }
+        } else if (esYape(l) && codigo(l) == null) {
             f.add("No se pudo leer el código de seguridad (3 dígitos).");
         }
         if (fechaHora(l) == null) {
@@ -46,20 +54,36 @@ final class RevisionLectura {
         return f;
     }
 
+    /**
+     * Pago hecho desde la app Yape (muestra código de seguridad). Un yapeo enviado desde la app de un banco («Yapear a
+     * celular» en BCP) no lo tiene: ahí el origen es el banco.
+     */
     static boolean esYape(LecturaVoucher l) {
-        return contieneYape(l.medio()) || contieneYape(l.tipoDocumento()) || contieneYape(l.origenEntidad());
+        if (DestinoEmpresa.via(l) == DestinoEmpresa.Via.CONSTANCIA) {
+            return false;
+        }
+        if (l.origenEntidad() != null && !l.origenEntidad().isBlank()) {
+            return contieneYape(l.origenEntidad());
+        }
+        return contieneYape(l.medio()) || contieneYape(l.tipoDocumento());
     }
 
     private static boolean contieneYape(String s) {
         return s != null && s.toLowerCase(Locale.ROOT).contains("yape");
     }
 
-    /** Medio o app con que se pagó, para mostrarlo: «Yape», «Plin», el banco de origen… o null si no se leyó. */
+    /**
+     * Medio o app con que se pagó, para mostrarlo: «Yape», «Plin», el banco de origen… o null si no se leyó. En una
+     * transferencia o depósito, el banco de origen («BBVA», «Agente BCP») dice más que «Transferencia interbancaria».
+     */
     static String medio(LecturaVoucher l) {
         if (esYape(l)) {
             return "Yape";
         }
-        for (String s : new String[] {l.medio(), l.origenEntidad(), l.tipoDocumento()}) {
+        String[] candidatos = DestinoEmpresa.via(l) == DestinoEmpresa.Via.CONSTANCIA
+                ? new String[] {l.origenEntidad(), l.medio(), l.tipoDocumento()}
+                : new String[] {l.medio(), l.origenEntidad(), l.tipoDocumento()};
+        for (String s : candidatos) {
             if (s != null && !s.isBlank()) {
                 return s.trim().length() > 60 ? s.trim().substring(0, 60) : s.trim();
             }
@@ -80,6 +104,11 @@ final class RevisionLectura {
             return null;
         }
         return m.setScale(2);
+    }
+
+    /** Código de seguridad para buscar en NotiPagos: solo en pagos a Yape o Plin, si la captura lo muestra. */
+    static String codigoVisible(LecturaVoucher l) {
+        return DestinoEmpresa.via(l) == DestinoEmpresa.Via.NOTIPAGOS ? codigo(l) : null;
     }
 
     static String codigo(LecturaVoucher l) {

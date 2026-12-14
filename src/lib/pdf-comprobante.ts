@@ -21,8 +21,14 @@ const ALERTA: [number, number, number] = [143, 91, 10];
 export const seguro = (t: string) => t.replace(/[‐-―−]/g, '-').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/ /g, ' ');
 
 export interface Medio { medio: string; importeAplicado: number; importeEntregado: number; vuelto: number; referencia: string | null; procedencia?: string | null }
-/** Pago de un voucher verificado en NotiPagos. `fechaHora`: «2026-12-13T09:58» (Lima). `medio`: app o banco con que pagó (comprobantes nuevos). */
-interface OperacionVoucher { fechaHora: string; monto: number; importeAplicado: number; numeroOperacion: string | null; remitente: string | null; medio?: string | null }
+/**
+ * Pago de un voucher. `fechaHora`: «2026-12-13T09:58» (Lima). `medio`: app o banco con que pagó (comprobantes nuevos).
+ * `verificacion`: NOTIPAGOS (Yape o Plin) o CONSTANCIA (transferencia o depósito a la cuenta BCP); sin ella, NotiPagos.
+ */
+export interface OperacionVoucher {
+  fechaHora: string; monto: number; importeAplicado: number; numeroOperacion: string | null; remitente: string | null; medio?: string | null;
+  verificacion?: 'NOTIPAGOS' | 'CONSTANCIA' | null;
+}
 /** Línea de una boleta o factura: los intereses van GRAVADOS (IGV incluido); la mora y el capital, INAFECTOS. */
 export interface LineaTributaria { descripcion: string; afectacion: 'GRAVADO' | 'INAFECTO'; valorVenta: number; igv: number; importe: number }
 export interface Tributos { opGravada: number; opInafecta: number; igv: number; tasaIgv: number; importeTotal: number }
@@ -55,7 +61,8 @@ export const esBoletaOFactura = (d: DatosComprobante) => d.tipo === 'BOLETA' || 
 
 const NOMBRE_MEDIO: Record<string, string> = { EFECTIVO: 'Efectivo', YAPE: 'Yape (simulado)', TRANSFERENCIA: 'Transferencia (simulada)', TARJETA: 'Tarjeta (POS)', MERCADOPAGO: 'Mercado Pago' };
 const VERIFICADO: Record<string, string> = { YAPE: 'Yape (verificado en NotiPagos)', TRANSFERENCIA: 'Transferencia (verificada en NotiPagos)' };
-export const nombreMedio = (m: Medio) => (m.procedencia === 'NOTIPAGOS' && VERIFICADO[m.medio]) || NOMBRE_MEDIO[m.medio] || m.medio;
+export const nombreMedio = (m: Medio) => (m.procedencia === 'CONSTANCIA' && 'Transferencia (constancia bancaria validada)')
+  || (m.procedencia === 'NOTIPAGOS' && VERIFICADO[m.medio]) || NOMBRE_MEDIO[m.medio] || m.medio;
 /** «2026-12-08T02:10:00-05:00» → «08 dic 2026 · 02:10». */
 export const fechaHora = (v: string) => `${fecha(v.slice(0, 10))} · ${v.slice(11, 16)} (Lima)`;
 
@@ -196,12 +203,19 @@ async function crearComprobanteInternoPdf(d: DatosComprobante) {
   // 7. Voucher: operaciones verificadas en NotiPagos (o datos declarados en los comprobantes antiguos).
   if (d.voucher && 'operaciones' in d.voucher) {
     if (y > 235) { doc.addPage(); y = 20; }
-    y = seccion('Voucher: pagos verificados en NotiPagos', y);
+    const conConstancia = d.voucher.operaciones.some((o) => o.verificacion === 'CONSTANCIA');
+    y = seccion(conConstancia ? 'Voucher: pagos verificados' : 'Voucher: pagos verificados en NotiPagos', y);
+    const verificadoCon = (o: OperacionVoucher) => (o.verificacion === 'CONSTANCIA' ? 'Constancia' : 'NotiPagos');
     autoTable(doc, {
-      startY: y, margin: { left: MARGEN, right: MARGEN, bottom: 30 }, tableWidth: util, theme: 'plain', rowPageBreak: 'avoid', ...estiloTabla,
-      head: [['Fecha y hora (Lima)', 'Medio', 'N.º de operación', 'Remitente', 'Monto', 'Aplicado']],
-      body: d.voucher.operaciones.map((o) => [fechaHora(`${o.fechaHora}:00-05:00`).replace(' (Lima)', ''), o.medio ?? 'Yape', o.numeroOperacion ?? '-', o.remitente ?? '-', money(o.monto), money(o.importeAplicado)].map(seguro)),
-      didParseCell: (c) => { if (c.column.index >= 4) c.cell.styles.halign = 'right'; }
+      startY: y, margin: { left: MARGEN, right: MARGEN, bottom: 30 }, tableWidth: util, theme: 'plain', rowPageBreak: 'avoid',
+      head: [conConstancia
+        ? ['Fecha y hora (Lima)', 'Medio', 'Verificado con', 'N.º de operación', 'Remitente', 'Monto', 'Aplicado']
+        : ['Fecha y hora (Lima)', 'Medio', 'N.º de operación', 'Remitente', 'Monto', 'Aplicado']],
+      body: d.voucher.operaciones.map((o) => [fechaHora(`${o.fechaHora}:00-05:00`).replace(' (Lima)', ''), o.medio ?? 'Yape',
+        ...(conConstancia ? [verificadoCon(o)] : []), o.numeroOperacion ?? '-', o.remitente ?? '-', money(o.monto), money(o.importeAplicado)].map(seguro)),
+      styles: { font: 'helvetica', fontSize: 8.5, textColor: TINTA, cellPadding: 1.8, lineColor: LINEA, lineWidth: { bottom: 0.2 } },
+      headStyles: { fillColor: FONDO, textColor: APAGADO, fontStyle: 'bold', fontSize: 8 },
+      didParseCell: (c) => { if (c.column.index >= (conConstancia ? 5 : 4)) c.cell.styles.halign = 'right'; }
     });
     y = finTabla() + 4;
     doc.setFont('helvetica', 'normal').setFontSize(7.5).setTextColor(...APAGADO).text(seguro(d.voucher.nota), MARGEN, y, { maxWidth: util });

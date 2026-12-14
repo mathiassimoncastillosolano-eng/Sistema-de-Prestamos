@@ -42,15 +42,26 @@ final class VoucherPrueba {
 
     /** Lectura de un Yape completo. */
     static LecturaVoucher yape(String monto, String codigo, String fecha, String hora) {
-        return new LecturaVoucher(true, "Constancia de pago", "Yape", "Maria Lopez", null, "Yape", "Prestamos Castillo", null, "Yape",
+        return new LecturaVoucher(true, "Constancia de pago", "Yape", "Maria Lopez", null, "Yape", "Lucas Munoz", null, "Yape",
                 "12345678", codigo, monto == null ? null : new BigDecimal(monto), "PEN", fecha, hora, "Exitoso", null, null, List.of(),
                 List.of());
     }
 
     /** Constancia de Plin, de una app de banco o de una transferencia: no tiene código de seguridad. */
     static LecturaVoucher otroMedio(String medio, String emisor, String numeroOperacion, String monto, String fecha, String hora) {
-        return new LecturaVoucher(true, "Constancia de pago", medio, emisor, null, medio, "Prestamos Castillo", null, "Yape",
+        return new LecturaVoucher(true, "Constancia de pago", medio, emisor, null, medio, "Lucas Munoz", null, "Yape",
                 numeroOperacion, null, monto == null ? null : new BigDecimal(monto), "PEN", fecha, hora, "Exitoso", null, null,
                 List.of(), List.of());
+    }
+
+    /**
+     * Transferencia o depósito a una cuenta bancaria (no pasa por NotiPagos), como la constancia BBVA → BCP de ejemplo:
+     * {@code cuenta} y {@code beneficiario} tal como se ven en la captura.
+     */
+    static LecturaVoucher transferencia(String banco, String cuenta, String beneficiario, String numeroOperacion, String monto,
+                                        String fecha, String hora) {
+        return new LecturaVoucher(true, "Constancia de transferencia", "Transferencia interbancaria", "Ana Torres", "•6380", banco,
+                beneficiario, cuenta, "Banco de Crédito del Perú", numeroOperacion, null, monto == null ? null : new BigDecimal(monto),
+                "PEN", fecha, hora, "Operación exitosa", null, "S/ 0.00", List.of(), List.of(), "CUENTA");
     }
 }
