@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router-dom';
 import { PageHeader } from '@/components/layout/page-header';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
+import { Revela } from '@/components/ui/revela';
 import { Skeleton } from '@/components/ui/skeleton';
 import { AvisoExtrajudicial, clienteEsExtrajudicial, esRechazoExtrajudicial } from '@/features/loans/extrajudicial';
 import { codigoPrestamo } from '@/features/loans/loan-utils';
@@ -142,7 +143,7 @@ function FlujoVoucher({ id }: { id: string }) {
   };
 
   if (error) return <EmptyState icon={TriangleAlert} title="No se pudo preparar el voucher" description={error.message} action={<div className="flex gap-2"><Button asChild><Link to="/prestamos">Ver préstamos</Link></Button><Button variant="primary" onClick={() => setIntento((n) => n + 1)}>Reintentar</Button></div>} />;
-  if (!prestamo) return <div role="status" aria-label="Cargando préstamo" className="space-y-4"><Skeleton className="h-10 w-72" /><Skeleton className="h-64 w-full" /></div>;
+  if (!prestamo) return <div role="status" aria-label="Cargando préstamo" className="space-y-4"><Revela i={0}><Skeleton className="h-10 w-72" /></Revela><Revela i={1}><Skeleton className="h-64 w-full" /></Revela></div>;
   const volver = { to: `/prestamos/${id}`, label: codigoPrestamo(prestamo.numero) };
   const alPrestamo = <Button asChild><Link to={`/prestamos/${id}`}>Volver al préstamo</Link></Button>;
   if (judicial || esRechazoExtrajudicial(activa?.error)) return (<><PageHeader back={volver} title="Pago con voucher bloqueado" /><AvisoExtrajudicial nombre={prestamo.clienteNombre} desde={prestamo.extrajudicialDesde} acciones={alPrestamo} /></>);
@@ -154,14 +155,14 @@ function FlujoVoucher({ id }: { id: string }) {
 
   return (
     <>
-      <PageHeader back={volver} title={`Pago con voucher · ${codigoPrestamo(prestamo.numero)}`}
-        description={<>{prestamo.clienteNombre} · {prestamo.clienteTipoDocumento} {prestamo.clienteNumeroDocumento} · {prestamo.agenciaNombre}</>} />
-      <p role="note" className="mb-5 flex items-start gap-2 rounded-control border border-info/30 bg-info-soft px-3 py-2 text-sm text-info-ink">
+      <Revela i={0}><PageHeader back={volver} title={`Pago con voucher · ${codigoPrestamo(prestamo.numero)}`}
+        description={<>{prestamo.clienteNombre} · {prestamo.clienteTipoDocumento} {prestamo.clienteNumeroDocumento} · {prestamo.agenciaNombre}</>} /></Revela>
+      <Revela i={1}><p role="note" className="mb-5 flex items-start gap-2 rounded-control border border-info/30 bg-info-soft px-3 py-2 text-sm text-info-ink">
         <ShieldCheck className="mt-0.5 size-4 shrink-0" aria-hidden />
         <span><b className="font-semibold">Nada se registra hasta «Asociar pago».</b> Cada captura pasa por la lectura inteligente y se comprueba en NotiPagos; la misma evidencia no puede usarse dos veces. Las imágenes no se guardan.</span>
-      </p>
+      </p></Revela>
 
-      <Pasos actual={paso} />
+      <Revela i={2}><Pasos actual={paso} /></Revela>
       <EvidenciaRepetida rechazos={rechazos} />
       <PantallaProceso abierto={ocupado === 'verificando'} icono={ShieldCheck} titulo="Verificando con NotiPagos"
         detalle={leidas.length === 1 ? 'Buscamos el pago entre las notificaciones de la empresa.' : `Buscamos los ${leidas.length} pagos entre las notificaciones de la empresa.`}
@@ -180,7 +181,7 @@ function FlujoVoucher({ id }: { id: string }) {
 
       {fase.tipo !== 'asociado' && !resultado && (
         <>
-          <ZonaCarga compacta={lista.length > 0} alElegir={subir} />
+          <Revela i={3}><ZonaCarga compacta={lista.length > 0} alElegir={subir} /></Revela>
           {activa && (
             <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[22rem_minmax(0,1fr)]">
               <div className="space-y-4 lg:sticky lg:top-24">

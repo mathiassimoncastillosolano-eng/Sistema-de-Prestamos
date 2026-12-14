@@ -15,6 +15,7 @@ import { Switch } from '@/components/ui/switch';
 import { useUsuario } from '@/hooks/use-auth';
 import { cn } from '@/lib/utils';
 import { marcarExtrajudiciales } from './extrajudicial';
+import { Revela } from '@/components/ui/revela';
 import { VisorContratoPrestamo } from './loan-actions';
 import { TarjetaPrestamo, columnasPrestamo, textoBusquedaPrestamo } from './loan-columns';
 import { TEXTO_SENAL_PRESTAMO } from './senal';
@@ -130,9 +131,10 @@ export default function LoansPage() {
 
   return (
     <>
-      <PageHeader title="Préstamos" description="Seguimiento de cobranza de tu cartera."
-        actions={<Button variant="primary" onClick={() => navigate('/solicitud')}><FilePlus2 className="size-4" />Nueva solicitud</Button>} />
+      <Revela i={0}><PageHeader title="Préstamos" description="Seguimiento de cobranza de tu cartera."
+        actions={<Button variant="primary" onClick={() => navigate('/solicitud')}><FilePlus2 className="size-4" />Nueva solicitud</Button>} /></Revela>
 
+      <Revela i={1}>
       <div role="search" aria-label="Filtros de la cartera" className="mb-4 overflow-hidden rounded-panel border border-line bg-surface shadow-card">
         <div aria-hidden className="h-1 bg-gradient-to-r from-brand via-teal to-teal/20" />
         <div className="space-y-4 p-4 sm:p-5">
@@ -201,7 +203,9 @@ export default function LoansPage() {
           </div>
         </div>
       </div>
+      </Revela>
 
+      <Revela i={2}>
       <p aria-live="polite" className="mb-3 min-h-5 text-sm text-ink-muted">
         {datos && <><b className="num font-semibold text-ink">{(verJudicial ? extrajudiciales : filas.filter((p) => senal === 'todos' || p.senal === senal)).length}</b> en {todasLasAgencias ? 'todas las agencias' : datos.agenciaNombre} · {buscando ? 'búsqueda en todos los préstamos (pagados y extrajudiciales incluidos)' : datos.alcance === 'CARTERA' ? <>vencimientos de {nombreMes(datos.periodo)} y morosos</> : 'todos los préstamos'}</>}
       </p>
@@ -247,6 +251,7 @@ export default function LoansPage() {
           <button type="button" onClick={() => setSenal('EXTRAJUDICIAL')} className="font-medium text-teal-ink underline-offset-2 hover:underline">Ver extrajudiciales</button>
         </p>
       )}
+      </Revela>
       <VisorContratoPrestamo acciones={acciones} />
     </>
   );

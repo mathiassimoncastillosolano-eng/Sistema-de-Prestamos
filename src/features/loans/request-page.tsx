@@ -18,6 +18,8 @@ import { Input, Textarea } from '@/components/ui/input';
 import { NumericInput } from '@/components/ui/numeric-input';
 import { DatePicker } from '@/components/ui/date-picker';
 import { Modal } from '@/components/ui/modal';
+import { Revela, useCascadaEntrada } from '@/components/ui/revela';
+import { Skeleton } from '@/components/ui/skeleton';
 import { Stepper } from '@/components/ui/stepper';
 import { toast } from '@/components/ui/toast';
 import { useUsuario } from '@/hooks/use-auth';
@@ -111,6 +113,7 @@ export default function RequestPage() {
 
   const [clientes, setClientes] = useState<ClienteListado[]>([]);
   const [cargandoClientes, setCargandoClientes] = useState(true);
+  const cascadaClientes = useCascadaEntrada(cargandoClientes);
   const [errorClientes, setErrorClientes] = useState<string | null>(null);
   const [intento, setIntento] = useState(0);
   const preseleccionado = useRef(false);
@@ -266,10 +269,10 @@ export default function RequestPage() {
 
   return (
     <>
-      <PageHeader title="Registrar préstamo" description="Elige al cliente, define el monto y el plazo, y registra el préstamo con su cronograma. El sistema valida el límite de endeudamiento por cliente. La fecha del préstamo la eliges tú: puede ser pasada, de hoy o futura." />
-      <div className="mb-6"><Stepper pasos={PASOS} actual={paso} onIr={(n) => { if (n < paso) setPaso(n); }} /></div>
+      <Revela i={0}><PageHeader title="Registrar préstamo" description="Elige al cliente, define el monto y el plazo, y registra el préstamo con su cronograma. El sistema valida el límite de endeudamiento por cliente. La fecha del préstamo la eliges tú: puede ser pasada, de hoy o futura." /></Revela>
+      <Revela i={1} className="mb-6"><Stepper pasos={PASOS} actual={paso} onIr={(n) => { if (n < paso) setPaso(n); }} /></Revela>
 
-      <div className={cn('grid gap-5', paso === 2 && 'xl:grid-cols-[minmax(0,1fr)_21.5rem] xl:items-start')}>
+      <Revela i={2} className={cn('grid gap-5', paso === 2 && 'xl:grid-cols-[minmax(0,1fr)_21.5rem] xl:items-start')}>
       <div className="min-w-0">
         <AnimatePresence mode="wait" initial={false}>
           <motion.div key={paso} initial={{ opacity: 0, x: 14 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -10 }} transition={{ duration: DUR.base, ease: EASE }}>
@@ -288,7 +291,17 @@ export default function RequestPage() {
                       <Input type="search" aria-label="Buscar cliente" placeholder="Buscar por nombre, DNI o RUC" prefix={<Search className="size-4" />} value={q} onChange={(e) => setQ(e.target.value)} />
                     </div>
 
-                    {cargandoClientes && <p role="status" className="py-8 text-center text-sm text-ink-muted">Cargando clientes…</p>}
+                    {cargandoClientes && (
+                      <div role="status" aria-label="Cargando clientes" className="mt-3 space-y-1.5">
+                        <span className="sr-only">Cargando clientes…</span>
+                        {Array.from({ length: 5 }, (_, k) => (
+                          <Revela key={k} i={k * 0.6} aria-hidden className="flex items-center gap-3 rounded-control border border-line p-3">
+                            <Skeleton className="size-9 shrink-0 rounded-full" />
+                            <div className="min-w-0 flex-1 space-y-2"><Skeleton className={k % 2 ? 'h-4 w-1/3' : 'h-4 w-2/5'} /><Skeleton className="h-3 w-1/4" /></div>
+                          </Revela>
+                        ))}
+                      </div>
+                    )}
                     {!cargandoClientes && errorClientes && (
                       <EmptyState icon={TriangleAlert} title="No se pudieron cargar los clientes" description={errorClientes} className="py-8"
                         action={<Button variant="primary" onClick={() => setIntento((n) => n + 1)}>Reintentar</Button>} />
@@ -296,11 +309,11 @@ export default function RequestPage() {
                     {!cargandoClientes && !errorClientes && (
                       <div role="group" aria-label="Clientes" className="mt-3 max-h-[min(34rem,60vh)] space-y-1.5 overflow-y-auto pr-1">
                         {lista.length === 0 && <EmptyState icon={Search} title="Sin coincidencias" description="Busca por nombre o documento, o registra primero al cliente en la sección Clientes." className="py-8" />}
-                        {lista.map((c) => {
+                        {lista.map((c, i) => {
                           const sel = valores.clienteId === c.id;
                           return (
-                            <button key={c.id} type="button" aria-pressed={sel} onClick={() => elegir(c.id)}
-                              className={cn('flex w-full items-center gap-3 rounded-control border p-3 text-left transition-colors', sel ? 'border-teal bg-teal-soft' : 'border-line hover:bg-surface-2')}>
+                            <button key={c.id} type="button" aria-pressed={sel} onClick={() => elegir(c.id)} style={cascadaClientes.retraso(i)}
+                              className={cn('flex w-full items-center gap-3 rounded-control border p-3 text-left transition-colors', cascadaClientes.clase, sel ? 'border-teal bg-teal-soft' : 'border-line hover:bg-surface-2')}>
                               <Avatar nombre={c.nombre} tipo={c.tipoDocumento} />
                               <span className="min-w-0 flex-1">
                                 <span className="block truncate text-sm font-medium text-ink">{c.nombre}</span>
@@ -515,7 +528,7 @@ export default function RequestPage() {
             />
           </motion.div>
         )}
-        </div>
+        </Revela>
 
       <ContractViewerModal contrato={verContrato && paso === 3 ? borrador.contrato : null} onClose={() => setVerContrato(false)} />
 
