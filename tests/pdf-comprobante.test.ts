@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { crearComprobantePdf, leerComprobante, nombreArchivoComprobante, type DatosComprobante } from '@/lib/pdf-comprobante';
+import { crearComprobantePdf, leerComprobante, lineasDetalle, nombreArchivoComprobante, type DatosComprobante } from '@/lib/pdf-comprobante';
 
 const DATOS: DatosComprobante = {
   numero: 'CP-000007', leyenda: 'Comprobante interno de pago SIMULADO. No es boleta, factura ni documento SUNAT. No se movió dinero real.',
@@ -55,5 +55,33 @@ describe('Comprobante PDF', () => {
     expect(texto).toMatch(/Transferencia \\?\(verificada en NotiPagos\\?\)/);
     expect(texto).toContain('Plin');
     expect(texto).not.toContain('OPERACION SIMULADA');
+  });
+});
+
+describe('Comprobante PDF · formato de boleta', () => {
+  it('lleva el recuadro con RUC y número, el detalle, el total en letras y la leyenda de documento interno', async () => {
+    const d = leerComprobante(JSON.stringify({ ...DATOS, emisor: { denominacion: 'Préstamos Castillo', ruc: '20123456789', domicilio: 'Av. Ejemplo 123' } }));
+    const texto = (await crearComprobantePdf(d)).output();
+    expect(texto).toContain('RUC 20123456789');
+    expect(texto).toContain('COMPROBANTE DE PAGO');
+    expect(texto).toContain('CP-000007');
+    expect(texto).toContain('IMPORTE TOTAL');
+    expect(texto).toContain('SON: DOSCIENTOS CON 00/100 SOLES');
+    expect(texto).toContain('como comprobante de pago SUNAT');
+    expect(texto).toContain('FORMA DE PAGO');
+  });
+
+  it('sin RUC configurado lo dice en el recuadro en vez de inventarlo', async () => {
+    const texto = (await crearComprobantePdf(leerComprobante(JSON.stringify(DATOS)))).output();
+    expect(texto).toContain('RUC no registrado');
+  });
+
+  it('cada cuota aporta una línea de mora y otra de cuota; un pago incompleto se llama abono', () => {
+    expect(lineasDetalle(DATOS)).toEqual([
+      { descripcion: 'Mora de la cuota 1 (venció el 18 sep 2026)', importe: 10 },
+      { descripcion: 'Abono de la cuota 1 del préstamo PR-1001 (vence el 18 sep 2026)', importe: 190 }
+    ]);
+    const completa = { ...DATOS, aplicaciones: [{ ...DATOS.aplicaciones[0], aMora: 0, saldoCuotaDespues: 0 }] };
+    expect(lineasDetalle(completa)).toEqual([{ descripcion: 'Pago de la cuota 1 del préstamo PR-1001 (vence el 18 sep 2026)', importe: 190 }]);
   });
 });
