@@ -1,4 +1,4 @@
-import { Eye, FileDown, MessageSquareText, ReceiptText, Smartphone, TriangleAlert, Download } from 'lucide-react';
+import { Eye, FileDown, ReceiptText, Smartphone, TriangleAlert, Download } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { AnimatedNumber } from '@/components/data-display/animated-number';
@@ -7,12 +7,9 @@ import { PageHeader } from '@/components/layout/page-header';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
-import { Textarea } from '@/components/ui/input';
-import { Modal } from '@/components/ui/modal';
 import { PantallaPrestamo } from '@/components/ui/pantallas-carga';
 import { Revela } from '@/components/ui/revela';
 import { Skeleton } from '@/components/ui/skeleton';
-import { toast } from '@/components/ui/toast';
 import { fecha } from '@/lib/dates';
 import { money } from '@/lib/format';
 import { pagosApi, type PagoListadoApi } from '@/services/pagos-api';
@@ -33,21 +30,6 @@ import { useDescargaPdf } from './use-descarga-pdf';
 /** «2026-10-18 15:42» (hora de Lima, ya convertida por el servidor) → «18 oct 2026 · 15:42». */
 const fechaHora = (v: string) => `${fecha(v.slice(0, 10))} · ${v.slice(11, 16)}`;
 
-function MensajeDialog({ p, open, onOpenChange }: { p: PrestamoDetalleApi; open: boolean; onOpenChange: (o: boolean) => void }) {
-  const msg = `Hola ${p.clienteNombre}, te compartimos el resumen de tu préstamo ${codigoPrestamo(p.numero)}: ${p.plazoMeses} cuotas, importe contractual total ${money(p.totalContractual)}. Próximo vencimiento: ${p.proximoVencimiento ? fecha(p.proximoVencimiento) : 'sin cuotas pendientes'}.`;
-  const copiar = async () => {
-    try { await navigator.clipboard.writeText(msg); toast.success('Texto copiado'); } catch { toast.error('No se pudo copiar. Selecciona el texto y cópialo manualmente.'); }
-  };
-  return (
-    <Modal open={open} onOpenChange={onOpenChange} title="Mensaje para el cliente"
-      footer={<><Button variant="secondary" onClick={() => onOpenChange(false)}>Cerrar</Button><Button variant="primary" onClick={copiar}>Copiar texto</Button></>}>
-      <div className="mb-4 flex items-start gap-3 rounded-control bg-info-soft p-3 text-[0.8125rem] text-info-ink"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden /><p>Este sistema no tiene integración de correo ni mensajería: no envía nada. Copia el texto y envíalo por tu canal habitual; adjunta el PDF descargado.</p></div>
-      <label htmlFor="msg-env" className="mb-1.5 block text-sm font-medium">Vista previa del mensaje</label>
-      <Textarea id="msg-env" rows={5} readOnly value={msg} />
-    </Modal>
-  );
-}
-
 /**
  * Detalle de un préstamo registrado. Todo viene del servidor (GET /api/prestamos/{id}): cabecera, KPI, condiciones,
  * historial administrativo y cronograma con estados. No hay datos de demostración.
@@ -58,7 +40,6 @@ export default function LoanDetailPage() {
   const [error, setError] = useState<PrestamoApiError | null>(null);
   const [intento, setIntento] = useState(0);
   const [numeroCuota, setNumeroCuota] = useState<number | null>(null);
-  const [mensaje, setMensaje] = useState(false);
   const { generando, descargar } = useDescargaPdf();
   const acciones = useAccionesPrestamo();
   const [pagos, setPagos] = useState<PagoListadoApi[] | null>(null);
@@ -122,7 +103,6 @@ export default function LoanDetailPage() {
           {p.estado !== 'Cancelado' && <BotonMediosPago prestamo={p} />}
           <Button onClick={() => void descargar(datosPdfRegistrado(p))} loading={generando}><FileDown className="size-4" />Descargar cronograma PDF</Button>
           <BotonesContrato id={p.id} acciones={acciones} />
-          <Button onClick={() => setMensaje(true)}><MessageSquareText className="size-4" />Mensaje para el cliente</Button>
         </>} /></Revela>
 
       {!p.puedeOperar && (
@@ -195,7 +175,6 @@ export default function LoanDetailPage() {
 
       <VisorContratoPrestamo acciones={acciones} />
       <CuotaDialog cuota={cuotaAbierta} totalCuotas={p.plazoMeses} onClose={() => setNumeroCuota(null)} />
-      <MensajeDialog p={p} open={mensaje} onOpenChange={setMensaje} />
     </>
   );
 }
