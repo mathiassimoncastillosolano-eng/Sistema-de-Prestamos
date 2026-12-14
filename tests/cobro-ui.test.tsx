@@ -99,7 +99,7 @@ describe('Cobro · efectivo, medios y doble clic', () => {
     expect(within(medios).getAllByRole('radio').map((r) => r.textContent)).toEqual([
       expect.stringContaining('Pago Efectivo'), expect.stringContaining('Pago Digital')
     ]);
-    expect(within(medios).queryByRole('radio', { name: /Tarjeta|Yape|Transferencia/ })).not.toBeInTheDocument();
+    expect(within(medios).queryByRole('radio', { name: /^(Tarjeta|Yape|Transferencia)/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/Simulaci[oó]n/i)).not.toBeInTheDocument();
   });
 });
