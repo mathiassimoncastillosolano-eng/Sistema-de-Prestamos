@@ -418,6 +418,15 @@
   animation: voucher-barra 1.4s ease-in-out infinite;
 }
 @keyframes voucher-barra { from { left: -35%; } to { left: 100%; } }
+.voucher-orbita {
+  background: conic-gradient(from 0deg, transparent 0 55%, #2fe0c8);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
+  animation: voucher-orbita 1.1s linear infinite;
+}
+@keyframes voucher-orbita { to { transform: rotate(360deg); } }
+.voucher-aparece { animation: voucher-aparece 0.22s ease-out both; }
+@keyframes voucher-aparece { from { opacity: 0; } to { opacity: 1; } }
 .voucher-haz {
   position: absolute;
   inset-inline: 0;
@@ -430,5 +439,5 @@
 @keyframes voucher-haz { from { top: -4.5rem; } to { top: calc(100% - 6.5rem); } }
 @media (prefers-reduced-motion: reduce) {
   .voucher-haz { display: none; }
-  .voucher-pulso, .voucher-barra::after { animation: none; }
+  .voucher-pulso, .voucher-barra::after, .voucher-orbita, .voucher-aparece { animation: none; }
 }
