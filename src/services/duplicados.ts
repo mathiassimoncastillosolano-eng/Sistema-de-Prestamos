@@ -1,3 +1,4 @@
+import { fecha } from '@/lib/dates';
 import { money } from '@/lib/format';
 import type { LecturaVoucherApi } from './pagos-api';
 
@@ -31,5 +32,5 @@ export function coincidencias(a: LecturaVoucherApi, b: LecturaVoucherApi): strin
   return [`Monto ${money(a.monto)}`,
     ...(numero ? [`N.° de operación ${a.numeroOperacion}`] : []),
     ...(codigo ? [`Código de seguridad ${a.codigoSeguridad}`] : []),
-    ...(momento ? [`Fecha y hora ${a.fecha} ${a.hora}`] : [])];
+    ...(momento ? [`Fecha y hora ${fecha(a.fecha!)} ${a.hora}`] : [])];
 }
