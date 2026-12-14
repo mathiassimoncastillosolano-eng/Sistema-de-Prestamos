@@ -36,4 +36,4 @@ export function SenalBadge({ senal, tipo = 'prestamo', texto, className }: { sen
 
 /** Un préstamo negro que sigue vigente no está pagado del todo: solo pagó la cuota de este mes. */
 export const textoSenalPrestamo = (senal: SenalApi, estado: string) =>
-  senal === 'NEGRO' && estado !== 'Cancelado' ? 'Pagó la cuota del mes' : TEXTO_SENAL_PRESTAMO[senal];
+  senal === 'NEGRO' && estado !== 'Cancelado' ? 'Cuota pagada' : TEXTO_SENAL_PRESTAMO[senal];

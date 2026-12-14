@@ -184,7 +184,7 @@ describe('Listado de préstamos', () => {
   it('un préstamo vigente que ya pagó la cuota del mes se ve en negro, sin decir que está pagado del todo', async () => {
     const { SenalBadge, textoSenalPrestamo } = await import('@/features/loans/senal');
     render(<><SenalBadge senal="NEGRO" texto={textoSenalPrestamo('NEGRO', 'Vigente')} /><SenalBadge senal="NEGRO" texto={textoSenalPrestamo('NEGRO', 'Cancelado')} /></>);
-    expect(screen.getByText('Pagó la cuota del mes').closest('[data-senal]')).toHaveAttribute('data-senal', 'NEGRO');
+    expect(screen.getByText('Cuota pagada').closest('[data-senal]')).toHaveAttribute('data-senal', 'NEGRO');
     expect(screen.getByText('Pagado')).toBeInTheDocument();
   });
 

@@ -228,6 +228,7 @@ export default function LoansPage() {
           <DataTable data={verJudicial ? extrajudiciales : filas} columns={columnas} getRowId={(p) => p.id} busqueda={q} filtros={filtros} tamanoPagina={10} cargando={cargando}
             textoBusqueda={textoBusquedaPrestamo}
             ordenInicial={[{ id: 'estado', desc: false }]} alAbrir={(p) => navigate(`/prestamos/${p.id}`)} tarjeta={(p) => <TarjetaPrestamo p={p} acciones={acciones} />}
+            tablaDesde="(min-width: 1240px)" claseTarjetas="md:grid md:grid-cols-2 md:divide-y-0 md:gap-px md:bg-line"
             etiqueta="Listado de préstamos" unidad="préstamos"
             vacio={hayFiltros
               ? <EmptyState icon={SearchX} title="No hay préstamos con estos filtros" description="Quita algún filtro, cambia la búsqueda o elige «Todos los préstamos»." action={<Button onClick={() => { setQ(''); setSolo(false); setSenal('todos'); cambiarAlcance('TODOS'); }}>Ver todos los préstamos</Button>} />
