@@ -11,12 +11,14 @@ import com.nexora.backend.pagos.dominio.CalculadoraMora.Situacion;
 import com.nexora.backend.pagos.dominio.ComprobantePago;
 import com.nexora.backend.pagos.dominio.ComprobantePago.Emisor;
 import com.nexora.backend.pagos.dominio.ComprobantePago.VoucherDatos;
+import com.nexora.backend.pagos.dominio.DesgloseMora;
 import com.nexora.backend.pagos.dominio.Dinero;
 import com.nexora.backend.pagos.dto.PagoDtos.AplicacionVista;
 import com.nexora.backend.pagos.dto.PagoDtos.ComprobanteRespuesta;
 import com.nexora.backend.pagos.dto.PagoDtos.CuotaDeuda;
 import com.nexora.backend.pagos.dto.PagoDtos.PagoListado;
 import com.nexora.backend.pagos.dto.PagoDtos.PagoRegistrado;
+import com.nexora.backend.pagos.dto.PagoDtos.TramoMora;
 import com.nexora.backend.pagos.dto.PagoDtos.VistaPrevia;
 import com.nexora.backend.pagos.repositorios.PagoRepositorio;
 import com.nexora.backend.pagos.repositorios.PagoRepositorio.ClienteBase;
@@ -126,9 +128,7 @@ public class PagoServicio {
         int hasta = hastaSolicitada != null ? hastaSolicitada : hastaPara(cuotas, importe, efectiva, primera);
         List<CuotaDeuda> filas = new ArrayList<>();
         for (CuotaConAbonos c : cuotas) {
-            Situacion s = CalculadoraMora.situacion(c.importeCuota(), c.vencimiento(), c.abonos(), efectiva.minusDays(1));
-            filas.add(new CuotaDeuda(c.numero(), c.vencimiento(), c.importeCuota(), s.saldoCuota(), s.moraPendiente(),
-                    s.totalPendiente(), s.saldada(), s.pausaHasta()));
+            filas.add(cuotaDeuda(c, efectiva));
         }
         List<AplicacionVista> aplicaciones = List.of();
         BigDecimal mora = Dinero.CERO;
@@ -161,6 +161,17 @@ public class PagoServicio {
             }
         }
         return cuotas.get(cuotas.size() - 1).numero();
+    }
+
+    /** Deuda de la cuota a la fecha efectiva, con el desglose de su mora (la mora cierra el día anterior a esa fecha). */
+    private static CuotaDeuda cuotaDeuda(CuotaConAbonos c, LocalDate efectiva) {
+        LocalDate corte = efectiva.minusDays(1);
+        Situacion s = CalculadoraMora.situacion(c.importeCuota(), c.vencimiento(), c.abonos(), corte);
+        List<TramoMora> tramos = DesgloseMora.tramos(c.importeCuota(), c.vencimiento(), c.abonos(), corte).stream()
+                .map(t -> new TramoMora(t.desde(), t.hasta(), t.dias(), t.saldoBase(), t.cargoDiario(), t.mora(), t.pausado()))
+                .toList();
+        return new CuotaDeuda(c.numero(), c.vencimiento(), c.importeCuota(), s.saldoCuota(), s.moraPendiente(),
+                s.totalPendiente(), s.saldada(), s.pausaHasta(), s.moraDevengada(), s.moraPagada(), tramos);
     }
 
     private static AplicacionVista aVista(Aplicacion a) {
