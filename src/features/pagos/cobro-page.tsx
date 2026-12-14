@@ -456,8 +456,8 @@ export default function CobroPage() {
 /** Pago Digital = QR de Mercado Pago (el cliente paga con tarjeta o Yape). Los componentes antiguos de otros medios se siguen mostrando. */
 type Medio = 'EFECTIVO' | 'DIGITAL';
 const MEDIOS: { id: Medio; nombre: string; detalle: string; icono: typeof Banknote }[] = [
-  { id: 'EFECTIVO', nombre: 'Pago Efectivo', detalle: 'En caja, con vuelto', icono: Banknote },
-  { id: 'DIGITAL', nombre: 'Pago Digital', detalle: 'QR: tarjeta o Yape', icono: Smartphone }
+  { id: 'EFECTIVO', nombre: 'Pago Efectivo', detalle: 'En caja', icono: Banknote },
+  { id: 'DIGITAL', nombre: 'Pago Digital', detalle: 'QR', icono: Smartphone }
 ];
 const NOMBRE_MEDIO: Record<ComponenteApi['medio'], string> = { YAPE: 'Yape', TRANSFERENCIA: 'Transferencia', TARJETA: 'Tarjeta', MERCADOPAGO: 'Pago Digital (Mercado Pago)' };
 
