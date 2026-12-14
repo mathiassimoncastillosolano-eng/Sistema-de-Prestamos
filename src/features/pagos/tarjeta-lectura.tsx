@@ -46,7 +46,7 @@ function Campo({ k, v, destacado }: { k: string; v: string | null; destacado?: b
     <div className="group flex items-start justify-between gap-2 py-2">
       <div className="min-w-0">
         <dt className="text-xs text-ink-muted">{k}</dt>
-        <dd className={cn('num mt-0.5 break-words font-semibold', destacado ? 'text-lg' : 'text-sm', v ? 'text-ink' : 'font-normal italic text-ink-muted')}>{v || 'No figura'}</dd>
+        <dd className={cn('num mt-0.5 break-words font-semibold', destacado ? 'text-base' : 'text-sm', v ? 'text-ink' : 'font-normal italic text-ink-muted')}>{v || 'No figura'}</dd>
       </div>
       {v && (
         <Button size="iconSm" variant="ghost" aria-label={`Copiar ${k.toLowerCase()}`} className="opacity-60 group-hover:opacity-100" onClick={() => void copiar(v, k)}>
@@ -63,7 +63,7 @@ function Parte({ titulo, filas }: { titulo: string; filas: Fila[] }) {
   return (
     <section aria-label={titulo} className="rounded-card border border-line bg-gradient-to-b from-teal-soft/50 to-transparent px-4 py-3.5 transition-shadow hover:shadow-pop">
       <div className="flex items-center gap-3">
-        <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-brand text-sm font-bold text-brand-ink">{iniciales(filas[0]?.[1] ?? null)}</span>
+        <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-full bg-brand text-sm font-bold text-brand-ink">{iniciales(filas[0]?.[1] ?? null)}</span>
         <h3 className="text-xs font-semibold uppercase tracking-wider text-teal-ink">{titulo}</h3>
       </div>
       <dl className="mt-1 divide-y divide-line">{filas.map(([k, v]) => <Campo key={k} k={k} v={v} />)}</dl>
@@ -124,18 +124,18 @@ export function TarjetaLectura({ datos: d, faltantes = [] }: { datos: LecturaVou
   const f = filasDe(d);
   return (
     <article aria-label="Datos del voucher" className="animate-rise overflow-hidden rounded-panel border border-line bg-surface shadow-card">
-      <header className="voucher-noche relative overflow-hidden p-5 text-white sm:p-7">
-        <ReceiptText aria-hidden className="pointer-events-none absolute -right-6 -top-6 size-40 text-white/[0.05]" />
+      <header className="voucher-noche relative overflow-hidden px-5 py-4 text-white sm:px-6">
+        <ReceiptText aria-hidden className="pointer-events-none absolute -right-5 -top-5 size-28 text-white/[0.05]" />
         <div className="relative flex flex-wrap items-center gap-3">
-          <span aria-hidden className="grid size-12 animate-pop place-items-center rounded-2xl bg-[#2fe0c8] text-[#0b1830]"><ReceiptText className="size-6" /></span>
+          <span aria-hidden className="grid size-10 animate-pop place-items-center rounded-xl bg-[#2fe0c8] text-[#0b1830]"><ReceiptText className="size-5" /></span>
           <div className="min-w-0 flex-1">
             <p className="text-[0.6875rem] font-semibold uppercase tracking-[0.18em] text-[#2fe0c8]">Comprobante leído</p>
-            <h2 className="text-lg font-bold">{d.tipoDocumento ?? 'Comprobante de pago'}</h2>
+            <h2 className="text-base font-bold">{d.tipoDocumento ?? 'Comprobante de pago'}</h2>
           </div>
         </div>
-        <p className="relative mt-5 text-xs uppercase tracking-wider text-[#b9c9dc]">Monto</p>
-        <p className="relative text-5xl font-bold tracking-tight">{d.monto === null ? '—' : <AnimatedNumber value={d.monto} format={(n) => importe({ monto: n, moneda: d.moneda }) ?? ''} />}</p>
-        <ul aria-label="Resumen" className="relative mt-4 flex flex-wrap gap-2">
+        <p className="relative mt-3 text-xs uppercase tracking-wider text-[#b9c9dc]">Monto</p>
+        <p className="relative text-3xl font-bold tracking-tight">{d.monto === null ? '—' : <AnimatedNumber value={d.monto} format={(n) => importe({ monto: n, moneda: d.moneda }) ?? ''} />}</p>
+        <ul aria-label="Resumen" className="relative mt-3 flex flex-wrap gap-2">
           {d.codigoSeguridad && (
             <li className="num inline-flex items-center gap-1.5 rounded-full bg-[#2fe0c8] px-3 py-1 text-xs font-bold text-[#0b1830]"><KeyRound className="size-3.5" aria-hidden />Código {d.codigoSeguridad}</li>
           )}

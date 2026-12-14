@@ -28,8 +28,9 @@ class LecturaVoucherServicioTest {
     private final PagoRepositorio pagos = mock(PagoRepositorio.class);
     private final PrestamoConsultaServicio consultas = mock(PrestamoConsultaServicio.class);
     private final LectorVoucherOpenAI ia = mock(LectorVoucherOpenAI.class);
+    private final VoucherOperacionRepositorio operaciones = mock(VoucherOperacionRepositorio.class);
     private final FirmaVoucher firma = new FirmaVoucher(VoucherPrueba.RELOJ, new byte[32]);
-    private final LecturaVoucherServicio servicio = new LecturaVoucherServicio(pagos, consultas, ia, firma, VoucherPrueba.RELOJ);
+    private final LecturaVoucherServicio servicio = new LecturaVoucherServicio(pagos, consultas, ia, firma, VoucherPrueba.RELOJ, operaciones);
 
     @BeforeEach
     void preparar() {
@@ -78,6 +79,24 @@ class LecturaVoucherServicioTest {
         assertEquals(Codigo.PRESTAMO_NO_ENCONTRADO,
                 assertThrows(PrestamoException.class, () -> servicio.leer(asesor, UUID.randomUUID(), PNG)).getCodigo());
         verify(ia, never()).leer(any(), any());
+    }
+
+    @Test
+    void un_archivo_ya_asociado_se_rechaza_sin_llamar_a_la_ia() {
+        when(operaciones.usoPorArchivo(ArchivoVoucher.sha256(PNG))).thenReturn(Optional.of("CP-000045"));
+        var e = assertThrows(PrestamoException.class, () -> servicio.leer(VoucherPrueba.asesor(), VoucherPrueba.PRESTAMO.id(), PNG));
+        assertEquals(Codigo.VOUCHER_DUPLICADO, e.getCodigo());
+        assertTrue(e.getMessage().contains("CP-000045"));
+        verify(ia, never()).leer(any(), any());
+    }
+
+    @Test
+    void otra_copia_del_mismo_yape_se_rechaza_por_sus_datos() {
+        when(ia.leer(any(), any())).thenReturn(VoucherPrueba.yape("15.00", "071", "2026-12-13", "09:58"));
+        when(operaciones.usoExistente(any(), any(), any(), eq("071"), any(), any())).thenReturn(Optional.of("CP-000045"));
+        var e = assertThrows(PrestamoException.class, () -> servicio.leer(VoucherPrueba.asesor(), VoucherPrueba.PRESTAMO.id(), PNG));
+        assertEquals(Codigo.VOUCHER_DUPLICADO, e.getCodigo());
+        assertTrue(e.getMessage().contains("misma evidencia"));
     }
 
     @Test

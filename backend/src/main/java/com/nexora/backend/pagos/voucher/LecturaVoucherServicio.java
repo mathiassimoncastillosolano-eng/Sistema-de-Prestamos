@@ -14,6 +14,7 @@ import com.nexora.backend.prestamos.servicios.EstadoClienteServicio;
 import com.nexora.backend.prestamos.servicios.PrestamoConsultaServicio;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.ZoneId;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
@@ -27,20 +28,24 @@ public class LecturaVoucherServicio {
 
     /** Tiempo para verificar una captura después de leerla. */
     static final Duration VIGENCIA = Duration.ofMinutes(30);
+    private static final ZoneId LIMA = ZoneId.of("America/Lima");
 
     private final PagoRepositorio pagosRepo;
     private final PrestamoConsultaServicio consultas;
     private final LectorVoucherOpenAI lector;
     private final FirmaVoucher firma;
     private final Clock reloj;
+    private final VoucherOperacionRepositorio operaciones;
 
     public LecturaVoucherServicio(PagoRepositorio pagosRepo, PrestamoConsultaServicio consultas, LectorVoucherOpenAI lector,
-                                  FirmaVoucher firma, Clock reloj) {
+                                  FirmaVoucher firma, Clock reloj,
+                                  VoucherOperacionRepositorio operaciones) {
         this.pagosRepo = pagosRepo;
         this.consultas = consultas;
         this.lector = lector;
         this.firma = firma;
         this.reloj = reloj;
+        this.operaciones = operaciones;
     }
 
     public LecturaSellada leer(Perfil asesor, UUID prestamoId, byte[] contenido) {
@@ -51,10 +56,31 @@ public class LecturaVoucherServicio {
             throw EstadoClienteServicio.rechazoExtrajudicial();
         }
         String tipo = ArchivoVoucher.tipoValidado(contenido);
-        LecturaVoucher lectura = lector.leer(contenido, tipo);
         String huella = ArchivoVoucher.sha256(contenido);
+        // El mismo archivo (aunque cambie de nombre) no se vuelve a leer: se rechaza al instante.
+        operaciones.usoPorArchivo(huella).ifPresent(comprobante -> {
+            throw repetida("Esta captura ya respalda el pago " + comprobante + ": no se puede usar otra vez.");
+        });
+        LecturaVoucher lectura = lector.leer(contenido, tipo);
+        exigirOperacionNueva(lectura);
         String sello = firma.sellar(new Sellos.Lectura(Sellos.LECTURA, reloj.millis() + VIGENCIA.toMillis(), prestamoId, asesor.getId(),
                 huella, lectura));
         return new LecturaSellada(lectura, huella, RevisionLectura.faltantes(lectura), sello);
+    }
+
+    /** Otra foto o copia del mismo Yape: coinciden monto, código de seguridad, fecha y hora. */
+    private void exigirOperacionNueva(LecturaVoucher l) {
+        if (!RevisionLectura.faltantes(l).isEmpty()) {
+            return;
+        }
+        operaciones.usoExistente(null, null, RevisionLectura.monto(l), RevisionLectura.codigo(l),
+                RevisionLectura.fechaHora(l).atZone(LIMA).toOffsetDateTime(), null).ifPresent(comprobante -> {
+            throw repetida("Los datos de esta captura son los de un Yape que ya respalda el pago " + comprobante
+                    + ": es la misma evidencia.");
+        });
+    }
+
+    private static PrestamoException repetida(String mensaje) {
+        return new PrestamoException(Codigo.VOUCHER_DUPLICADO, mensaje);
     }
 }

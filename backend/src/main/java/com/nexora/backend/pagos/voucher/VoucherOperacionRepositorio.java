@@ -40,6 +40,18 @@ public class VoucherOperacionRepositorio {
                 .stream().findFirst();
     }
 
+    /** Comprobante del pago que ya usa este mismo archivo (huella SHA-256). Permite rechazarlo antes de leerlo. */
+    public Optional<String> usoPorArchivo(String huella) {
+        return jdbc.query("""
+                select p.numero
+                  from public.voucher_operaciones v
+                  join public.pagos p on p.id = v.pago_id
+                 where v.archivo_sha256 = ?
+                 limit 1
+                """, (rs, i) -> ComprobantePago.codigo(rs.getLong(1)), huella)
+                .stream().findFirst();
+    }
+
     /** Medios del pago por referencia (la referencia de un Yape de voucher es su id en NotiPagos). */
     public Map<String, UUID> mediosPorReferencia(UUID pagoId) {
         Map<String, UUID> m = new HashMap<>();

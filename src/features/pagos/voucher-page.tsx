@@ -1,4 +1,4 @@
-import { ShieldCheck, TriangleAlert } from 'lucide-react';
+import { Link2, ShieldCheck, TriangleAlert } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { PageHeader } from '@/components/layout/page-header';
@@ -7,7 +7,8 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Skeleton } from '@/components/ui/skeleton';
 import { AvisoExtrajudicial, clienteEsExtrajudicial, esRechazoExtrajudicial } from '@/features/loans/extrajudicial';
 import { codigoPrestamo } from '@/features/loans/loan-utils';
-import { lecturasStore, useLecturas, type Lectura } from '@/services/lecturas-store';
+import { money } from '@/lib/format';
+import { lecturasStore, useLecturas, useRechazos, type Lectura } from '@/services/lecturas-store';
 import { nuevaClave, pagosApi, type VerificacionVoucherApi, type VoucherAsociadoApi } from '@/services/pagos-api';
 import { PrestamoApiError, prestamosApi, type PrestamoDetalleApi } from '@/services/prestamos-api';
 import { TarjetaLectura } from './tarjeta-lectura';
@@ -15,6 +16,8 @@ import { LecturaEnCurso } from './voucher-en-curso';
 import { ErrorLectura } from './voucher-estados';
 import { Historial } from './voucher-historial';
 import { Pasos } from './voucher-pasos';
+import { PantallaProceso } from './voucher-proceso';
+import { EvidenciaRepetida } from './voucher-repetida';
 import { BarraVerificacion, PagoAsociado, ResultadoVerificacion } from './voucher-verificacion';
 import { VisorDocumento } from './voucher-visor';
 import { ZonaCarga } from './voucher-zona-carga';
@@ -27,6 +30,13 @@ import { ZonaCarga } from './voucher-zona-carga';
  */
 const MAX_BYTES = 5 * 1024 * 1024;
 const TIPOS = ['image/png', 'image/jpeg', 'application/pdf'];
+/** Lo mínimo que se ve la pantalla de proceso, para que una respuesta rápida no parpadee. Un error no espera. */
+const PAUSA = 800;
+
+async function conPausa<T>(peticion: Promise<T>): Promise<T> {
+  const [r] = await Promise.all([peticion, new Promise((ok) => window.setTimeout(ok, PAUSA))]);
+  return r;
+}
 
 type Fase =
   | { tipo: 'capturas' }
@@ -58,6 +68,7 @@ function FlujoVoucher({ id }: { id: string }) {
   const [ocupado, setOcupado] = useState<'verificando' | 'asociando' | null>(null);
   const clave = useRef(nuevaClave());
   const todas = useLecturas();
+  const rechazos = useRechazos().filter((r) => r.prestamoId === id);
   const lista = todas.filter((l) => l.prestamoId === id);
   const activa = lista.find((l) => l.id === elegida) ?? lista[0];
 
@@ -94,7 +105,7 @@ function FlujoVoucher({ id }: { id: string }) {
     setAviso(null);
     setOcupado('verificando');
     try {
-      const v = await pagosApi.verificarVouchers(id, enviadas.map((l) => l.datos!.sello));
+      const v = await conPausa(pagosApi.verificarVouchers(id, enviadas.map((l) => l.datos!.sello)));
       clave.current = nuevaClave();
       setFase({ tipo: 'resultado', v, enviadas });
     } catch (e) {
@@ -111,7 +122,7 @@ function FlujoVoucher({ id }: { id: string }) {
     setAviso(null);
     setOcupado('asociando');
     try {
-      const r = await pagosApi.asociarVoucher(id, resultado.v.sello, clave.current);
+      const r = await conPausa(pagosApi.asociarVoucher(id, resultado.v.sello, clave.current));
       lecturasStore.vaciar(id);
       setFase({ tipo: 'asociado', r });
     } catch (e) {
@@ -147,10 +158,17 @@ function FlujoVoucher({ id }: { id: string }) {
         description={<>{prestamo.clienteNombre} · {prestamo.clienteTipoDocumento} {prestamo.clienteNumeroDocumento} · {prestamo.agenciaNombre}</>} />
       <p role="note" className="mb-5 flex items-start gap-2 rounded-control border border-info/30 bg-info-soft px-3 py-2 text-sm text-info-ink">
         <ShieldCheck className="mt-0.5 size-4 shrink-0" aria-hidden />
-        <span><b className="font-semibold">Nada se registra hasta «Asociar pago».</b> Cada captura se lee con IA y se verifica en NotiPagos; el mismo Yape no puede respaldar dos pagos. Las imágenes no se guardan.</span>
+        <span><b className="font-semibold">Nada se registra hasta «Asociar pago».</b> Cada captura pasa por la lectura inteligente y se comprueba en NotiPagos; la misma evidencia no puede usarse dos veces. Las imágenes no se guardan.</span>
       </p>
 
       <Pasos actual={paso} />
+      <EvidenciaRepetida rechazos={rechazos} />
+      <PantallaProceso abierto={ocupado === 'verificando'} icono={ShieldCheck} titulo="Verificando con NotiPagos"
+        detalle={leidas.length === 1 ? 'Buscamos tu Yape entre las notificaciones de la empresa.' : `Buscamos tus ${leidas.length} Yape entre las notificaciones de la empresa.`}
+        importe={money(total)} puntos={['Monto exacto del Yape', 'Código de seguridad', 'Fecha y hora de la operación', 'Que no respalde otro pago']} />
+      <PantallaProceso abierto={ocupado === 'asociando'} icono={Link2} titulo="Asociando el pago"
+        detalle="Un momento: no cierres esta pantalla." importe={money(resultado?.v.resumen?.importeAplicado ?? 0)}
+        puntos={['Registrando el pago', 'Actualizando la deuda', 'Generando el comprobante']} />
       {aviso && <p role="alert" className="mb-5 rounded-control bg-danger-soft p-3 text-sm font-medium text-danger-ink">{aviso}</p>}
 
       {fase.tipo === 'asociado' && <PagoAsociado r={fase.r} prestamoId={id} />}

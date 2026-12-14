@@ -59,7 +59,7 @@ function montar(r: Respuestas = {}) {
     }
     if (ruta === `${BASE}/lectura`) {
       lecturas += 1;
-      return r.lectura ? r.lectura(lecturas) : json(200, sellada(LECTURA, `SELLO-${lecturas}`));
+      return r.lectura ? r.lectura(lecturas) : json(200, sellada({ ...LECTURA, monto: 149.5 + lecturas }, `SELLO-${lecturas}`));
     }
     if (ruta === `${BASE}/verificacion`) return r.verificacion ? r.verificacion() : json(200, VERIFICADA);
     if (ruta === `${BASE}/asociacion`) return r.asociacion ? r.asociacion() : json(201, ASOCIADO);
@@ -70,10 +70,10 @@ function montar(r: Respuestas = {}) {
   return { escrituras };
 }
 
-const png = (nombre: string) => new File([new Uint8Array([137, 80, 78, 71])], nombre, { type: 'image/png' });
+const png = (nombre: string, contenido = nombre) => new File([new Uint8Array([137, 80, 78, 71]), contenido], nombre, { type: 'image/png' });
 async function adjuntar(u: ReturnType<typeof userEvent.setup>, ...nombres: string[]) {
   const entrada = await screen.findByLabelText('Capturas de Yape');
-  await u.upload(entrada, (nombres.length ? nombres : ['yape.png']).map(png));
+  await u.upload(entrada, (nombres.length ? nombres : ['yape.png']).map((n) => png(n)));
 }
 const botonVerificar = () => screen.findByRole('button', { name: 'Verificar con NotiPagos' });
 
@@ -223,6 +223,52 @@ describe('Pago con voucher', () => {
     await u.upload(entrada, new File(['x'], 'nota.txt', { type: 'text/plain' }));
     expect(await screen.findByText(/nota\.txt: formato no admitido/)).toBeInTheDocument();
     await waitFor(() => expect(escrituras).toEqual([]));
+  });
+
+  it('bloquea al instante una copia del mismo archivo aunque cambie de nombre', async () => {
+    const { escrituras } = montar();
+    const u = userEvent.setup();
+    const entrada = await screen.findByLabelText('Capturas de Yape');
+    await u.upload(entrada, [png('yape.png', 'mismo'), png('yape - copia.png', 'mismo')]);
+    const aviso = await screen.findByRole('dialog', { name: 'No se puede subir: es la misma evidencia' });
+    expect(within(aviso).getByText(/Es el mismo archivo que «yape.png»/)).toBeInTheDocument();
+    await u.click(within(aviso).getByRole('button', { name: 'Entendido' }));
+    expect(screen.queryByRole('button', { name: 'Quitar yape - copia.png' })).not.toBeInTheDocument();
+    expect(escrituras).toHaveLength(1);
+  });
+
+  it('cancela otra foto del mismo Yape comparando los datos leídos', async () => {
+    montar({ lectura: (n) => json(200, sellada(LECTURA, `SELLO-${n}`)) });
+    const u = userEvent.setup();
+    await adjuntar(u, 'foto.png', 'otra-foto.png');
+    const aviso = await screen.findByRole('dialog', { name: 'No se puede subir: es la misma evidencia' });
+    expect(within(aviso).getByText(/es la misma operación/)).toBeInTheDocument();
+    expect(within(aviso).getByText('N.° de operación 00123456')).toBeInTheDocument();
+    await u.click(within(aviso).getByRole('button', { name: 'Entendido' }));
+    expect(await screen.findByText('1 captura leída')).toBeInTheDocument();
+  });
+
+  it('rechaza una captura que ya respalda un pago registrado', async () => {
+    montar({ lectura: () => json(409, { codigo: 'VOUCHER_DUPLICADO', mensaje: 'Esta captura ya respalda el pago CP-000045.' }) });
+    const u = userEvent.setup();
+    await adjuntar(u);
+    expect(await screen.findByText('Esta captura ya respalda el pago CP-000045.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Quitar yape.png' })).not.toBeInTheDocument();
+  });
+
+  it('muestra la pantalla de proceso al verificar y al asociar, y la retira al terminar', async () => {
+    montar();
+    const u = userEvent.setup();
+    await adjuntar(u, 'uno.png', 'dos.png');
+    await screen.findByText('2 capturas leídas');
+    await u.click(await botonVerificar());
+    expect(await screen.findByRole('dialog', { name: 'Verificando con NotiPagos' })).toBeInTheDocument();
+    await u.click(await screen.findByRole('button', { name: 'Asociar pago' }, { timeout: 3000 }));
+    expect(screen.queryByRole('dialog', { name: 'Verificando con NotiPagos' })).not.toBeInTheDocument();
+    await u.click(await screen.findByRole('button', { name: 'Sí, asociar pago' }));
+    expect(await screen.findByRole('dialog', { name: 'Asociando el pago' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Pago asociado' }, { timeout: 3000 })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Asociando el pago' })).not.toBeInTheDocument();
   });
 
   it('las capturas se borran al cambiar de sesión', () => {

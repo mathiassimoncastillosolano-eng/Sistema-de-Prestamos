@@ -82,7 +82,7 @@ public class LectorVoucherOpenAI {
     public LecturaVoucher leer(byte[] contenido, String tipo) {
         if (llave.isEmpty() || modelo.isEmpty()) {
             throw new PrestamoException(Codigo.LECTURA_NO_CONFIGURADA,
-                    "La lectura con IA no está configurada: define OPENAI_API_KEY y OPENAI_MODEL en el servidor.");
+                    "La lectura inteligente no está configurada: define OPENAI_API_KEY y OPENAI_MODEL en el servidor.");
         }
         HttpResponse<String> r;
         try {
