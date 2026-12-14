@@ -15,7 +15,7 @@ export function Pasos({ actual }: { actual: 0 | 1 | 2 | 3 | 4 }) {
               hecho ? 'bg-teal text-on-teal' : i === actual ? 'bg-teal-soft text-teal-ink ring-2 ring-teal/40' : 'bg-surface-2 text-ink-muted')}>
               {hecho ? <Check className="size-4" strokeWidth={3} /> : <Icono className="size-4" />}
             </span>
-            <span className={cn('whitespace-nowrap text-sm', i === actual ? 'font-semibold text-ink' : 'hidden text-ink-muted lg:block')}>{t}</span>
+            <span className={cn('whitespace-nowrap text-sm', i === actual ? 'font-semibold text-ink' : 'hidden text-ink-muted xl:block')}>{t}</span>
             {i < PASOS.length - 1 && <span aria-hidden className="h-0.5 min-w-3 flex-1 overflow-hidden rounded bg-line"><span className={cn('block h-full bg-teal transition-[width] duration-500', i < actual ? 'w-full' : 'w-0')} /></span>}
           </li>
         );
