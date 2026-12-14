@@ -1,27 +1,31 @@
 /* =========================================================
    COMPROBANTE DE PAGO. El PDF se dibuja SIEMPRE desde el JSON inmutable que guardó el servidor al confirmar el pago:
-   reimprimir conserva número y datos originales. Es simulado si alguno de sus medios lo es (los comprobantes antiguos no
-   traen la marca y se tratan como simulados). Tiene el FORMATO de una boleta, pero es un documento interno: no es boleta,
-   factura ni comprobante electrónico (SUNAT), y no lleva serie SUNAT, hash ni QR tributario. No envía nada.
+   reimprimir conserva número y datos originales. No envía nada.
+   - Boleta (B001) o factura (F001): se dibuja con el formato SUNAT en pdf-comprobante-sunat.ts.
+   - Comprobante interno antiguo (CP-000007): se dibuja aquí, con su leyenda original.
    ========================================================= */
 import { BRAND } from './config';
 import { fecha } from './dates';
 import { money } from './format';
 import { montoEnLetras } from './numero-letras';
 
-const MARGEN = 15;
-const TINTA: [number, number, number] = [26, 32, 44];
-const APAGADO: [number, number, number] = [92, 102, 118];
-const LINEA: [number, number, number] = [214, 219, 227];
-const MARCA: [number, number, number] = [18, 54, 90];
-const FONDO: [number, number, number] = [236, 241, 245];
+export const MARGEN = 15;
+export const TINTA: [number, number, number] = [26, 32, 44];
+export const APAGADO: [number, number, number] = [92, 102, 118];
+export const LINEA: [number, number, number] = [214, 219, 227];
+export const MARCA: [number, number, number] = [18, 54, 90];
+export const FONDO: [number, number, number] = [236, 241, 245];
 const ALERTA: [number, number, number] = [143, 91, 10];
 
-const seguro = (t: string) => t.replace(/[‐-―−]/g, '-').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/ /g, ' ');
+/** Los PDF usan fuentes estándar (WinAnsi): se sustituyen los pocos caracteres fuera de Latin-1. */
+export const seguro = (t: string) => t.replace(/[‐-―−]/g, '-').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/ /g, ' ');
 
-interface Medio { medio: string; importeAplicado: number; importeEntregado: number; vuelto: number; referencia: string | null; procedencia?: string | null }
+export interface Medio { medio: string; importeAplicado: number; importeEntregado: number; vuelto: number; referencia: string | null; procedencia?: string | null }
 /** Pago de un voucher verificado en NotiPagos. `fechaHora`: «2026-12-13T09:58» (Lima). `medio`: app o banco con que pagó (comprobantes nuevos). */
 interface OperacionVoucher { fechaHora: string; monto: number; importeAplicado: number; numeroOperacion: string | null; remitente: string | null; medio?: string | null }
+/** Línea de una boleta o factura: los intereses van GRAVADOS (IGV incluido); la mora y el capital, INAFECTOS. */
+export interface LineaTributaria { descripcion: string; afectacion: 'GRAVADO' | 'INAFECTO'; valorVenta: number; igv: number; importe: number }
+export interface Tributos { opGravada: number; opInafecta: number; igv: number; tasaIgv: number; importeTotal: number }
 /** Voucher simulado de los comprobantes antiguos: datos declarados por el asesor. */
 interface VoucherDeclarado { archivo: string; titularOrigen: string; destinatario: string; fechaHoraOperacion: string | null; numeroOperacion: string; nota: string }
 interface Aplicacion {
@@ -29,23 +33,31 @@ interface Aplicacion {
   moraPendienteDespues: number; saldoCuotaDespues: number; pausaMoraHasta: string | null;
 }
 export interface DatosComprobante {
-  numero: string; leyenda: string; simulado?: boolean; emisor: { denominacion: string; ruc: string | null; domicilio: string | null };
-  cliente: { nombre: string; tipoDocumento: string; numeroDocumento: string };
+  /** BOLETA o FACTURA en los nuevos; COMPROBANTE_DE_PAGO(_SIMULADO) en los antiguos. */
+  tipo?: string; serie?: string; correlativo?: number;
+  /** Solo en los comprobantes internos antiguos. */
+  leyenda?: string;
+  numero: string; simulado?: boolean; emisor: { denominacion: string; ruc: string | null; domicilio: string | null };
+  cliente: { nombre: string; tipoDocumento: string; numeroDocumento: string; domicilio?: string | null };
   prestamo: { codigo: string; fechaPrestamo: string };
   agencia: string; trabajador: string; origen: string; fechaEfectiva: string; registradoEn: string;
   medios: Medio[]; aplicaciones: Aplicacion[];
   totales: { aplicado: number; aMora: number; aCuota: number; efectivoEntregado: number; vuelto: number; deudaAntes: number; saldoPendiente: number };
   voucher?: VoucherDeclarado | { operaciones: OperacionVoucher[]; nota: string };
+  /** Solo en boletas y facturas. */
+  detalle?: LineaTributaria[]; tributos?: Tributos;
 }
 
 export const leerComprobante = (json: string): DatosComprobante => JSON.parse(json) as DatosComprobante;
 export const nombreArchivoComprobante = (numero: string) => `${BRAND.archivo}-comprobante-${numero}.pdf`;
+/** ¿Boleta o factura con formato SUNAT? (los antiguos CP-000007 no lo son). */
+export const esBoletaOFactura = (d: DatosComprobante) => d.tipo === 'BOLETA' || d.tipo === 'FACTURA';
 
 const NOMBRE_MEDIO: Record<string, string> = { EFECTIVO: 'Efectivo', YAPE: 'Yape (simulado)', TRANSFERENCIA: 'Transferencia (simulada)', TARJETA: 'Tarjeta (POS)', MERCADOPAGO: 'Mercado Pago' };
 const VERIFICADO: Record<string, string> = { YAPE: 'Yape (verificado en NotiPagos)', TRANSFERENCIA: 'Transferencia (verificada en NotiPagos)' };
-const nombreMedio = (m: Medio) => (m.procedencia === 'NOTIPAGOS' && VERIFICADO[m.medio]) || NOMBRE_MEDIO[m.medio] || m.medio;
+export const nombreMedio = (m: Medio) => (m.procedencia === 'NOTIPAGOS' && VERIFICADO[m.medio]) || NOMBRE_MEDIO[m.medio] || m.medio;
 /** «2026-12-08T02:10:00-05:00» → «08 dic 2026 · 02:10». */
-const fechaHora = (v: string) => `${fecha(v.slice(0, 10))} · ${v.slice(11, 16)} (Lima)`;
+export const fechaHora = (v: string) => `${fecha(v.slice(0, 10))} · ${v.slice(11, 16)} (Lima)`;
 
 /** Una línea del detalle: lo que se pagó, como en una boleta (cantidad, descripción e importe). */
 interface LineaDetalle { descripcion: string; importe: number }
@@ -58,11 +70,17 @@ export function lineasDetalle(d: DatosComprobante): LineaDetalle[] {
   ]);
 }
 
-/**
- * Comprobante con el FORMATO de una boleta peruana (emisor, recuadro con RUC y número, adquirente, detalle, total en
- * letras y forma de pago), pero declarado como documento INTERNO: no lleva serie SUNAT, hash ni QR tributario.
- */
+/** Boleta o factura con formato SUNAT; los comprobantes internos antiguos conservan su propio formato. */
 export async function crearComprobantePdf(d: DatosComprobante) {
+  if (esBoletaOFactura(d)) {
+    const { crearBoletaOFacturaPdf } = await import('./pdf-comprobante-sunat');
+    return crearBoletaOFacturaPdf(d);
+  }
+  return crearComprobanteInternoPdf(d);
+}
+
+/** Comprobante interno antiguo (CP-000007): recuadro con el número, detalle, total en letras y su leyenda original. */
+async function crearComprobanteInternoPdf(d: DatosComprobante) {
   const [{ jsPDF }, { default: autoTable }] = await Promise.all([import('jspdf'), import('jspdf-autotable')]);
   const doc = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
   const ancho = doc.internal.pageSize.getWidth();
@@ -204,7 +222,7 @@ export async function crearComprobantePdf(d: DatosComprobante) {
     const alto = doc.internal.pageSize.getHeight();
     doc.setDrawColor(...LINEA).setLineWidth(0.2).line(MARGEN, alto - 14, ancho - MARGEN, alto - 14);
     doc.setFont('helvetica', 'normal').setFontSize(7).setTextColor(...APAGADO);
-    doc.text(seguro(`${d.numero} · ${d.leyenda}`), MARGEN, alto - 10, { maxWidth: util - 18 });
+    doc.text(seguro(d.leyenda ? `${d.numero} · ${d.leyenda}` : d.numero), MARGEN, alto - 10, { maxWidth: util - 18 });
     doc.text(`Pagina ${i} de ${n}`, ancho - MARGEN, alto - 10, { align: 'right' });
   }
   return doc;
