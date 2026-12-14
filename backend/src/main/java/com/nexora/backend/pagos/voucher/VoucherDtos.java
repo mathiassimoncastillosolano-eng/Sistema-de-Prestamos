@@ -23,7 +23,10 @@ public final class VoucherDtos {
 
     /** Resultado de una captura. */
     public enum EstadoOperacion {
-        /** NotiPagos confirma la operación y no respalda ningún otro pago. */
+        /**
+         * Confirmada y no respalda ningún otro pago: NotiPagos la registra (Yape, Plin) o la constancia muestra un pago a la
+         * cuenta de la empresa (transferencia o depósito).
+         */
         VERIFICADA,
         /** NotiPagos no la encuentra (también si es de hace más de 24 horas: no se detalla el motivo). */
         NO_ENCONTRADA,
@@ -33,6 +36,8 @@ public final class VoucherDtos {
         REPETIDA,
         /** A la lectura le falta algo para consultar (monto, fecha, hora o, en un Yape, el código de seguridad). */
         DATOS_INCOMPLETOS,
+        /** El pago fue a otra persona: otro Yape o Plin, otra cuenta u otro beneficiario. */
+        DESTINO_INCORRECTO,
         /** La deuda ya queda cubierta con los pagos anteriores. */
         SOBRANTE,
         /** Sin código de seguridad, NotiPagos tiene varios pagos del mismo monto a esa hora y no se puede saber cuál es. */
@@ -44,12 +49,13 @@ public final class VoucherDtos {
     /**
      * @param medio     medio o app con que se pagó («Yape», «Plin», el banco…), o null si no se leyó
      * @param fechaHora yyyy-MM-ddTHH:mm (Lima) que figura en la captura, o null si no se leyó
-     * @param remitente nombre (a veces parcial) que informa NotiPagos; solo si se verificó
+     * @param remitente quien pagó: el que informa NotiPagos (a veces parcial) o el que muestra la constancia; solo si se verificó
      * @param importeAplicado parte del monto que se aplica a la deuda (solo si se verificó)
+     * @param verificacion NOTIPAGOS (Yape o Plin) o CONSTANCIA (transferencia o depósito a la cuenta BCP)
      */
     public record OperacionVerificada(int indice, EstadoOperacion estado, String mensaje, String medio, BigDecimal monto,
                                       String codigoSeguridad, String numeroOperacion, String fechaHora, String remitente,
-                                      BigDecimal importeAplicado) { }
+                                      BigDecimal importeAplicado, String verificacion) { }
 
     /**
      * @param cuotasCubiertas cuotas que cubre el abono, con fracción (1.5 = una cuota completa y media)

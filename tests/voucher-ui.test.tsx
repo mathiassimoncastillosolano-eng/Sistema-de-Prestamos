@@ -75,7 +75,7 @@ async function adjuntar(u: ReturnType<typeof userEvent.setup>, ...nombres: strin
   const entrada = await screen.findByLabelText('Capturas de pago');
   await u.upload(entrada, (nombres.length ? nombres : ['yape.png']).map((n) => png(n)));
 }
-const botonVerificar = () => screen.findByRole('button', { name: 'Verificar con NotiPagos' });
+const botonVerificar = () => screen.findByRole('button', { name: 'Verificar pagos' });
 
 describe('Pago con voucher', () => {
   beforeEach(() => { lecturasStore.usarSesion(null); });
@@ -111,7 +111,7 @@ describe('Pago con voucher', () => {
     await screen.findByText('2 capturas leídas');
     await u.click(await botonVerificar());
 
-    expect(await screen.findByText('2 pagos verificados en NotiPagos')).toBeInTheDocument();
+    expect(await screen.findByText('2 pagos verificados')).toBeInTheDocument();
     const verificacion = escrituras.find((e) => e.ruta === `${BASE}/verificacion`);
     expect((verificacion?.cuerpo as { sellos: string[] }).sellos.sort()).toEqual(['SELLO-1', 'SELLO-2']);
     expect(screen.getByText('Cubre 1.5 cuotas')).toBeInTheDocument();
@@ -284,13 +284,52 @@ describe('Pago con voucher', () => {
     await adjuntar(u, 'uno.png', 'dos.png');
     await screen.findByText('2 capturas leídas');
     await u.click(await botonVerificar());
-    expect(await screen.findByRole('dialog', { name: 'Verificando con NotiPagos' })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: 'Verificando los pagos' })).toBeInTheDocument();
     await u.click(await screen.findByRole('button', { name: 'Asociar pago' }, { timeout: 3000 }));
-    expect(screen.queryByRole('dialog', { name: 'Verificando con NotiPagos' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Verificando los pagos' })).not.toBeInTheDocument();
     await u.click(await screen.findByRole('button', { name: 'Sí, asociar pago' }));
     expect(await screen.findByRole('dialog', { name: 'Asociando el pago' })).toBeInTheDocument();
     expect(await screen.findByRole('region', { name: 'Pago asociado' }, { timeout: 3000 })).toBeInTheDocument();
     expect(screen.queryByRole('dialog', { name: 'Asociando el pago' })).not.toBeInTheDocument();
+  });
+
+  it('una transferencia a la cuenta BCP se valida con la constancia y otro destinatario se rechaza', async () => {
+    const TRANSFERENCIA: LecturaVoucherApi = {
+      ...LECTURA, tipoDocumento: 'Constancia de transferencia', medio: 'Transferencia interbancaria', origenEntidad: 'BBVA', codigoSeguridad: null,
+      destinatarioNombre: 'Lucas Leonardo Munoz Wong', destinatarioCuenta: '002-570-103703691055-03', destinoEntidad: 'BCP',
+      numeroOperacion: '00000004000000000', destinoTipo: 'CUENTA'
+    };
+    montar({
+      lectura: (n) => json(200, sellada({ ...TRANSFERENCIA, numeroOperacion: `0000000400000000${n}` }, `S-T${n}`)),
+      verificacion: () => json(200, {
+        ...VERIFICADA, lista: false, sello: null,
+        operaciones: [
+          { ...VERIFICADA.operaciones[1], indice: 0, medio: 'BBVA', verificacion: 'CONSTANCIA', codigoSeguridad: null, numeroOperacion: '00000004000000000',
+            mensaje: 'Constancia validada: el pago fue a la cuenta de la empresa y la operación no se usó antes.' },
+          { ...VERIFICADA.operaciones[0], indice: 1, estado: 'DESTINO_INCORRECTO', verificacion: null, importeAplicado: null,
+            mensaje: 'La cuenta de destino (191-12345678-0-12) no es la cuenta BCP ni la CCI de la empresa.' }
+        ]
+      })
+    });
+    const u = userEvent.setup();
+    await adjuntar(u, 'bbva.png', 'otra.png');
+    expect(await screen.findAllByText(/se valida con la constancia/)).not.toHaveLength(0);
+    expect(screen.queryByText(/Código/)).not.toBeInTheDocument();
+    await screen.findByText('2 capturas leídas');
+    await u.click(await botonVerificar());
+    expect(await screen.findByText('Constancia bancaria')).toBeInTheDocument();
+    expect(screen.getByText('Otro destinatario')).toBeInTheDocument();
+    expect(screen.getByText(/no es la cuenta BCP ni la CCI de la empresa/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Asociar pago' })).not.toBeInTheDocument();
+  });
+
+  it('permite tomar una foto del voucher impreso con la cámara', async () => {
+    montar();
+    const camara = await screen.findByLabelText('Foto del voucher');
+    expect(camara).toHaveAttribute('capture', 'environment');
+    expect(camara).toHaveAttribute('accept', 'image/*');
+    await userEvent.setup().upload(camara, png('foto.png'));
+    expect(await screen.findByRole('article', { name: 'Datos del voucher' })).toBeInTheDocument();
   });
 
   it('las capturas se borran al cambiar de sesión', () => {

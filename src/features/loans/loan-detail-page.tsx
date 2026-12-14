@@ -16,6 +16,7 @@ import { toast } from '@/components/ui/toast';
 import { fecha } from '@/lib/dates';
 import { money } from '@/lib/format';
 import { pagosApi, type PagoListadoApi } from '@/services/pagos-api';
+import { BotonMediosPago } from '@/features/pagos/boton-medios-pago';
 import { useDescargaComprobante } from '@/features/pagos/piezas';
 import { AvisoExtrajudicial, BadgeExtrajudicial, useExtrajudicial } from './extrajudicial';
 import { HistorialAdministrativo } from './historial-administrativo';
@@ -118,6 +119,7 @@ export default function LoanDetailPage() {
             <Button variant="primary" asChild><Link to={`/prestamos/${p.id}/cobro`}><ReceiptText className="size-4" />Registrar cobro</Link></Button>
             <Button asChild><Link to={`/prestamos/${p.id}/voucher`}><Smartphone className="size-4" />Pago con voucher</Link></Button>
           </>}
+          {p.estado !== 'Cancelado' && <BotonMediosPago prestamo={p} />}
           <Button onClick={() => void descargar(datosPdfRegistrado(p))} loading={generando}><FileDown className="size-4" />Descargar cronograma PDF</Button>
           <BotonesContrato id={p.id} acciones={acciones} />
           <Button onClick={() => setMensaje(true)}><MessageSquareText className="size-4" />Mensaje para el cliente</Button>

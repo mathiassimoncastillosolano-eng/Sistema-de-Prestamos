@@ -1,6 +1,6 @@
 import {
   ArrowLeft, Ban, BadgeCheck, CircleSlash, Copy, Download, FileWarning, HandCoins, Link2, PartyPopper, SearchX, ShieldCheck,
-  Trash2, UsersRound, WifiOff, type LucideIcon
+  Landmark, Trash2, UserX, UsersRound, WifiOff, type LucideIcon
 } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -17,7 +17,8 @@ import type {
 import { TablaAplicacion, useDescargaComprobante } from './piezas';
 
 /*
- * Pasos 3 y 4 del pago con voucher: verificación en NotiPagos y asociación. Todo importe sale del servidor; aquí solo se muestra.
+ * Pasos 3 y 4 del pago con voucher: verificación (Yape y Plin en NotiPagos; transferencias y depósitos a la cuenta BCP con la
+ * constancia) y asociación. Todo importe sale del servidor; aquí solo se muestra.
  */
 
 const ESTADOS: Record<EstadoOperacionVoucher, { t: string; i: LucideIcon; tono: 'ok' | 'mal' | 'aviso' }> = {
@@ -26,6 +27,7 @@ const ESTADOS: Record<EstadoOperacionVoucher, { t: string; i: LucideIcon; tono: 
   YA_UTILIZADA: { t: 'Ya utilizada', i: Ban, tono: 'mal' },
   REPETIDA: { t: 'Repetida', i: Copy, tono: 'aviso' },
   DATOS_INCOMPLETOS: { t: 'Datos incompletos', i: FileWarning, tono: 'aviso' },
+  DESTINO_INCORRECTO: { t: 'Otro destinatario', i: UserX, tono: 'mal' },
   SOBRANTE: { t: 'No hace falta', i: CircleSlash, tono: 'aviso' },
   AMBIGUA: { t: 'Varias coincidencias', i: UsersRound, tono: 'aviso' },
   SIN_RESPUESTA: { t: 'Sin respuesta', i: WifiOff, tono: 'aviso' }
@@ -54,11 +56,11 @@ export function BarraVerificacion({ cantidad, total, bloqueo, verificando, alVer
         <div className="min-w-0 flex-1">
           <p className="text-xs uppercase tracking-wider text-[#b9c9dc]">{cantidad === 1 ? '1 captura leída' : `${cantidad} capturas leídas`}</p>
           <p className="num text-xl font-bold tracking-tight"><AnimatedNumber value={total} format={(n) => money(n)} /></p>
-          <p className="text-xs text-[#b9c9dc]">{bloqueo ?? 'Se buscan en NotiPagos por monto, código de seguridad, fecha y hora (±2 min). No se registra nada todavía.'}</p>
+          <p className="text-xs text-[#b9c9dc]">{bloqueo ?? 'Yape y Plin se confirman en NotiPagos; las transferencias y depósitos a la cuenta BCP, con la constancia. No se registra nada todavía.'}</p>
         </div>
         <Button size="lg" loading={verificando} disabled={!!bloqueo} onClick={alVerificar}
           className="bg-[#2fe0c8] font-semibold text-[#0b1830] shadow-pop hover:bg-[#51d6c5] disabled:opacity-60">
-          <ShieldCheck className="size-4" aria-hidden />Verificar con NotiPagos
+          <ShieldCheck className="size-4" aria-hidden />Verificar pagos
         </Button>
       </div>
       {verificando && <div aria-hidden className="voucher-barra h-1 bg-white/10" />}
@@ -83,6 +85,11 @@ function Operacion({ o, lectura, alQuitar }: { o: OperacionVerificadaApi; lectur
           <div className="flex flex-wrap items-center gap-2">
             <p className="num text-base font-bold text-ink">{o.monto === null ? 'Monto ilegible' : money(o.monto)}</p>
             {o.medio && <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs font-semibold text-ink-muted">{o.medio}</span>}
+            {o.verificacion && (o.estado === 'VERIFICADA' || o.estado === 'SOBRANTE') && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-info-soft px-2 py-0.5 text-xs font-semibold text-info-ink">
+                {o.verificacion === 'CONSTANCIA' ? <><Landmark className="size-3" aria-hidden />Constancia bancaria</> : <><ShieldCheck className="size-3" aria-hidden />NotiPagos</>}
+              </span>
+            )}
             <span className={cn('inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold', TONO[e.tono])}>{e.t}</span>
           </div>
           <p className="num text-xs text-ink-muted">{momento(o.fechaHora)}{o.codigoSeguridad ? ` · código ${o.codigoSeguridad}` : o.numeroOperacion && ` · op. ${o.numeroOperacion}`}{o.remitente && ` · de ${o.remitente}`}</p>
@@ -171,7 +178,7 @@ export function ResultadoVerificacion({ v, lecturas, asociando, alQuitar, alVolv
         </span>
         <div className="min-w-0 flex-1">
           <h2 className={cn('text-base font-bold tracking-tight', v.lista ? 'text-success-ink' : 'text-warning-ink')}>
-            {v.lista ? (v.operaciones.length === 1 ? 'Pago verificado en NotiPagos' : `${v.operaciones.length} pagos verificados en NotiPagos`) : `${pendientes} de ${v.operaciones.length} capturas por revisar`}
+            {v.lista ? (v.operaciones.length === 1 ? 'Pago verificado' : `${v.operaciones.length} pagos verificados`) : `${pendientes} de ${v.operaciones.length} capturas por revisar`}
           </h2>
           <p className={cn('text-sm', v.lista ? 'text-success-ink' : 'text-warning-ink')}>
             {v.lista ? 'Revisa el cálculo y asocia el pago. Hasta entonces no se registra nada.' : 'Quita las capturas marcadas y verifica otra vez. No se registró nada.'}
