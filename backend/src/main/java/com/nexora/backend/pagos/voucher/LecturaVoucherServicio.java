@@ -14,6 +14,7 @@ import com.nexora.backend.prestamos.servicios.EstadoClienteServicio;
 import com.nexora.backend.prestamos.servicios.PrestamoConsultaServicio;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.ZoneId;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
 
@@ -27,6 +28,7 @@ public class LecturaVoucherServicio {
 
     /** Tiempo para verificar una captura después de leerla. */
     static final Duration VIGENCIA = Duration.ofMinutes(30);
+    private static final ZoneId LIMA = ZoneId.of("America/Lima");
 
     private final PagoRepositorio pagosRepo;
     private final PrestamoConsultaServicio consultas;
@@ -60,9 +62,22 @@ public class LecturaVoucherServicio {
             throw repetida("Esta captura ya respalda el pago " + comprobante + ": no se puede usar otra vez.");
         });
         LecturaVoucher lectura = lector.leer(contenido, tipo);
+        exigirOperacionNueva(lectura);
         String sello = firma.sellar(new Sellos.Lectura(Sellos.LECTURA, reloj.millis() + VIGENCIA.toMillis(), prestamoId, asesor.getId(),
                 huella, lectura));
         return new LecturaSellada(lectura, huella, RevisionLectura.faltantes(lectura), sello);
+    }
+
+    /** Otra foto o copia del mismo Yape: coinciden monto, código de seguridad, fecha y hora. */
+    private void exigirOperacionNueva(LecturaVoucher l) {
+        if (!RevisionLectura.faltantes(l).isEmpty()) {
+            return;
+        }
+        operaciones.usoExistente(null, null, RevisionLectura.monto(l), RevisionLectura.codigo(l),
+                RevisionLectura.fechaHora(l).atZone(LIMA).toOffsetDateTime(), null).ifPresent(comprobante -> {
+            throw repetida("Los datos de esta captura son los de un Yape que ya respalda el pago " + comprobante
+                    + ": es la misma evidencia.");
+        });
     }
 
     private static PrestamoException repetida(String mensaje) {
