@@ -1,4 +1,4 @@
-import { Download, FlaskConical, ReceiptText, ShieldCheck } from 'lucide-react';
+import { Download, ReceiptText, ShieldCheck } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
@@ -9,7 +9,7 @@ import { descargarComprobantePdf, leerComprobante } from '@/lib/pdf-comprobante'
 import { cn } from '@/lib/utils';
 import { pagosApi, type AplicacionVistaApi, type ComponenteApi, type PagoRegistradoApi } from '@/services/pagos-api';
 
-/** De dónde viene cada operación digital del cobro: Mercado Pago, el POS de la agencia o una simulación. */
+/** De dónde viene cada operación digital del cobro: Mercado Pago o el POS de la agencia. */
 export function EtiquetaProcedencia({ c }: { c: ComponenteApi }) {
   if (c.procedencia === 'MERCADOPAGO') {
     return <span className="inline-flex items-center gap-1 rounded-full border border-success/40 bg-success-soft px-2 py-0.5 text-xs font-medium text-success-ink"><ShieldCheck className="size-3" aria-hidden />Aprobado por Mercado Pago</span>;
@@ -17,17 +17,7 @@ export function EtiquetaProcedencia({ c }: { c: ComponenteApi }) {
   if (c.procedencia === 'POS') {
     return <span className="inline-flex items-center rounded-full border border-line px-2 py-0.5 text-xs font-medium text-ink-muted">POS de la agencia</span>;
   }
-  return <span className="inline-flex items-center rounded-full border border-warning/40 bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning-ink">Simulado</span>;
-}
-
-/** Aviso permanente de que ningún cobro es real. Siempre visible en los flujos de pago. */
-export function AvisoSimulacion({ className, children }: { className?: string; children?: ReactNode }) {
-  return (
-    <p role="note" className={cn('flex items-start gap-2 rounded-control border border-warning/40 bg-warning-soft px-3 py-2 text-sm text-warning-ink', className)}>
-      <FlaskConical className="mt-0.5 size-4 shrink-0" aria-hidden />
-      <span><b className="font-semibold">Simulación: no realiza un cobro real.</b> {children ?? 'No se mueve dinero ni se contacta a ningún banco; el saldo del préstamo sí se actualiza y queda guardado.'}</span>
-    </p>
-  );
+  return null;
 }
 
 /** Fila etiqueta/valor alineada: los importes comparten columna y se leen de un vistazo. */
@@ -106,7 +96,7 @@ export function PagoConfirmado({ r, prestamoId }: { r: PagoRegistradoApi; presta
             Se aplicaron <b className="num">{money(r.importeAplicado)}</b> con fecha efectiva {fecha(r.fechaEfectiva)}. Saldo pendiente del préstamo: <b className="num">{money(r.saldoPendiente)}</b>.
             {r.repetido && ' No se duplicó ningún cargo.'}
           </p>
-          <p className="mt-1 text-xs">Operación simulada: el comprobante lo indica y no es una boleta ni factura.</p>
+          <p className="mt-1 text-xs">El comprobante no es una boleta ni factura.</p>
           <div className="mt-4 flex flex-wrap gap-2">
             <Button variant="primary" loading={generando} onClick={() => void descargar(r.pagoId)}><Download className="size-4" aria-hidden />{fallo ? 'Regenerar comprobante PDF' : 'Descargar comprobante PDF'}</Button>
             <Button asChild><Link to={`/prestamos/${prestamoId}`}>Volver al préstamo</Link></Button>
@@ -114,35 +104,5 @@ export function PagoConfirmado({ r, prestamoId }: { r: PagoRegistradoApi; presta
         </div>
       </div>
     </section>
-  );
-}
-
-/** QR de DEMOSTRACIÓN: patrón decorativo derivado de la referencia ficticia. No codifica ningún destino de cobro. */
-export function QrDemo({ semilla }: { semilla: string }) {
-  const n = 21;
-  let h = 2166136261;
-  for (const ch of semilla) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
-  const celdas: boolean[] = [];
-  for (let i = 0; i < n * n; i++) {
-    h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
-    celdas.push((h & 1) === 1);
-  }
-  const buscador = (x: number, y: number) => (x < 7 && y < 7) || (x >= n - 7 && y < 7) || (x < 7 && y >= n - 7);
-  const marco = (x: number, y: number) => {
-    const lx = x < 7 ? x : x >= n - 7 ? x - (n - 7) : -1;
-    const ly = y < 7 ? y : y >= n - 7 ? y - (n - 7) : -1;
-    return lx === 0 || lx === 6 || ly === 0 || ly === 6 || (lx >= 2 && lx <= 4 && ly >= 2 && ly <= 4);
-  };
-  return (
-    <div className="relative w-32 shrink-0" role="img" aria-label="Código QR de demostración, sin destino de cobro real">
-      <svg viewBox={`0 0 ${n} ${n}`} className="w-full rounded-control border border-line bg-white p-1.5" shapeRendering="crispEdges">
-        {celdas.map((on, i) => {
-          const x = i % n, y = Math.floor(i / n);
-          const lleno = buscador(x, y) ? marco(x, y) : on;
-          return lleno ? <rect key={i} x={x} y={y} width="1" height="1" fill="#0b172a" /> : null;
-        })}
-      </svg>
-      <span className="absolute inset-x-0 top-1/2 -translate-y-1/2 bg-warning-soft/95 py-0.5 text-center text-[0.625rem] font-bold uppercase tracking-wider text-warning-ink">Demo · no cobra</span>
-    </div>
   );
 }
