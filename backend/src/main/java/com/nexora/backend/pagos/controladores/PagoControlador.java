@@ -1,24 +1,22 @@
 package com.nexora.backend.pagos.controladores;
 
 import com.nexora.backend.autenticacion.entidades.Perfil;
-import com.nexora.backend.pagos.lectura.LecturaVoucher;
-import com.nexora.backend.pagos.lectura.LecturaVoucherServicio;
 import com.nexora.backend.pagos.dto.PagoDtos.CobroRespuesta;
 import com.nexora.backend.pagos.dto.PagoDtos.ComprobanteRespuesta;
 import com.nexora.backend.pagos.dto.PagoDtos.PagoListado;
 import com.nexora.backend.pagos.dto.PagoDtos.PagoRegistrado;
 import com.nexora.backend.pagos.dto.PagoDtos.SolicitudComponente;
 import com.nexora.backend.pagos.dto.PagoDtos.SolicitudConfirmarCobro;
-import com.nexora.backend.pagos.dto.PagoDtos.SolicitudConfirmarVoucher;
-import com.nexora.backend.pagos.dto.PagoDtos.SolicitudVerificarYape;
-import com.nexora.backend.pagos.dto.PagoDtos.VerificacionYape;
-import com.nexora.backend.pagos.dto.PagoDtos.YapeReceptorVista;
 import com.nexora.backend.pagos.dto.PagoDtos.VistaPrevia;
-import com.nexora.backend.pagos.dto.PagoDtos.VoucherRespuesta;
 import com.nexora.backend.pagos.servicios.CobroServicio;
 import com.nexora.backend.pagos.servicios.PagoServicio;
-import com.nexora.backend.pagos.servicios.VoucherServicio;
-import com.nexora.backend.pagos.yape.VerificacionYapeServicio;
+import com.nexora.backend.pagos.voucher.LecturaVoucherServicio;
+import com.nexora.backend.pagos.voucher.PagoVoucherServicio;
+import com.nexora.backend.pagos.voucher.VoucherDtos.LecturaSellada;
+import com.nexora.backend.pagos.voucher.VoucherDtos.SolicitudAsociacion;
+import com.nexora.backend.pagos.voucher.VoucherDtos.SolicitudVerificacion;
+import com.nexora.backend.pagos.voucher.VoucherDtos.VerificacionRespuesta;
+import com.nexora.backend.pagos.voucher.VoucherDtos.VoucherAsociado;
 import com.nexora.backend.prestamos.excepciones.PrestamoException;
 import jakarta.servlet.http.HttpServletRequest;
 import java.io.IOException;
@@ -27,8 +25,6 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.springframework.core.io.Resource;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -43,7 +39,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 /**
- * Pagos SIMULADOS de préstamos: vista previa, cobro combinado, voucher y comprobantes. La autenticación y el CSRF los
+ * Pagos de préstamos: vista previa, cobro combinado, pago con voucher y comprobantes. La autenticación y el CSRF los
  * resuelve la cadena de seguridad; los permisos de escritura (asesor de la sucursal del préstamo) los aplican los servicios.
  */
 @RestController
@@ -54,16 +50,13 @@ public class PagoControlador {
 
     private final PagoServicio pagos;
     private final CobroServicio cobros;
-    private final VoucherServicio vouchers;
-    private final VerificacionYapeServicio yape;
+    private final PagoVoucherServicio vouchers;
     private final LecturaVoucherServicio lecturas;
 
-    public PagoControlador(PagoServicio pagos, CobroServicio cobros, VoucherServicio vouchers, VerificacionYapeServicio yape,
-                          LecturaVoucherServicio lecturas) {
+    public PagoControlador(PagoServicio pagos, CobroServicio cobros, PagoVoucherServicio vouchers, LecturaVoucherServicio lecturas) {
         this.pagos = pagos;
         this.cobros = cobros;
         this.vouchers = vouchers;
-        this.yape = yape;
         this.lecturas = lecturas;
     }
 
@@ -110,22 +103,6 @@ public class PagoControlador {
         return cobros.resolverComponente(perfilDe(request), cobroId, componenteId, cuerpo == null ? null : cuerpo.get("resultado"));
     }
 
-    /** Receptor, QR (demo o real) y modo de verificación Yape para el préstamo. Autorizado por agencia. */
-    @GetMapping("/prestamos/{id}/yape")
-    public YapeReceptorVista yapeReceptor(HttpServletRequest request, @PathVariable UUID id) {
-        return yape.receptor(perfilDe(request), id);
-    }
-
-    /**
-     * Verifica UN Yape con el monto realmente transferido y el código de 3 dígitos. Es POST (con CSRF): monto y código nunca
-     * viajan en una URL. Verificar NO aplica a la deuda; eso ocurre solo en /confirmar.
-     */
-    @PostMapping("/cobros/{cobroId}/yape/verificar")
-    public VerificacionYape verificarYape(HttpServletRequest request, @PathVariable UUID cobroId,
-                                          @RequestBody SolicitudVerificarYape solicitud) {
-        return yape.verificar(perfilDe(request), cobroId, solicitud);
-    }
-
     @PostMapping("/cobros/{cobroId}/cancelar")
     public CobroRespuesta cancelar(HttpServletRequest request, @PathVariable UUID cobroId) {
         return cobros.cancelar(perfilDe(request), cobroId);
@@ -137,53 +114,27 @@ public class PagoControlador {
         return cobros.confirmar(perfilDe(request), cobroId, solicitud);
     }
 
-    // ---- voucher
+    // ---- pago con voucher (Yape verificado en NotiPagos)
 
-    @PostMapping(path = "/prestamos/{id}/vouchers", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<VoucherRespuesta> subir(HttpServletRequest request, @PathVariable UUID id,
-                                                  @RequestPart("archivo") MultipartFile archivo) throws IOException {
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(vouchers.subir(perfilDe(request), id, archivo.getOriginalFilename(), archivo.getBytes()));
-    }
-
-    /** Lee el archivo con IA y devuelve sus datos. No guarda nada ni registra pagos. */
+    /** Lee una captura con IA y devuelve sus datos sellados. No guarda la imagen ni registra pagos. */
     @PostMapping(path = "/prestamos/{id}/vouchers/lectura", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public LecturaVoucher leer(HttpServletRequest request, @PathVariable UUID id,
+    public LecturaSellada leer(HttpServletRequest request, @PathVariable UUID id,
                                @RequestPart("archivo") MultipartFile archivo) throws IOException {
         return lecturas.leer(perfilDe(request), id, archivo.getBytes());
     }
 
-    @GetMapping("/prestamos/{id}/vouchers")
-    public List<VoucherRespuesta> vouchersDe(HttpServletRequest request, @PathVariable UUID id) {
-        return vouchers.deUnPrestamo(perfilDe(request), id);
+    /** Verifica las capturas leídas en NotiPagos y calcula cómo se aplicarían. No registra nada. */
+    @PostMapping("/prestamos/{id}/vouchers/verificacion")
+    public VerificacionRespuesta verificar(HttpServletRequest request, @PathVariable UUID id,
+                                           @RequestBody SolicitudVerificacion solicitud) {
+        return vouchers.verificar(perfilDe(request), id, solicitud);
     }
 
-    @GetMapping("/vouchers/{voucherId}")
-    public VoucherRespuesta voucher(HttpServletRequest request, @PathVariable UUID voucherId) {
-        return vouchers.obtener(perfilDe(request), voucherId);
-    }
-
-    @GetMapping("/vouchers/{voucherId}/archivo")
-    public ResponseEntity<Resource> archivo(HttpServletRequest request, @PathVariable UUID voucherId) {
-        Perfil perfil = perfilDe(request);
-        Resource recurso = vouchers.archivo(perfil, voucherId);
-        return ResponseEntity.ok()
-                .contentType(MediaType.parseMediaType(vouchers.contentType(perfil, voucherId)))
-                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"voucher\"")
-                .header("X-Content-Type-Options", "nosniff")
-                .header(HttpHeaders.CACHE_CONTROL, "private, no-store")
-                .body(recurso);
-    }
-
-    @PostMapping("/vouchers/{voucherId}/confirmar")
-    public PagoRegistrado confirmarVoucher(HttpServletRequest request, @PathVariable UUID voucherId,
-                                           @RequestBody SolicitudConfirmarVoucher solicitud) {
-        return vouchers.confirmar(perfilDe(request), voucherId, solicitud);
-    }
-
-    @PostMapping("/vouchers/{voucherId}/descartar")
-    public VoucherRespuesta descartar(HttpServletRequest request, @PathVariable UUID voucherId) {
-        return vouchers.descartar(perfilDe(request), voucherId);
+    /** Registra el pago con lo verificado (sello de la verificación). Idempotente por clave. */
+    @PostMapping("/prestamos/{id}/vouchers/asociacion")
+    public ResponseEntity<VoucherAsociado> asociar(HttpServletRequest request, @PathVariable UUID id,
+                                                   @RequestBody SolicitudAsociacion solicitud) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(vouchers.asociar(perfilDe(request), id, solicitud));
     }
 
     private static Perfil perfilDe(HttpServletRequest request) {

@@ -1,26 +1,44 @@
-# Guía del dueño: verificación de Yape con NotiPagos
+# Guía del dueño: pago con voucher verificado en NotiPagos
 
-Alcance: app privada de trabajadores. El cliente paga desde su Yape; el asesor ingresa monto y código de 3 dígitos y el backend consulta evidencia a NotiPagos. No es pasarela, no hay webhooks ni cron. La transferencia sigue simulada. No es conciliación bancaria certificada.
+Alcance: app privada de trabajadores. **NotiPagos se usa solo en el pago con voucher.** El cobro presencial con Yape
+abre el QR de Mercado Pago; la transferencia sigue igual.
 
-## Variables (backend/.env, nunca en el navegador)
-- YAPE_VERIFICATION_MODE = AUTO | SIMULADO | REAL (AUTO: sin config = simulado; config parcial = mal configurado; completa = real)
-- NOTIPAGOS_BASE_URL (https obligatorio), NOTIPAGOS_API_KEY (vacía en el repo), NOTIPAGOS_API_KEY_<REF> por receptor
-- NOTIPAGOS_LOOKBACK_MINUTES, NOTIPAGOS_CONNECT_TIMEOUT_MS, NOTIPAGOS_READ_TIMEOUT_MS, NOTIPAGOS_TIPO_YAPE (default yape, sin verificar con el proveedor)
-El modo es estable por proceso: cambiarlo exige reiniciar. No hay fallback automático a simulación.
+## Flujo
 
-## Migración
-`backend/sql/2026-12-09-yape-notipagos-evidencia-y-abonos.sql` (idempotente, aditiva). Aplicada en la base compartida. Política de mora vigente: PAUSA_MENSUAL_V1 (un abono que reduce la cuota pausa la mora hasta fin de mes). SIN_PAUSA_V2 queda desactivada con `vigente_desde = 2999-12-31` en `politicas_mora`.
+1. El asesor abre «Pago con voucher» en el préstamo y sube una o varias capturas de Yape (PNG, JPG o PDF, máx. 5 MB).
+2. La IA (OpenAI, desde el servidor) lee cada captura: monto, código de seguridad, fecha y hora, remitente y n.º de
+   operación. El servidor sella lo leído: el asesor no puede editarlo. Si algo se leyó mal, se sube otra captura.
+3. «Verificar con NotiPagos» busca cada operación por **monto, código de seguridad y fecha y hora (±2 minutos)** y
+   comprueba que no respalde ya otro pago. Un Yape de hace más de 24 horas se rechaza sin dar detalles.
+4. La pantalla muestra el total abonado, la deuda actual con mora (a la fecha del Yape más reciente), lo que se aplica
+   por cuota, las cuotas cubiertas (por ejemplo, 1.5), la deuda restante y el excedente a devolver.
+5. **Solo «Asociar pago» escribe en la base:** un pago (`pagos`, origen `VOUCHER`), un medio Yape por operación
+   (`pago_medios`, procedencia `NOTIPAGOS`) y una fila por operación en `voucher_operaciones`. Las imágenes no se
+   guardan: solo los datos leídos y la huella SHA-256 del archivo.
 
-## Puesta en marcha controlada
-1. Respaldar la BD y aplicar la migración. 2. Configurar receptor por agencia (teléfono/titular) y la referencia de llave. 3. Piloto con una agencia y montos pequeños. 4. Rollback: poner YAPE_VERIFICATION_MODE=SIMULADO y reiniciar; las tablas nuevas son aditivas.
+El mismo Yape no puede respaldar dos pagos: lo impiden los índices únicos de `voucher_operaciones` (id de NotiPagos,
+hash, monto + código + minuto, y huella de la captura) y de `pago_medios` (referencia).
 
-## Verificaciones externas pendientes antes de activar
-- Valor real del filtro `tipo` para Yape y zona horaria de `fecha_notif`.
-- Alcance de la llave por empresa/receptor y retención de evidencia del proveedor.
-- Job de purga de `yape_auditoria` > 180 días.
+## Variables en Render (nunca en el navegador)
 
-## Estado de pruebas (honesto)
-- Frontend: tsc limpio; vitest cobro/voucher/yape-abono pasan (no se corrió la suite completa tras los últimos cambios).
-- Adaptador HTTP contra servidor controlado: 68 aserciones OK con javac. JUnits añadidos en backend/src/test pero NO ejecutados (Maven bloqueado aquí).
-- SQL: garantías verificadas en PG16. Faltan pruebas de concurrencia sobre el servicio Spring real y compilar PagoControlador.
-- Pendiente: esqueletos de carga, mejoras de modo claro y revisión visual.
+| Variable | Uso |
+|---|---|
+| `NOTIPAGOS_API_KEY` | Llave de consulta de NotiPagos. Obligatoria para verificar. |
+| `NOTIPAGOS_EMPRESA_ID` | Opcional: solo si la llave abarca varias empresas. |
+| `NOTIPAGOS_BASE_URL`, `NOTIPAGOS_TIPO_YAPE`, `NOTIPAGOS_CONNECT_TIMEOUT_MS`, `NOTIPAGOS_READ_TIMEOUT_MS` | Opcionales; tienen valores por defecto. |
+| `OPENAI_API_KEY`, `OPENAI_MODEL` | Lectura de las capturas con IA. |
+
+Sin `NOTIPAGOS_API_KEY` la pantalla avisa que la verificación no está configurada (`NOTIPAGOS_NO_CONFIGURADO`).
+Ya no se usan `YAPE_VERIFICATION_MODE`, `NOTIPAGOS_API_KEY_<REF>`, `NOTIPAGOS_LOOKBACK_MINUTES` ni `VOUCHERS_DIR`.
+
+## Base de datos
+
+1. **Antes del despliegue:** `backend/sql/2026-12-14-voucher-operaciones-notipagos.sql` (crea `voucher_operaciones`
+   y permite medios Yape con procedencia `NOTIPAGOS`). Es aditivo y se puede ejecutar más de una vez.
+2. **Después del despliegue:** `backend/sql/2026-12-14-limpieza-notipagos-cobro.sql` (retira las tablas de evidencias
+   y receptores de Yape del cobro, los fixtures de simulación y la tabla `vouchers` antigua). Corre en una sola
+   transacción y conserva lo que todavía tenga datos que respaldar; al final muestra qué retiró y qué conservó.
+
+Ambos scripts se probaron sobre PostgreSQL con el esquema de las migraciones anteriores: re-ejecución, restricciones
+(código de 3 dígitos, aplicado ≤ monto, solo inserción, NotiPagos solo con Yape), duplicados y la salvaguarda de la
+limpieza con evidencias antiguas.

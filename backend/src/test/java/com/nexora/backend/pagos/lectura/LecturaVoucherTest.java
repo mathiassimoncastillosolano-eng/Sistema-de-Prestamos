@@ -4,30 +4,17 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexora.backend.autenticacion.entidades.Agencia;
-import com.nexora.backend.autenticacion.entidades.Perfil;
-import com.nexora.backend.pagos.repositorios.PagoRepositorio;
-import com.nexora.backend.pagos.repositorios.PagoRepositorio.PrestamoBase;
 import com.nexora.backend.prestamos.excepciones.PrestamoException;
 import com.nexora.backend.prestamos.excepciones.PrestamoException.Codigo;
-import com.nexora.backend.prestamos.servicios.PrestamoConsultaServicio;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.time.LocalDate;
 import java.util.Map;
-import java.util.Optional;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 
@@ -53,7 +40,7 @@ class LecturaVoucherTest {
         AtomicReference<String> autorizacion = new AtomicReference<>();
         byte[] salida = respuesta("""
                 {"esComprobante":true,"medio":"Yape","emisorNombre":"Ana Pérez","monto":150.50,"moneda":"PEN",
-                 "numeroOperacion":"00123","otrosDatos":[{"etiqueta":"Código de seguridad","valor":"123"}],"observaciones":[]}
+                 "numeroOperacion":"00123","codigoSeguridad":"071","otrosDatos":[{"etiqueta":"Código de seguridad","valor":"123"}],"observaciones":[]}
                 """).getBytes(StandardCharsets.UTF_8);
         HttpServer servidor = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         servidor.createContext("/", x -> {
@@ -69,6 +56,7 @@ class LecturaVoucherTest {
             LecturaVoucher l = lector(destino).leer(PNG, "image/png");
             assertEquals("Ana Pérez", l.emisorNombre());
             assertEquals("00123", l.numeroOperacion());
+            assertEquals("071", l.codigoSeguridad(), "el código conserva sus ceros");
             assertEquals("150.50", l.monto().setScale(2).toPlainString());
             assertEquals("123", l.otrosDatos().get(0).valor());
             assertNull(l.destinatarioNombre());
@@ -80,6 +68,10 @@ class LecturaVoucherTest {
         assertEquals("modelo-de-prueba", enviado.path("model").asText());
         assertEquals(false, enviado.path("store").asBoolean(true));
         assertTrue(enviado.path("input").path(0).path("content").path(1).path("image_url").asText().startsWith("data:image/png;base64,"));
+        var esquema = enviado.path("text").path("format").path("schema");
+        assertTrue(esquema.path("properties").has("codigoSeguridad"));
+        assertTrue(esquema.path("required").toString().contains("\"codigoSeguridad\""));
+        assertTrue(enviado.path("instructions").asText().contains("Código de seguridad"));
     }
 
     @Test
@@ -110,33 +102,5 @@ class LecturaVoucherTest {
         var l = lector(URI.create("http://127.0.0.1:1/"));
         assertThrows(PrestamoException.class, () -> l.interpretar(200, "{\"status\":\"incomplete\",\"output\":[]}"));
         assertThrows(PrestamoException.class, () -> l.interpretar(200, "no es json"));
-    }
-
-    @Test
-    void soloElAsesorDeLaSucursalYNuncaUnExtrajudicial() {
-        PagoRepositorio pagos = mock(PagoRepositorio.class);
-        PrestamoConsultaServicio consultas = mock(PrestamoConsultaServicio.class);
-        LectorVoucherOpenAI ia = mock(LectorVoucherOpenAI.class);
-        var servicio = new LecturaVoucherServicio(pagos, consultas, ia);
-        UUID agenciaId = UUID.randomUUID();
-        var prestamo = new PrestamoBase(UUID.randomUUID(), 1001, agenciaId, "Agencia", UUID.randomUUID(), "Vigente", LocalDate.of(2025, 1, 1));
-        when(pagos.prestamo(prestamo.id())).thenReturn(Optional.of(prestamo));
-        Agencia agencia = mock(Agencia.class);
-        when(agencia.getId()).thenReturn(agenciaId);
-        Perfil asesor = mock(Perfil.class);
-        when(asesor.getRol()).thenReturn("asesor");
-        when(asesor.getAgencia()).thenReturn(agencia);
-        Perfil gerencia = mock(Perfil.class);
-        when(gerencia.getRol()).thenReturn("gerencia");
-
-        assertEquals(Codigo.SIN_PERMISO,
-                assertThrows(PrestamoException.class, () -> servicio.leer(gerencia, prestamo.id(), PNG)).getCodigo());
-        when(consultas.estadoCliente(prestamo.clienteId())).thenReturn("EXTRAJUDICIAL");
-        assertEquals(Codigo.CLIENTE_EXTRAJUDICIAL,
-                assertThrows(PrestamoException.class, () -> servicio.leer(asesor, prestamo.id(), PNG)).getCodigo());
-        when(consultas.estadoCliente(prestamo.clienteId())).thenReturn("ACTIVO");
-        assertEquals(Codigo.VOUCHER_ARCHIVO_INVALIDO,
-                assertThrows(PrestamoException.class, () -> servicio.leer(asesor, prestamo.id(), "texto".getBytes())).getCodigo());
-        verify(ia, never()).leer(any(), any());
     }
 }

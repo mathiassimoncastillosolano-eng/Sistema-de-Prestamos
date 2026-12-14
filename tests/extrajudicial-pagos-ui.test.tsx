@@ -15,7 +15,7 @@ const DETALLE_EXTRAJUDICIAL = { ...DETALLE, estadoCliente: 'EXTRAJUDICIAL', situ
 const cobroConConfirmado = {
   id: COBRO_ID, prestamoId: DETALLE.id, estado: 'ABIERTO', pagoId: null,
   componentes: [{ id: 'k1', medio: 'TRANSFERENCIA', importe: 80, referencia: 'SIM-TRF-ABCD1234', estado: 'CONFIRMADO', creadoEn: '2026-10-18T10:00:00-05:00', resueltoEn: '2026-10-18T10:01:00-05:00', qrDemostracion: null, procedencia: 'SIMULADA', evidencia: null }],
-  totalConfirmado: 80, totalEnEspera: 0, simulado: true, aviso: 'Simulación', procedenciaGeneral: 'SIMULADA', modoVerificacion: 'SIMULADO'
+  totalConfirmado: 80, totalEnEspera: 0, simulado: true, aviso: 'Simulación', procedenciaGeneral: 'SIMULADA'
 };
 
 interface Escenario {
@@ -32,7 +32,6 @@ function montar({ detalle, abrirCobro, ruta }: Escenario) {
   const base = srv.handler;
   const confirmar = vi.fn();
   const subirVoucher = vi.fn();
-  const verificarYape = vi.fn();
   vi.stubGlobal('fetch', vi.fn(async (entrada: RequestInfo | URL, init?: RequestInit) => {
     const url = String(entrada);
     const metodo = (init?.method ?? 'GET').toUpperCase();
@@ -46,16 +45,14 @@ function montar({ detalle, abrirCobro, ruta }: Escenario) {
     if (url === `/api/prestamos/${DETALLE.id}/vouchers/lectura` && metodo === 'POST') { subirVoucher(); return json(409, RECHAZO_EXTRAJUDICIAL); }
     if (url.includes('/pagos/vista-previa')) return json(200, { fechaEfectiva: '2026-10-18', primeraCuotaConDeuda: 1, hastaCuota: 1, deudaTotal: 1209.5, deudaHastaCuota: 609.5, importe: 0, cuotas: [], aplicaciones: [], totalMora: 0, totalCuota: 0, deudaDespues: 1209.5 });
     if (url === `/api/prestamos/${DETALLE.id}/yape`) return json(200, { modo: 'SIMULADO', motivo: '', receptor: 'Receptor de demostración', titularConfigurado: null, qrReal: false, qrTexto: 'SIMULACION-NO-COBRA|X', puedeVerificar: true, aviso: 'QR de demostración: NO recibe dinero.' });
-    if (url === `/api/cobros/${COBRO_ID}/yape/verificar`) { verificarYape(); return json(409, RECHAZO_EXTRAJUDICIAL); }
     if (url.startsWith('/api/prestamos/') && url.endsWith('/pagos')) return json(200, []);
     return base(entrada, init);
   }));
   srv.abrirSesion(ASESORA);
   render(<App />);
-  return { confirmar, subirVoucher, verificarYape };
+  return { confirmar, subirVoucher };
 }
 
-const cobroSinConfirmar = { ...cobroConConfirmado, componentes: [], totalConfirmado: 0 };
 
 const avisoExtrajudicial = () => screen.findByRole('alert', { name: 'Cliente extrajudicial' });
 
@@ -89,34 +86,12 @@ describe('Cobro · cliente extrajudicial', () => {
   });
 });
 
-describe('Yape · cliente extrajudicial', () => {
-  it('si al verificar el servidor recalcula que ya es extrajudicial, la pantalla muestra el aviso y no un error del Yape', async () => {
-    // El cobro se abrió cuando aún era moroso; al verificar, el servidor ya lo considera extrajudicial.
-    let aperturas = 0;
-    const { verificarYape } = montar({
-      detalle: DETALLE, ruta: 'cobro',
-      abrirCobro: () => (++aperturas === 1 ? json(200, cobroSinConfirmar) : json(409, RECHAZO_EXTRAJUDICIAL))
-    });
-    const u = userEvent.setup();
-
-    await screen.findByLabelText(/Importe a pagar/);
-    await u.click(screen.getByRole('radio', { name: /Yape/ }));
-    await u.type(await screen.findByLabelText(/Monto transferido/), '50');
-    await u.type(screen.getByLabelText(/Código de seguridad de 3 dígitos/), '071');
-    await u.click(screen.getByRole('button', { name: /Verificar Yape/ }));
-
-    await waitFor(() => expect(verificarYape).toHaveBeenCalledTimes(1));
-    expect(await avisoExtrajudicial()).toBeInTheDocument();
-    expect(screen.queryByLabelText(/Importe a pagar/)).not.toBeInTheDocument();
-  });
-});
-
 describe('Voucher · cliente extrajudicial', () => {
   it('si el servidor rechaza el archivo por extrajudicial, muestra el aviso en lugar de un error del archivo', async () => {
     const { subirVoucher } = montar({ detalle: DETALLE, abrirCobro: () => json(409, RECHAZO_EXTRAJUDICIAL), ruta: 'voucher' });
     const u = userEvent.setup();
 
-    const entrada = await screen.findByLabelText('Archivo del voucher');
+    const entrada = await screen.findByLabelText('Capturas de Yape');
     await u.upload(entrada, new File([new Uint8Array([137, 80, 78, 71])], 'voucher.png', { type: 'image/png' }));
 
     await waitFor(() => expect(subirVoucher).toHaveBeenCalledTimes(1));

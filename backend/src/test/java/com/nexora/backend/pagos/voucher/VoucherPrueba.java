@@ -1,0 +1,49 @@
+package com.nexora.backend.pagos.voucher;
+
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import com.nexora.backend.autenticacion.entidades.Agencia;
+import com.nexora.backend.autenticacion.entidades.Perfil;
+import com.nexora.backend.pagos.lectura.LecturaVoucher;
+import com.nexora.backend.pagos.repositorios.PagoRepositorio.PrestamoBase;
+import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.UUID;
+
+/** Datos de prueba comunes del pago con voucher. Hora fija: 13/12/2026 10:00 en Lima. */
+final class VoucherPrueba {
+
+    static final Clock RELOJ = Clock.fixed(Instant.parse("2026-12-13T15:00:00Z"), ZoneOffset.UTC);
+    static final UUID AGENCIA = UUID.randomUUID();
+    static final PrestamoBase PRESTAMO = new PrestamoBase(UUID.randomUUID(), 1001, AGENCIA, "Agencia Sur", UUID.randomUUID(),
+            "Vigente", LocalDate.of(2026, 1, 5));
+
+    private VoucherPrueba() {
+    }
+
+    static Perfil perfil(String rol, UUID agenciaId) {
+        Agencia agencia = mock(Agencia.class);
+        when(agencia.getId()).thenReturn(agenciaId);
+        Perfil p = mock(Perfil.class);
+        when(p.getId()).thenReturn(UUID.randomUUID());
+        when(p.getRol()).thenReturn(rol);
+        when(p.getAgencia()).thenReturn(agencia);
+        return p;
+    }
+
+    static Perfil asesor() {
+        return perfil("asesor", AGENCIA);
+    }
+
+    /** Lectura de un Yape completo. */
+    static LecturaVoucher yape(String monto, String codigo, String fecha, String hora) {
+        return new LecturaVoucher(true, "Constancia de pago", "Yape", "Maria Lopez", null, "Yape", "Prestamos Castillo", null, "Yape",
+                "12345678", codigo, monto == null ? null : new BigDecimal(monto), "PEN", fecha, hora, "Exitoso", null, null, List.of(),
+                List.of());
+    }
+}

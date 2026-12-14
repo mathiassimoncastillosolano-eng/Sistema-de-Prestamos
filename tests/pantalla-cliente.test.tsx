@@ -16,7 +16,12 @@ describe('Pantalla del cliente', () => {
   it('al abrirse pide el estado y muestra el monto y cómo pagar; luego se pone en «pago recibido»', async () => {
     render(<PantallaClientePage />);
     expect(await screen.findByText('Hola, ANA TORRES')).toBeInTheDocument();
-    expect(screen.getByText(/Escanee el QR con Yape, Plin/)).toBeInTheDocument();
+    expect(screen.getByText(/Su asesor está generando el QR de pago/)).toBeInTheDocument();
+
+    estado = { ...base, qrTexto: 'https://www.mercadopago.com.pe/checkout/v1/redirect?pref_id=demo' };
+    act(() => emisor.enviar());
+    expect(await screen.findByText(/Escanee el QR con Yape. El monto ya está puesto/)).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Código QR de pago' })).toBeInTheDocument();
 
     estado = { ...base, medio: 'TARJETA' };
     act(() => emisor.enviar());

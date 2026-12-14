@@ -1,29 +1,68 @@
-/* Voucher: subir un archivo muestra los datos que leyó la IA, sin registrar pagos ni guardar nada en el navegador. */
-import { render, renderHook, screen } from '@testing-library/react';
+/*
+ * Pago con voucher: varias capturas de Yape se leen con IA, se verifican en NotiPagos y solo «Asociar pago» registra el pago.
+ * El servidor es falso: las respuestas imitan el contrato del backend.
+ */
+import { render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '@/app/App';
 import { lecturasStore, useLecturas } from '@/services/lecturas-store';
+import type { LecturaVoucherApi, VerificacionVoucherApi } from '@/services/pagos-api';
 import { ASESORA, DETALLE, crearServidor } from './helpers/fake-server';
 
 const json = (status: number, cuerpo: unknown) => new Response(JSON.stringify(cuerpo), { status, headers: { 'Content-Type': 'application/json' } });
-const LECTURA = {
+const LECTURA: LecturaVoucherApi = {
   esComprobante: true, tipoDocumento: 'Constancia de Yape', medio: 'Yape', emisorNombre: 'Ana Pérez', emisorCuenta: '*** *** 123', origenEntidad: 'Yape',
-  destinatarioNombre: 'Préstamos Castillo', destinatarioCuenta: null, destinoEntidad: 'BCP', numeroOperacion: '00123456', monto: 150.5, moneda: 'PEN',
-  fecha: '2026-10-17', hora: '15:30', estadoOperacion: 'Exitoso', concepto: null, comision: null,
-  otrosDatos: [{ etiqueta: 'Código de seguridad', valor: '987' }], observaciones: ['La hora se ve borrosa.']
+  destinatarioNombre: 'Préstamos Castillo', destinatarioCuenta: null, destinoEntidad: 'Yape', numeroOperacion: '00123456', codigoSeguridad: '071',
+  monto: 150.5, moneda: 'PEN', fecha: '2026-10-17', hora: '15:30', estadoOperacion: 'Exitoso', concepto: null, comision: null,
+  otrosDatos: [], observaciones: ['La hora se ve borrosa.']
 };
-const RUTA = `/api/prestamos/${DETALLE.id}/vouchers/lectura`;
+const sellada = (lectura: LecturaVoucherApi, sello: string, faltantes: string[] = []) => ({ lectura, huella: 'a'.repeat(64), faltantes, sello });
+const APLICACION = {
+  cuota: 1, vencimiento: '2026-09-10', moraPendienteAntes: 10, saldoCuotaAntes: 140.5, aMora: 10, aCuota: 140.5,
+  moraPendienteDespues: 0, saldoCuotaDespues: 0, pausaMoraHasta: null
+};
+const VERIFICADA: VerificacionVoucherApi = {
+  lista: true,
+  operaciones: [
+    { indice: 0, estado: 'VERIFICADA', mensaje: 'Operación confirmada en NotiPagos.', monto: 50, codigoSeguridad: '222', fechaHora: '2026-10-17T16:00', remitente: 'Ana P.', importeAplicado: 0.5 },
+    { indice: 1, estado: 'VERIFICADA', mensaje: 'Operación confirmada en NotiPagos.', monto: 150.5, codigoSeguridad: '071', fechaHora: '2026-10-17T15:30', remitente: 'Ana P.', importeAplicado: 150 }
+  ],
+  resumen: {
+    fechaEfectiva: '2026-10-17', totalAbonado: 200.5, deudaAntes: 150.5, importeAplicado: 150.5, excedente: 50, deudaDespues: 0,
+    totalMora: 10, totalCuota: 140.5, cuotasCubiertas: 1.5, cuotasSaldadas: 1, aplicaciones: [APLICACION]
+  },
+  sello: 'SELLO-ASOCIACION'
+};
+const ASOCIADO = {
+  pago: { pagoId: 'pago-1', numero: 45, comprobante: 'CP-000045', repetido: false, fechaEfectiva: '2026-10-17', importeAplicado: 150.5, saldoPendiente: 0 },
+  totalAbonado: 200.5, excedente: 50, operaciones: 2
+};
+const BASE = `/api/prestamos/${DETALLE.id}/vouchers`;
 
-function montar(respuesta: () => Response = () => json(200, LECTURA)) {
+interface Respuestas {
+  lectura?: (n: number) => Response;
+  verificacion?: () => Response;
+  asociacion?: () => Response;
+}
+
+function montar(r: Respuestas = {}) {
   window.location.hash = `#/prestamos/${DETALLE.id}/voucher`;
   const srv = crearServidor([ASESORA]);
   const base = srv.handler;
-  const escrituras: string[] = [];
+  const escrituras: { ruta: string; cuerpo: unknown }[] = [];
+  let lecturas = 0;
   vi.stubGlobal('fetch', vi.fn(async (entrada: RequestInfo | URL, init?: RequestInit) => {
     const ruta = String(entrada);
-    if ((init?.method ?? 'GET').toUpperCase() !== 'GET') escrituras.push(ruta);
-    if (ruta === RUTA) return respuesta();
+    if ((init?.method ?? 'GET').toUpperCase() !== 'GET') {
+      escrituras.push({ ruta, cuerpo: typeof init?.body === 'string' ? JSON.parse(init.body) : null });
+    }
+    if (ruta === `${BASE}/lectura`) {
+      lecturas += 1;
+      return r.lectura ? r.lectura(lecturas) : json(200, sellada(LECTURA, `SELLO-${lecturas}`));
+    }
+    if (ruta === `${BASE}/verificacion`) return r.verificacion ? r.verificacion() : json(200, VERIFICADA);
+    if (ruta === `${BASE}/asociacion`) return r.asociacion ? r.asociacion() : json(201, ASOCIADO);
     return base(entrada, init);
   }));
   srv.abrirSesion(ASESORA);
@@ -31,41 +70,126 @@ function montar(respuesta: () => Response = () => json(200, LECTURA)) {
   return { escrituras };
 }
 
-async function adjuntar(u: ReturnType<typeof userEvent.setup>, nombre = 'voucher.png') {
-  const entrada = await screen.findByLabelText('Archivo del voucher');
-  await u.upload(entrada, new File([new Uint8Array([137, 80, 78, 71])], nombre, { type: 'image/png' }));
+const png = (nombre: string) => new File([new Uint8Array([137, 80, 78, 71])], nombre, { type: 'image/png' });
+async function adjuntar(u: ReturnType<typeof userEvent.setup>, ...nombres: string[]) {
+  const entrada = await screen.findByLabelText('Capturas de Yape');
+  await u.upload(entrada, (nombres.length ? nombres : ['yape.png']).map(png));
 }
+const botonVerificar = () => screen.findByRole('button', { name: 'Verificar con NotiPagos' });
 
-describe('Lectura de voucher', () => {
+describe('Pago con voucher', () => {
   beforeEach(() => { lecturasStore.usarSesion(null); });
 
-  it('muestra los datos leídos y lo único que envía es el archivo a leer', async () => {
+  it('lee varias capturas a la vez, muestra el código de seguridad y leer no registra nada', async () => {
     const { escrituras } = montar();
     const u = userEvent.setup();
-    await adjuntar(u);
+    await adjuntar(u, 'uno.png', 'dos.png');
     expect(await screen.findByRole('article', { name: 'Datos del voucher' })).toBeInTheDocument();
-    for (const texto of ['Ana Pérez', 'Préstamos Castillo', '00123456', '987', 'La hora se ve borrosa.']) expect(screen.getByText(texto)).toBeInTheDocument();
-    expect(screen.getAllByText('No figura').length).toBe(3);
-    expect(screen.queryByRole('button', { name: /confirmar/i })).not.toBeInTheDocument();
-    expect(escrituras).toEqual([RUTA]);
-    expect(JSON.stringify({ ...localStorage })).not.toContain('Ana Pérez');
+    expect(screen.getByText('Código 071')).toBeInTheDocument();
+    for (const texto of ['Ana Pérez', '00123456', 'La hora se ve borrosa.']) expect(screen.getByText(texto)).toBeInTheDocument();
+    expect(await screen.findByText('2 capturas leídas')).toBeInTheDocument();
+    expect(await botonVerificar()).toBeEnabled();
+    expect(screen.queryByRole('button', { name: /asociar pago/i })).not.toBeInTheDocument();
+    expect(escrituras.map((e) => e.ruta)).toEqual([`${BASE}/lectura`, `${BASE}/lectura`]);
+    expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain('Ana Pérez');
   });
 
-  it('indica cuántos datos se encontraron y permite ampliar el original', async () => {
-    montar();
+  it('una captura que no se podrá verificar lo explica y no deja verificar', async () => {
+    montar({ lectura: () => json(200, sellada({ ...LECTURA, codigoSeguridad: null }, 'S', ['No se pudo leer el código de seguridad (3 dígitos).'])) });
     const u = userEvent.setup();
     await adjuntar(u);
-    expect(await screen.findByText('11 de 14 datos encontrados')).toBeInTheDocument();
-    await u.click(screen.getByRole('button', { name: 'Ampliar el voucher' }));
-    expect(await screen.findByRole('dialog', { name: 'Voucher original' })).toBeInTheDocument();
+    const alerta = await screen.findByRole('alert', { name: 'No se podrá verificar' });
+    expect(within(alerta).getByText('No se pudo leer el código de seguridad (3 dígitos).')).toBeInTheDocument();
+    expect(await botonVerificar()).toBeDisabled();
+    expect(screen.getByText('Quita las capturas que no se podrán verificar.')).toBeInTheDocument();
   });
 
-  it('conserva la lista al salir de la pantalla y permite quitar una lectura', async () => {
+  it('verifica en NotiPagos, muestra deuda, cuotas cubiertas y excedente, y solo «Asociar pago» registra', async () => {
+    const { escrituras } = montar();
+    const u = userEvent.setup();
+    await adjuntar(u, 'uno.png', 'dos.png');
+    await screen.findByText('2 capturas leídas');
+    await u.click(await botonVerificar());
+
+    expect(await screen.findByText('2 Yape verificados en NotiPagos')).toBeInTheDocument();
+    const verificacion = escrituras.find((e) => e.ruta === `${BASE}/verificacion`);
+    expect((verificacion?.cuerpo as { sellos: string[] }).sellos.sort()).toEqual(['SELLO-1', 'SELLO-2']);
+    expect(screen.getByText('Cubre 1.5 cuotas')).toBeInTheDocument();
+    expect(screen.getByText('1 cuota queda pagada por completo.')).toBeInTheDocument();
+    expect(screen.getByText(/superan la deuda: no se aplican y se devuelven al cliente/)).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'Aplicación del abono por cuota' })).toBeInTheDocument();
+    expect(escrituras.some((e) => e.ruta === `${BASE}/asociacion`)).toBe(false);
+
+    await u.click(screen.getByRole('button', { name: 'Asociar pago' }));
+    const dialogo = await screen.findByRole('dialog', { name: '¿Asociar este pago al préstamo?' });
+    expect(within(dialogo).getByText('A devolver al cliente')).toBeInTheDocument();
+    await u.click(within(dialogo).getByRole('button', { name: 'Sí, asociar pago' }));
+
+    const exito = await screen.findByRole('region', { name: 'Pago asociado' });
+    expect(within(exito).getByText('CP-000045')).toBeInTheDocument();
+    expect(within(exito).getByText(/Devuelve al cliente/)).toBeInTheDocument();
+    const asociacion = escrituras.filter((e) => e.ruta === `${BASE}/asociacion`);
+    expect(asociacion).toHaveLength(1);
+    const cuerpo = asociacion[0]!.cuerpo as { sello: string; claveIdempotencia: string };
+    expect(cuerpo.sello).toBe('SELLO-ASOCIACION');
+    expect(cuerpo.claveIdempotencia.length).toBeGreaterThanOrEqual(8);
+    expect(screen.getByRole('button', { name: 'Descargar comprobante PDF' })).toBeInTheDocument();
+  });
+
+  it('si alguna captura no se verifica, explica por qué, no deja asociar y permite quitarla', async () => {
+    montar({
+      verificacion: () => json(200, {
+        lista: false,
+        operaciones: [
+          { indice: 0, estado: 'NO_ENCONTRADA', mensaje: 'NotiPagos no registra esta operación.', monto: 150.5, codigoSeguridad: '071', fechaHora: '2026-10-17T15:30', remitente: null, importeAplicado: null },
+          { indice: 1, estado: 'VERIFICADA', mensaje: 'Operación confirmada en NotiPagos.', monto: 150.5, codigoSeguridad: '071', fechaHora: '2026-10-17T15:30', remitente: 'Ana P.', importeAplicado: 150.5 }
+        ],
+        resumen: { ...VERIFICADA.resumen!, totalAbonado: 150.5, excedente: 0, cuotasCubiertas: 1 },
+        sello: null
+      })
+    });
+    const u = userEvent.setup();
+    await adjuntar(u, 'uno.png', 'dos.png');
+    await screen.findByText('2 capturas leídas');
+    await u.click(await botonVerificar());
+
+    expect(await screen.findByText('1 de 2 capturas por revisar')).toBeInTheDocument();
+    expect(screen.getByText('NotiPagos no registra esta operación.')).toBeInTheDocument();
+    expect(screen.getByText('No encontrada')).toBeInTheDocument();
+    expect(screen.getByText('Cubre 1 cuota')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Asociar pago' })).not.toBeInTheDocument();
+
+    await u.click(screen.getByRole('button', { name: 'Quitar captura' }));
+    expect(await screen.findByText('1 captura leída')).toBeInTheDocument();
+    expect(await botonVerificar()).toBeEnabled();
+  });
+
+  it('muestra el motivo cuando NotiPagos no está configurado', async () => {
+    montar({ verificacion: () => json(503, { codigo: 'NOTIPAGOS_NO_CONFIGURADO', mensaje: 'La verificación con NotiPagos no está configurada en el servidor. Avisa al administrador.' }) });
+    const u = userEvent.setup();
+    await adjuntar(u);
+    await u.click(await botonVerificar());
+    expect(await screen.findByText(/no está configurada en el servidor/)).toBeInTheDocument();
+  });
+
+  it('si la verificación venció al asociar, vuelve a las capturas para verificar otra vez', async () => {
+    montar({ asociacion: () => json(409, { codigo: 'VOUCHER_VERIFICACION_VENCIDA', mensaje: 'La deuda del préstamo cambió desde la verificación. Verifica otra vez.' }) });
+    const u = userEvent.setup();
+    await adjuntar(u, 'uno.png', 'dos.png');
+    await screen.findByText('2 capturas leídas');
+    await u.click(await botonVerificar());
+    await u.click(await screen.findByRole('button', { name: 'Asociar pago' }));
+    await u.click(await screen.findByRole('button', { name: 'Sí, asociar pago' }));
+    expect(await screen.findByText(/La deuda del préstamo cambió/)).toBeInTheDocument();
+    expect(await botonVerificar()).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Pago asociado' })).not.toBeInTheDocument();
+  });
+
+  it('conserva las capturas al salir de la pantalla y permite quitar una', async () => {
     montar();
     const u = userEvent.setup();
-    await adjuntar(u, 'primero.png');
+    await adjuntar(u, 'primero.png', 'segundo.png');
     await screen.findByRole('article', { name: 'Datos del voucher' });
-    await adjuntar(u, 'segundo.png');
     window.location.hash = '#/prestamos';
     await screen.findAllByText(/PR-/);
     window.location.hash = `#/prestamos/${DETALLE.id}/voucher`;
@@ -75,35 +199,36 @@ describe('Lectura de voucher', () => {
   });
 
   it('si la lectura falla explica el motivo y deja reintentar', async () => {
-    let fallos = 1;
-    montar(() => (fallos-- > 0 ? json(503, { codigo: 'LECTURA_NO_CONFIGURADA', mensaje: 'La lectura con IA no está configurada.' }) : json(200, LECTURA)));
+    montar({ lectura: (n) => (n === 1 ? json(503, { codigo: 'LECTURA_NO_CONFIGURADA', mensaje: 'La lectura con IA no está configurada.' }) : json(200, sellada(LECTURA, 'S'))) });
     const u = userEvent.setup();
     await adjuntar(u);
     expect(await screen.findByText('La lectura con IA no está configurada.')).toBeInTheDocument();
+    expect(await botonVerificar()).toBeDisabled();
     await u.click(screen.getByRole('button', { name: 'Reintentar' }));
     expect(await screen.findByText('Ana Pérez')).toBeInTheDocument();
   });
 
   it('avisa cuando el archivo no es un comprobante', async () => {
-    montar(() => json(200, { ...LECTURA, esComprobante: false, observaciones: ['Es una foto de un paisaje.'] }));
+    montar({ lectura: () => json(200, sellada({ ...LECTURA, esComprobante: false, observaciones: ['Es una foto de un paisaje.'] }, 'S', ['La imagen no parece una constancia de pago.'])) });
     const u = userEvent.setup();
     await adjuntar(u);
     expect(await screen.findByText('No parece un comprobante de pago')).toBeInTheDocument();
+    expect(await botonVerificar()).toBeDisabled();
   });
 
   it('formato no admitido: se explica y no se envía nada', async () => {
     const { escrituras } = montar();
     const u = userEvent.setup({ applyAccept: false });
-    const entrada = await screen.findByLabelText('Archivo del voucher');
+    const entrada = await screen.findByLabelText('Capturas de Yape');
     await u.upload(entrada, new File(['x'], 'nota.txt', { type: 'text/plain' }));
-    expect(await screen.findByText(/Formato no admitido/)).toBeInTheDocument();
-    expect(escrituras).toEqual([]);
+    expect(await screen.findByText(/nota\.txt: formato no admitido/)).toBeInTheDocument();
+    await waitFor(() => expect(escrituras).toEqual([]));
   });
 
-  it('las lecturas se borran al cambiar de sesión', () => {
+  it('las capturas se borran al cambiar de sesión', () => {
     vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})));
     lecturasStore.usarSesion('a');
-    const id = lecturasStore.leer(DETALLE.id, new File(['x'], 'v.png', { type: 'image/png' }));
+    const id = lecturasStore.leer(DETALLE.id, png('v.png'));
     lecturasStore.usarSesion('b');
     const { result } = renderHook(() => useLecturas());
     expect(result.current.find((l) => l.id === id)).toBeUndefined();

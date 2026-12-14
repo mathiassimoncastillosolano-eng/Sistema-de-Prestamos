@@ -1,7 +1,7 @@
 import { PrestamoApiError, type CodigoPrestamo } from './prestamos-api';
 
 /*
- * CLIENTE DE LA API DE PAGOS (SIMULADOS) Y DE LECTURA DE VOUCHERS. Misma sesión por cookie y CSRF que prestamos-api.ts. Ningún importe se calcula
+ * CLIENTE DE LA API DE PAGOS Y DEL PAGO CON VOUCHER (lectura con IA, verificación en NotiPagos y asociación). Misma sesión por cookie y CSRF que prestamos-api.ts. Ningún importe se calcula
  * aquí: la vista previa de aplicación (mora → cuota, por cuota) la devuelve el servidor, y el navegador solo la muestra.
  */
 
@@ -19,30 +19,16 @@ export interface VistaPreviaApi {
 }
 
 export type EstadoComponente = 'EN_ESPERA' | 'CONFIRMADO' | 'CANCELADO' | 'FALLIDO';
-/** Datos mínimos de una evidencia verificada. fechaNotif NO es hora bancaria certificada; remitente puede ser parcial. */
-export interface EvidenciaApi {
-  modo: 'SIMULADO' | 'REAL'; remitente: string | null; receptor: string | null; fechaNotif: string | null;
-  recibidoProveedor: string | null; registradoLocal: string; estado: 'RESERVADA' | 'CONSUMIDA';
-}
-export type ModoVerificacion = 'SIMULADO' | 'REAL' | 'MAL_CONFIGURADO';
 export interface ComponenteApi {
   id: string; medio: 'YAPE' | 'TRANSFERENCIA' | 'TARJETA' | 'MERCADOPAGO'; importe: number; referencia: string; estado: EstadoComponente;
   creadoEn: string; resueltoEn: string | null; qrDemostracion: string | null;
   /** Procedencia propia del componente (nunca heredada del cobro). */
-  procedencia?: 'SIMULADA' | 'NOTIPAGOS' | 'POS' | 'MERCADOPAGO'; evidencia?: EvidenciaApi | null;
+  procedencia?: 'SIMULADA' | 'POS' | 'MERCADOPAGO';
 }
 export interface CobroApi {
   id: string; prestamoId: string; estado: 'ABIERTO' | 'CONFIRMADO' | 'CANCELADO'; pagoId: string | null;
   componentes: ComponenteApi[]; totalConfirmado: number; totalEnEspera: number; simulado: boolean; aviso: string;
-  procedenciaGeneral?: 'REAL' | 'SIMULADA' | 'MIXTA' | 'SIN_DIGITAL'; modoVerificacion?: ModoVerificacion;
-}
-export interface YapeReceptorApi {
-  modo: ModoVerificacion; motivo: string; receptor: string | null; titularConfigurado: string | null; qrReal: boolean;
-  qrTexto: string | null; puedeVerificar: boolean; aviso: string;
-}
-export type ResultadoVerificacion = 'VERIFICADO' | 'NO_ENCONTRADO' | 'VARIOS' | 'RECEPTOR_NO_AUTORIZADO' | 'YA_UTILIZADO' | 'EN_CURSO' | 'ERROR';
-export interface VerificacionYapeApi {
-  resultado: ResultadoVerificacion; codigo: string; mensaje: string; esperaSegundos: number | null; cobro: CobroApi;
+  procedenciaGeneral?: 'REAL' | 'SIMULADA' | 'MIXTA' | 'SIN_DIGITAL';
 }
 export interface PagoRegistradoApi {
   pagoId: string; numero: number; comprobante: string; repetido: boolean; fechaEfectiva: string; importeAplicado: number; saldoPendiente: number;
@@ -54,15 +40,39 @@ export interface PagoListadoApi {
 export interface ComprobanteApi {
   id: string; numero: string; pagoId: string; prestamoId: string; plantilla: string; huella: string; generadoEn: string; datos: string;
 }
-/** Lo que la IA rescató de un voucher. `null` = no figura en el documento. No se guarda ni registra ningún pago. */
+/** Lo que la IA rescató de una captura. `null` = no figura en el documento. */
 export interface LecturaVoucherApi {
   esComprobante: boolean; tipoDocumento: string | null; medio: string | null;
   emisorNombre: string | null; emisorCuenta: string | null; origenEntidad: string | null;
   destinatarioNombre: string | null; destinatarioCuenta: string | null; destinoEntidad: string | null;
-  numeroOperacion: string | null; monto: number | null; moneda: string | null; fecha: string | null; hora: string | null;
+  numeroOperacion: string | null;
+  /** Código de seguridad de 3 dígitos del Yape (con sus ceros). */
+  codigoSeguridad: string | null;
+  monto: number | null; moneda: string | null; fecha: string | null; hora: string | null;
   estadoOperacion: string | null; concepto: string | null; comision: string | null;
   otrosDatos: { etiqueta: string; valor: string }[]; observaciones: string[];
 }
+/**
+ * Lectura sellada por el servidor: el navegador la devuelve tal cual para verificarla (no puede cambiar el monto ni los datos).
+ * `faltantes`: lo que impedirá verificarla (vacío si nada). `huella`: SHA-256 de la captura; la imagen no se guarda.
+ */
+export interface LecturaSelladaApi { lectura: LecturaVoucherApi; huella: string; faltantes: string[]; sello: string }
+
+export type EstadoOperacionVoucher = 'VERIFICADA' | 'NO_ENCONTRADA' | 'YA_UTILIZADA' | 'REPETIDA' | 'DATOS_INCOMPLETOS' | 'SOBRANTE' | 'SIN_RESPUESTA';
+/** Resultado de una captura. `indice`: su posición en la lista enviada. `fechaHora`: «2026-12-13T09:58» (Lima). */
+export interface OperacionVerificadaApi {
+  indice: number; estado: EstadoOperacionVoucher; mensaje: string; monto: number | null; codigoSeguridad: string | null;
+  fechaHora: string | null; remitente: string | null; importeAplicado: number | null;
+}
+/** Cálculo con las capturas verificadas. `cuotasCubiertas` admite fracción (1.5 = una cuota y media). */
+export interface ResumenVoucherApi {
+  fechaEfectiva: string; totalAbonado: number; deudaAntes: number; importeAplicado: number; excedente: number; deudaDespues: number;
+  totalMora: number; totalCuota: number; cuotasCubiertas: number; cuotasSaldadas: number; aplicaciones: AplicacionVistaApi[];
+}
+/** `lista`: todas verificadas; solo entonces llega `sello` para asociar el pago. */
+export interface VerificacionVoucherApi { lista: boolean; operaciones: OperacionVerificadaApi[]; resumen: ResumenVoucherApi | null; sello: string | null }
+export interface VoucherAsociadoApi { pago: PagoRegistradoApi; totalAbonado: number; excedente: number; operaciones: number }
+
 export interface ConfirmarCobroApi {
   claveIdempotencia: string; hastaCuota?: number; importe: number; efectivoAplicado: number; efectivoEntregado: number; observaciones?: string;
   /** true = «Registrar abono recibido»: cancela lo que sigue en espera y cierra con lo confirmado. */
@@ -108,8 +118,8 @@ async function llamar<T>(ruta: string, init: { method: 'GET' | 'POST'; body?: un
   try {
     const j = (await r.json()) as { codigo?: string; mensaje?: string; detalle?: unknown };
     if (j.codigo) codigo = j.codigo as CodigoPrestamo;
-    // Los errores de lectura con IA llegan como 502/503 pero su mensaje está redactado para el usuario.
-    if ((r.status < 500 || codigo.startsWith('LECTURA_')) && j.mensaje) mensaje = j.mensaje;
+    // Los errores de lectura con IA y de NotiPagos llegan como 502/503 pero su mensaje está redactado para el usuario.
+    if ((r.status < 500 || codigo.startsWith('LECTURA_') || codigo.startsWith('NOTIPAGOS_')) && j.mensaje) mensaje = j.mensaje;
     detalle = j.detalle ?? null;
   } catch { /* cuerpo no JSON */ }
   throw new PrestamoApiError(codigo, mensaje, r.status, detalle);
@@ -131,7 +141,7 @@ export const pagosApi = {
 
   abrirCobro: (prestamoId: string) => llamar<CobroApi>(`/prestamos/${e(prestamoId)}/cobros`, { method: 'POST', body: {} }),
   /** numeroOperacion: solo para TARJETA, el número que imprime el POS en el voucher. */
-  agregarComponente: (cobroId: string, medio: 'YAPE' | 'TRANSFERENCIA' | 'TARJETA', importe: number, numeroOperacion?: string) =>
+  agregarComponente: (cobroId: string, medio: 'TRANSFERENCIA' | 'TARJETA', importe: number, numeroOperacion?: string) =>
     llamar<CobroApi>(`/cobros/${e(cobroId)}/componentes`, { method: 'POST', body: { medio, importe, numeroOperacion } }),
   /** Link de pago de Mercado Pago por un monto fijo; el frontend lo muestra como QR. */
   crearLinkMercadoPago: (cobroId: string, monto: number) =>
@@ -140,19 +150,20 @@ export const pagosApi = {
   revisarMercadoPago: (cobroId: string) => llamar<CobroApi>(`/cobros/${e(cobroId)}/mercadopago/revisar`, { method: 'POST', body: {} }),
   resolverComponente: (cobroId: string, componenteId: string, resultado: 'CONFIRMADO' | 'CANCELADO' | 'FALLIDO') =>
     llamar<CobroApi>(`/cobros/${e(cobroId)}/componentes/${e(componenteId)}/resolver`, { method: 'POST', body: { resultado } }),
-  /** Receptor/QR y modo de verificación Yape del préstamo (el servidor decide; el navegador solo lo muestra). */
-  yapeReceptor: (prestamoId: string) => llamar<YapeReceptorApi>(`/prestamos/${e(prestamoId)}/yape`, { method: 'GET' }),
-  /** Verifica UN Yape. POST con CSRF: monto y código nunca viajan en una URL. No aplica nada a la deuda. */
-  verificarYape: (cobroId: string, s: { monto: number; codigo: string; minutosAprox?: number }) =>
-    llamar<VerificacionYapeApi>(`/cobros/${e(cobroId)}/yape/verificar`, { method: 'POST', body: s }),
   cancelarCobro: (cobroId: string) => llamar<CobroApi>(`/cobros/${e(cobroId)}/cancelar`, { method: 'POST', body: {} }),
   confirmarCobro: (cobroId: string, s: ConfirmarCobroApi) => llamar<PagoRegistradoApi>(`/cobros/${e(cobroId)}/confirmar`, { method: 'POST', body: s }),
 
   leerVoucher(prestamoId: string, archivo: File) {
     const f = new FormData();
     f.append('archivo', archivo);
-    return llamar<LecturaVoucherApi>(`/prestamos/${e(prestamoId)}/vouchers/lectura`, { method: 'POST', formData: f });
-  }
+    return llamar<LecturaSelladaApi>(`/prestamos/${e(prestamoId)}/vouchers/lectura`, { method: 'POST', formData: f });
+  },
+  /** Busca cada captura en NotiPagos y calcula cómo se aplicaría. No registra nada. */
+  verificarVouchers: (prestamoId: string, sellos: string[]) =>
+    llamar<VerificacionVoucherApi>(`/prestamos/${e(prestamoId)}/vouchers/verificacion`, { method: 'POST', body: { sellos } }),
+  /** Registra el pago con lo verificado. Repetir con la misma clave devuelve el mismo pago. */
+  asociarVoucher: (prestamoId: string, sello: string, claveIdempotencia: string) =>
+    llamar<VoucherAsociadoApi>(`/prestamos/${e(prestamoId)}/vouchers/asociacion`, { method: 'POST', body: { sello, claveIdempotencia } })
 };
 
 /** Clave de idempotencia: la misma para todos los reintentos de UN cobro (se conserva mientras la pantalla siga abierta). */

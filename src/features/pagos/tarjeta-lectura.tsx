@@ -1,4 +1,4 @@
-import { ArrowRight, Check, Copy, ReceiptText, TriangleAlert } from 'lucide-react';
+import { ArrowRight, Copy, KeyRound, Lock, ReceiptText, TriangleAlert } from 'lucide-react';
 import { AnimatedNumber } from '@/components/data-display/animated-number';
 import { Button } from '@/components/ui/button';
 import { toast } from '@/components/ui/toast';
@@ -20,7 +20,7 @@ function filasDe(d: LecturaVoucherApi): { emisor: Fila[]; receptor: Fila[]; oper
   return {
     emisor: [['Nombre', d.emisorNombre], ['Cuenta o celular', d.emisorCuenta], ['Banco o billetera', d.origenEntidad]],
     receptor: [['Nombre', d.destinatarioNombre], ['Cuenta o celular', d.destinatarioCuenta], ['Banco o billetera', d.destinoEntidad]],
-    operacion: [['Número de operación', d.numeroOperacion], ['Fecha', dia(d.fecha)], ['Hora', d.hora], ['Medio', d.medio],
+    operacion: [['Código de seguridad', d.codigoSeguridad], ['Número de operación', d.numeroOperacion], ['Fecha', dia(d.fecha)], ['Hora', d.hora], ['Medio', d.medio],
       ['Estado que indica el documento', d.estadoOperacion], ['Concepto', d.concepto], ['Comisión', d.comision]]
   };
 }
@@ -97,7 +97,22 @@ function Completitud({ valores }: { valores: (string | number | null)[] }) {
   );
 }
 
-export function TarjetaLectura({ datos: d }: { datos: LecturaVoucherApi }) {
+/** Lo que impedirá verificar la captura en NotiPagos. */
+function Faltantes({ lista }: { lista: string[] }) {
+  if (!lista.length) return null;
+  return (
+    <div role="alert" aria-label="No se podrá verificar" className="flex items-start gap-3 rounded-control border border-danger/40 bg-danger-soft p-3.5 text-sm text-danger-ink">
+      <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+      <div>
+        <p className="font-semibold">Esta captura no se podrá verificar</p>
+        <ul className="mt-1 space-y-0.5">{lista.map((o) => <li key={o}>{o}</li>)}</ul>
+        <p className="mt-1.5">Quítala y sube una captura más nítida o completa.</p>
+      </div>
+    </div>
+  );
+}
+
+export function TarjetaLectura({ datos: d, faltantes = [] }: { datos: LecturaVoucherApi; faltantes?: string[] }) {
   if (!d.esComprobante) {
     return (
       <EstadoLectura tono="aviso" titulo="No parece un comprobante de pago">
@@ -121,12 +136,16 @@ export function TarjetaLectura({ datos: d }: { datos: LecturaVoucherApi }) {
         <p className="relative mt-5 text-xs uppercase tracking-wider text-[#b9c9dc]">Monto</p>
         <p className="relative text-5xl font-bold tracking-tight">{d.monto === null ? '—' : <AnimatedNumber value={d.monto} format={(n) => importe({ monto: n, moneda: d.moneda }) ?? ''} />}</p>
         <ul aria-label="Resumen" className="relative mt-4 flex flex-wrap gap-2">
+          {d.codigoSeguridad && (
+            <li className="num inline-flex items-center gap-1.5 rounded-full bg-[#2fe0c8] px-3 py-1 text-xs font-bold text-[#0b1830]"><KeyRound className="size-3.5" aria-hidden />Código {d.codigoSeguridad}</li>
+          )}
           {[d.medio, dia(d.fecha), d.hora].filter(Boolean).map((t, i) => (
             <li key={i} className="num rounded-full border border-white/15 bg-white/[0.08] px-3 py-1 text-xs font-medium text-[#e6eef8]">{t}</li>
           ))}
         </ul>
       </header>
       <div className="space-y-4 p-5 sm:p-6">
+        <Faltantes lista={faltantes} />
         <Completitud valores={[d.monto, ...[...f.emisor, ...f.receptor, ...f.operacion].map(([, v]) => v)]} />
         <div className="grid items-stretch gap-3 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
           <Parte titulo="Quién envía" filas={f.emisor} />
@@ -149,7 +168,7 @@ export function TarjetaLectura({ datos: d }: { datos: LecturaVoucherApi }) {
         )}
         <Avisos lista={d.observaciones} />
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
-          <p className="flex items-center gap-2 text-xs text-ink-muted"><Check className="size-4 text-teal-ink" aria-hidden />Revisa los datos contra el original antes de usarlos.</p>
+          <p className="flex items-center gap-2 text-xs text-ink-muted"><Lock className="size-4 text-teal-ink" aria-hidden />Los datos no se editan: si algo se leyó mal, sube otra captura.</p>
           <Button onClick={() => void copiar(comoTexto(d), 'Resumen')}><Copy className="size-4" aria-hidden />Copiar todo</Button>
         </div>
       </div>

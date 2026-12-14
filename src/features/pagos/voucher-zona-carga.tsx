@@ -5,13 +5,13 @@ import { cn } from '@/lib/utils';
 
 const FORMATOS = [{ i: FileImage, t: 'PNG' }, { i: FileImage, t: 'JPG' }, { i: FileText, t: 'PDF' }];
 
-/** Zona para soltar o elegir el voucher. Grande la primera vez; compacta cuando ya hay lecturas. */
-export function ZonaCarga({ compacta, alElegir }: { compacta: boolean; alElegir: (f: File | undefined) => void }) {
+/** Zona para soltar o elegir una o varias capturas. Grande la primera vez; compacta cuando ya hay lecturas. */
+export function ZonaCarga({ compacta, alElegir }: { compacta: boolean; alElegir: (archivos: File[]) => void }) {
   const [arrastrando, setArrastrando] = useState(false);
   const entrada = useRef<HTMLInputElement>(null);
-  const soltar = (e: DragEvent) => { e.preventDefault(); setArrastrando(false); alElegir(e.dataTransfer.files[0]); };
+  const soltar = (e: DragEvent) => { e.preventDefault(); setArrastrando(false); alElegir(Array.from(e.dataTransfer.files)); };
   return (
-    <section aria-label="Subir voucher" onDragOver={(e) => { e.preventDefault(); setArrastrando(true); }} onDragLeave={() => setArrastrando(false)} onDrop={soltar}
+    <section aria-label="Subir capturas de Yape" onDragOver={(e) => { e.preventDefault(); setArrastrando(true); }} onDragLeave={() => setArrastrando(false)} onDrop={soltar}
       className={cn('voucher-noche relative mb-5 animate-rise overflow-hidden rounded-panel text-white shadow-pop transition-transform duration-200', arrastrando && 'scale-[1.01]')}>
       <div className={cn('m-2 flex rounded-[calc(var(--radius-panel,1rem)-0.25rem)] border border-dashed transition-colors',
         compacta ? 'flex-wrap items-center justify-between gap-3 px-5 py-3.5' : 'flex-col items-center px-6 py-14 text-center',
@@ -24,13 +24,13 @@ export function ZonaCarga({ compacta, alElegir }: { compacta: boolean; alElegir:
           </span>
         )}
         <div>
-          <h2 className={cn('font-semibold tracking-tight', compacta ? 'text-base' : 'text-2xl')}>{arrastrando ? 'Suéltalo aquí' : compacta ? '¿Otro voucher?' : 'Arrastra el voucher del cliente'}</h2>
-          <p className="mt-1 text-sm text-[#b9c9dc]">Foto, captura o PDF de hasta 5 MB</p>
+          <h2 className={cn('font-semibold tracking-tight', compacta ? 'text-base' : 'text-2xl')}>{arrastrando ? 'Suéltalas aquí' : compacta ? '¿El cliente hizo otro Yape?' : 'Arrastra las capturas de Yape del cliente'}</h2>
+          <p className="mt-1 text-sm text-[#b9c9dc]">{compacta ? 'Agrega su captura: se suma al mismo pago' : 'Una o varias capturas · imagen o PDF de hasta 5 MB cada una'}</p>
         </div>
         <div className={cn('flex items-center gap-3', compacta ? '' : 'mt-6 flex-col')}>
-          <input ref={entrada} type="file" accept="image/png,image/jpeg,application/pdf" className="sr-only" aria-label="Archivo del voucher" onChange={(e) => { alElegir(e.target.files?.[0]); e.target.value = ''; }} />
+          <input ref={entrada} type="file" accept="image/png,image/jpeg,application/pdf" className="sr-only" multiple aria-label="Capturas de Yape" onChange={(e) => { alElegir(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
           <Button size="lg" className="bg-[#2fe0c8] font-semibold text-[#0b1830] shadow-pop hover:bg-[#51d6c5]" onClick={() => entrada.current?.click()}>
-            {compacta ? <Plus className="size-4" aria-hidden /> : <ScanLine className="size-4" aria-hidden />}Elegir archivo
+            {compacta ? <Plus className="size-4" aria-hidden /> : <ScanLine className="size-4" aria-hidden />}Elegir capturas
           </Button>
           {!compacta && (
             <ul aria-label="Formatos admitidos" className="flex gap-2">

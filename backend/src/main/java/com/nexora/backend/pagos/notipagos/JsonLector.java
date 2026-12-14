@@ -1,4 +1,4 @@
-package com.nexora.backend.pagos.yape;
+package com.nexora.backend.pagos.notipagos;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
