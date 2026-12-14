@@ -134,36 +134,5 @@ public final class PagoDtos {
             /** JSON guardado e inmutable: el PDF se dibuja siempre desde aquí. */
             String datos) { }
 
-    // ------------------------------------------------------------------------------------------------ voucher
-
-    public record VoucherRespuesta(
-            UUID id,
-            UUID prestamoId,
-            String archivoNombre,
-            String contentType,
-            long tamanoBytes,
-            String subidoEn,
-            /** SUBIDO | CONFIRMADO | DESCARTADO */
-            String estado,
-            UUID pagoId,
-            /** Lectura SIMULADA propuesta (JSON). No es OCR ni verificación. */
-            String extraccion,
-            /** Lo que el asesor confirmó (JSON) o null. */
-            String datosConfirmados,
-            boolean simulado) { }
-
-    public record SolicitudConfirmarVoucher(
-            String titularOrigen,
-            String destinatario,
-            /** yyyy-MM-ddTHH:mm (hora de Lima). */
-            String fechaHoraOperacion,
-            LocalDate fechaEfectiva,
-            BigDecimal monto,
-            String moneda,
-            String numeroOperacion,
-            String medioPago,
-            Integer hastaCuota,
-            String claveIdempotencia) { }
-
     public record Motivo(String campo, String mensaje) { }
 }

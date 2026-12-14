@@ -206,15 +206,7 @@ public class PagoServicio {
 
         LocalDate hoy = LocalDate.now(reloj);
         LocalDate efectiva = o.fechaEfectiva();
-        if (efectiva == null || efectiva.isAfter(hoy)) {
-            throw new PrestamoException(Codigo.PAGO_FECHA_INVALIDA, "La fecha efectiva del pago no puede ser futura.");
-        }
-        if (efectiva.isBefore(prestamo.fechaPrestamo())) {
-            throw new PrestamoException(Codigo.PAGO_FECHA_INVALIDA, "La fecha efectiva no puede ser anterior a la fecha del préstamo.");
-        }
-        if (EvaluadorCartera.PRESTAMO_CANCELADO.equals(prestamo.estado())) {
-            throw new PrestamoException(Codigo.PAGO_SIN_DEUDA, "El préstamo ya está cancelado: no tiene deuda.");
-        }
+        exigirFechaYDeuda(prestamo, efectiva, hoy);
         BigDecimal importe = o.importe();
         if (importe == null || importe.signum() <= 0 || !Dinero.esMonetario(importe)) {
             throw new PrestamoException(Codigo.PAGO_IMPORTE_INVALIDO, "El importe a abonar debe ser mayor que cero y tener como máximo 2 decimales.");
@@ -229,20 +221,7 @@ public class PagoServicio {
         }
         int hasta = o.hastaCuota() != null ? o.hastaCuota() : hastaPara(cuotas, importe, efectiva, primera);
 
-        // Un pago con fecha efectiva ANTERIOR a otro ya confirmado sobre las mismas cuotas reescribiría la mora de ese otro
-        // pago y su comprobante: no se permite. (Pagos posteriores a lo ya registrado, aunque se anoten tarde, sí.)
-        for (CuotaConAbonos c : cuotas) {
-            if (c.numero() <= hasta) {
-                for (Abono a : c.abonos()) {
-                    if (a.fechaEfectiva().isAfter(efectiva)) {
-                        throw new PrestamoException(Codigo.PAGO_FECHA_ANTERIOR_A_PAGOS,
-                                "La cuota " + c.numero() + " ya tiene un pago con fecha efectiva " + a.fechaEfectiva()
-                                        + ", posterior a " + efectiva + ". Para no alterar su comprobante, este pago no se puede registrar "
-                                        + "con una fecha anterior.");
-                    }
-                }
-            }
-        }
+        exigirSinPagosPosteriores(cuotas, hasta, efectiva);
 
         // Política de mora de las operaciones NUEVAS: la que indica politicas_mora para hoy (vigente: pausa mensual por abono).
         PagoRepositorio.Politica politica = repositorio.politicaVigente(hoy);
@@ -272,7 +251,8 @@ public class PagoServicio {
         ClienteBase cliente = repositorio.cliente(prestamo.clienteId())
                 .orElseThrow(() -> new IllegalStateException("El préstamo no tiene cliente."));
         List<ComprobantePago.Medio> mediosComprobante = o.medios().stream()
-                .map(m -> new ComprobantePago.Medio(m.medio(), m.aplicado(), m.entregado(), m.entregado().subtract(m.aplicado()), m.referencia()))
+                .map(m -> new ComprobantePago.Medio(m.medio(), m.aplicado(), m.entregado(), m.entregado().subtract(m.aplicado()), m.referencia(),
+                        m.procedencia()))
                 .toList();
         String registradoEn = pago.registradoEn().atZoneSameInstant(ZoneId.of("America/Lima")).toOffsetDateTime().withNano(0).format(ISO);
         String json = ComprobantePago.aJson(new ComprobantePago.Entrada(pago.numero(), emisor, cliente.nombre(),
@@ -287,6 +267,56 @@ public class PagoServicio {
         estados.actualizar(prestamo.clienteId());
         return new PagoRegistrado(pago.id(), pago.numero(), ComprobantePago.codigo(pago.numero()), false, efectiva, importe,
                 r.deudaTotalDespues());
+    }
+
+    private static void exigirFechaYDeuda(PrestamoBase prestamo, LocalDate efectiva, LocalDate hoy) {
+        if (efectiva == null || efectiva.isAfter(hoy)) {
+            throw new PrestamoException(Codigo.PAGO_FECHA_INVALIDA, "La fecha efectiva del pago no puede ser futura.");
+        }
+        if (efectiva.isBefore(prestamo.fechaPrestamo())) {
+            throw new PrestamoException(Codigo.PAGO_FECHA_INVALIDA, "La fecha efectiva no puede ser anterior a la fecha del préstamo.");
+        }
+        if (EvaluadorCartera.PRESTAMO_CANCELADO.equals(prestamo.estado())) {
+            throw new PrestamoException(Codigo.PAGO_SIN_DEUDA, "El préstamo ya está cancelado: no tiene deuda.");
+        }
+    }
+
+    /**
+     * Un pago con fecha efectiva ANTERIOR a otro ya confirmado sobre las mismas cuotas reescribiría la mora de ese otro pago y
+     * su comprobante: no se permite. (Pagos posteriores a lo ya registrado, aunque se anoten tarde, sí.)
+     */
+    private static void exigirSinPagosPosteriores(List<CuotaConAbonos> cuotas, int hasta, LocalDate efectiva) {
+        for (CuotaConAbonos c : cuotas) {
+            if (c.numero() <= hasta) {
+                for (Abono a : c.abonos()) {
+                    if (a.fechaEfectiva().isAfter(efectiva)) {
+                        throw new PrestamoException(Codigo.PAGO_FECHA_ANTERIOR_A_PAGOS,
+                                "La cuota " + c.numero() + " ya tiene un pago con fecha efectiva " + a.fechaEfectiva()
+                                        + ", posterior a " + efectiva + ". Para no alterar su comprobante, este pago no se puede registrar "
+                                        + "con una fecha anterior.");
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * Cómo se aplicaría {@code importe} con la fecha efectiva dada, con las MISMAS reglas que {@link #registrar}, sin escribir
+     * nada. {@code importe} no puede superar la deuda total a esa fecha.
+     */
+    @Transactional(readOnly = true)
+    public VistaPrevia simular(UUID prestamoId, BigDecimal importe, LocalDate efectiva) {
+        PrestamoBase prestamo = repositorio.prestamo(prestamoId)
+                .orElseThrow(() -> new PrestamoException(Codigo.PRESTAMO_NO_ENCONTRADO, "El préstamo indicado no existe."));
+        exigirFechaYDeuda(prestamo, efectiva, LocalDate.now(reloj));
+        List<CuotaConAbonos> cuotas = cuotasConAbonos(prestamoId);
+        int primera = AplicadorPagos.primeraConDeuda(cuotas, efectiva);
+        if (primera < 0) {
+            throw new PrestamoException(Codigo.PAGO_SIN_DEUDA, "El préstamo no tiene deuda pendiente a esa fecha.");
+        }
+        int hasta = hastaPara(cuotas, importe, efectiva, primera);
+        exigirSinPagosPosteriores(cuotas, hasta, efectiva);
+        return vista(cuotas, efectiva, hasta, importe, prestamo);
     }
 
     private PagoRegistrado repetido(PrestamoBase prestamo, UUID pagoId) {

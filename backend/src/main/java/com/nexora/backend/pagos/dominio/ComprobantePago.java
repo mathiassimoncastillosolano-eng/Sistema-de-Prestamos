@@ -17,24 +17,36 @@ import java.util.Map;
  * reconstruye siempre a partir de este JSON, así la reimpresión conserva el número y los datos originales aunque
  * cambien después el cliente, la tasa o el cálculo de mora.
  *
- * <p>NO es boleta, factura ni comprobante electrónico: es un recibo interno de una operación SIMULADA.
+ * <p>NO es boleta, factura ni comprobante electrónico: es un recibo interno. Es SIMULADO si alguno de sus medios lo es; un
+ * pago respaldado solo por medios reales (efectivo, POS, Mercado Pago o Yape verificado en NotiPagos) lleva otra leyenda.
  */
 public final class ComprobantePago {
 
     public static final String PLANTILLA_VERSION = "comprobante-pago-simulado-1";
     public static final String LEYENDA = "OPERACIÓN SIMULADA · no se movió dinero real · documento interno de práctica, "
             + "no es boleta, factura ni comprobante electrónico aceptado por SUNAT";
+    public static final String LEYENDA_REAL = "Recibo interno del pago · no es boleta, factura ni comprobante electrónico "
+            + "aceptado por SUNAT";
 
     private ComprobantePago() {
     }
 
     public record Emisor(String denominacion, String ruc, String domicilio) { }
 
-    public record Medio(String medio, BigDecimal importeAplicado, BigDecimal importeEntregado, BigDecimal vuelto, String referencia) { }
+    /** @param procedencia SIMULADA | PRESENCIAL | NOTIPAGOS | POS | MERCADOPAGO (ver PagoServicio.Medio) */
+    public record Medio(String medio, BigDecimal importeAplicado, BigDecimal importeEntregado, BigDecimal vuelto, String referencia,
+                        String procedencia) {
+        public boolean simulado() {
+            return procedencia == null || "SIMULADA".equals(procedencia);
+        }
+    }
 
-    /** Datos del voucher cuando el pago se registró con voucher (todo declarado por el asesor, nada verificado). */
-    public record VoucherDatos(String archivo, String titularOrigen, String destinatario, String fechaHoraOperacion,
-                               String numeroOperacion) { }
+    /** Yape de un voucher, verificado en NotiPagos. {@code fechaHora}: yyyy-MM-ddTHH:mm (Lima), tal como figura en la captura. */
+    public record OperacionVoucher(String fechaHora, BigDecimal monto, BigDecimal importeAplicado, String numeroOperacion,
+                                   String remitente) { }
+
+    /** Operaciones de Yape que respaldan un pago con voucher. */
+    public record VoucherDatos(List<OperacionVoucher> operaciones) { }
 
     public record Entrada(
             long numero,
@@ -67,10 +79,11 @@ public final class ComprobantePago {
 
     public static String aJson(Entrada e) {
         Map<String, Object> raiz = new LinkedHashMap<>();
-        raiz.put("tipo", "COMPROBANTE_DE_PAGO_SIMULADO");
+        boolean simulado = e.medios().isEmpty() || e.medios().stream().anyMatch(Medio::simulado);
+        raiz.put("tipo", simulado ? "COMPROBANTE_DE_PAGO_SIMULADO" : "COMPROBANTE_DE_PAGO");
         raiz.put("plantilla", PLANTILLA_VERSION);
-        raiz.put("simulado", true);
-        raiz.put("leyenda", LEYENDA);
+        raiz.put("simulado", simulado);
+        raiz.put("leyenda", simulado ? LEYENDA : LEYENDA_REAL);
         raiz.put("numero", codigo(e.numero()));
         Map<String, Object> emisor = new LinkedHashMap<>();
         emisor.put("denominacion", e.emisor().denominacion());
@@ -101,7 +114,8 @@ public final class ComprobantePago {
             o.put("importeEntregado", m.importeEntregado());
             o.put("vuelto", m.vuelto());
             o.put("referencia", m.referencia());
-            o.put("simulado", true);
+            o.put("procedencia", m.procedencia());
+            o.put("simulado", m.simulado());
             medios.add(o);
         }
         raiz.put("medios", medios);
@@ -133,13 +147,20 @@ public final class ComprobantePago {
         raiz.put("totales", totales);
 
         if (e.voucher() != null) {
+            List<Object> operaciones = new ArrayList<>();
+            for (OperacionVoucher op : e.voucher().operaciones()) {
+                Map<String, Object> o = new LinkedHashMap<>();
+                o.put("fechaHora", op.fechaHora());
+                o.put("monto", op.monto());
+                o.put("importeAplicado", op.importeAplicado());
+                o.put("numeroOperacion", op.numeroOperacion());
+                o.put("remitente", op.remitente());
+                operaciones.add(o);
+            }
             Map<String, Object> v = new LinkedHashMap<>();
-            v.put("archivo", e.voucher().archivo());
-            v.put("titularOrigen", e.voucher().titularOrigen());
-            v.put("destinatario", e.voucher().destinatario());
-            v.put("fechaHoraOperacion", e.voucher().fechaHoraOperacion());
-            v.put("numeroOperacion", e.voucher().numeroOperacion());
-            v.put("nota", "Datos de demostración revisados y confirmados por el asesor; no fueron verificados con ningún banco.");
+            v.put("operaciones", operaciones);
+            v.put("nota", "Operaciones de Yape leídas de las capturas y verificadas en NotiPagos (monto, código de seguridad, "
+                    + "fecha y hora).");
             raiz.put("voucher", v);
         }
         return JsonSimple.escribir(raiz);
