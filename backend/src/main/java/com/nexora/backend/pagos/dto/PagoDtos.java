@@ -65,19 +65,10 @@ public final class PagoDtos {
             String estado,
             String creadoEn,
             String resueltoEn,
-            /** Texto del QR de demostración (sin destino real de cobro). Solo para Yape simulado en espera. */
+            /** Texto del QR de demostración (sin destino real de cobro). Solo para un Yape simulado antiguo aún en espera. */
             String qrDemostracion,
-            /** SIMULADA | NOTIPAGOS | POS | MERCADOPAGO: procedencia propia del componente (nunca se hereda del cobro). */
-            String procedencia,
-            /** Evidencia verificada (solo Yape verificado): datos mínimos visibles para el asesor. */
-            EvidenciaVista evidencia) { }
-
-    /**
-     * Datos mínimos de la evidencia. {@code fechaNotif} es la hora de la notificación informada por el proveedor, NO una
-     * hora bancaria certificada; {@code remitente} puede ser parcial y no prueba titularidad civil.
-     */
-    public record EvidenciaVista(String modo, String remitente, String receptor, String fechaNotif, String recibidoProveedor,
-                                 String registradoLocal, String estado) { }
+            /** SIMULADA | POS | MERCADOPAGO: procedencia propia del componente (nunca se hereda del cobro). */
+            String procedencia) { }
 
     public record CobroRespuesta(
             UUID id,
@@ -92,13 +83,11 @@ public final class PagoDtos {
             boolean simulado,
             String aviso,
             /** REAL | SIMULADA | MIXTA | SIN_DIGITAL, derivado de la procedencia de cada componente. */
-            String procedenciaGeneral,
-            /** Modo con el que opera ESTE proceso: SIMULADO | REAL | MAL_CONFIGURADO. */
-            String modoVerificacion) { }
+            String procedenciaGeneral) { }
 
     /** {@code numeroOperacion}: solo para TARJETA, el número que imprime el POS en el voucher. */
     public record SolicitudComponente(String medio, BigDecimal importe, String numeroOperacion) {
-        /** Yape y transferencia no llevan número de operación. */
+        /** La transferencia no lleva número de operación. */
         public SolicitudComponente(String medio, BigDecimal importe) {
             this(medio, importe, null);
         }
@@ -117,18 +106,6 @@ public final class PagoDtos {
             String observaciones,
             /** true = «Registrar abono recibido»: cancela los componentes en espera y cierra con lo confirmado. */
             Boolean descartarPendientes) { }
-
-    // ------------------------------------------------------------------------------------------------ Yape verificado
-
-    /** Monto realmente transferido y código de 3 dígitos del comprobante. {@code minutosAprox} solo para desambiguar. */
-    public record SolicitudVerificarYape(BigDecimal monto, String codigo, Integer minutosAprox) { }
-
-    /** Resultado de una verificación. {@code resultado}: VERIFICADO | NO_ENCONTRADO | VARIOS | RECEPTOR_NO_AUTORIZADO | YA_UTILIZADO | EN_CURSO | ERROR. */
-    public record VerificacionYape(String resultado, String codigo, String mensaje, Integer esperaSegundos, CobroRespuesta cobro) { }
-
-    /** Receptor/QR que ve el asesor. En SIMULADO el QR es solo demostración y NO recibe dinero. */
-    public record YapeReceptorVista(String modo, String motivo, String receptor, String titularConfigurado, boolean qrReal,
-                                    String qrTexto, boolean puedeVerificar, String aviso) { }
 
     public record PagoRegistrado(UUID pagoId, long numero, String comprobante, boolean repetido, LocalDate fechaEfectiva,
                                  BigDecimal importeAplicado, BigDecimal saldoPendiente) { }

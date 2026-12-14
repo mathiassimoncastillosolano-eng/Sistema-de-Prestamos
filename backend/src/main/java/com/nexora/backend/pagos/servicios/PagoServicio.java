@@ -82,13 +82,13 @@ public class PagoServicio {
 
     /**
      * Un medio del pago. {@code entregado} solo difiere de {@code aplicado} en efectivo (el resto es el vuelto).
-     * {@code procedencia}: SIMULADA | PRESENCIAL (efectivo) | NOTIPAGOS (Yape respaldado por una evidencia verificada) | POS (tarjeta cobrada en el POS de la agencia) | MERCADOPAGO (pago aprobado por Mercado Pago).
+     * {@code procedencia}: SIMULADA | PRESENCIAL (efectivo) | NOTIPAGOS (Yape de un voucher verificado en NotiPagos) | POS (tarjeta cobrada en el POS de la agencia) | MERCADOPAGO (pago aprobado por Mercado Pago).
      */
     public record Medio(String medio, BigDecimal aplicado, BigDecimal entregado, String referencia, UUID componenteId,
-                        String procedencia, UUID evidenciaId) {
-        /** Medio simulado sin evidencia (flujo de vouchers y componentes simulados). */
+                        String procedencia) {
+        /** Medio simulado (componentes simulados). */
         public Medio(String medio, BigDecimal aplicado, BigDecimal entregado, String referencia, UUID componenteId) {
-            this(medio, aplicado, entregado, referencia, componenteId, "SIMULADA", null);
+            this(medio, aplicado, entregado, referencia, componenteId, "SIMULADA");
         }
     }
 
@@ -255,7 +255,7 @@ public class PagoServicio {
         for (Medio m : o.medios()) {
             BigDecimal v = m.entregado().subtract(m.aplicado());
             repositorio.insertarMedio(pago.id(), m.medio(), m.aplicado(), m.entregado(), v, m.referencia(), m.componenteId(),
-                    m.procedencia(), m.evidenciaId());
+                    m.procedencia());
         }
         for (Aplicacion a : r.aplicaciones()) {
             repositorio.insertarAplicacion(pago.id(), prestamo.id(), a.cuotaNumero(), efectiva, a.moraPendienteAntes(),

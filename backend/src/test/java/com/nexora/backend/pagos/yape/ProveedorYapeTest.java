@@ -9,11 +9,10 @@ import com.sun.net.httpserver.HttpServer;
 import java.math.BigDecimal;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
-import java.time.Clock;
 import java.util.*;
 import java.util.concurrent.atomic.*;
 
-/** Adaptadores de Yape: contrato NotiPagos contra un servidor HTTP CONTROLADO (sin llaves reales ni pagos), modos y fixtures. */
+/** Adaptador de NotiPagos contra un servidor HTTP CONTROLADO (sin llaves reales ni pagos) y modos de configuración. */
 class ProveedorYapeTest {
     static void eq(String n, Object a, Object b) { assertEquals(b, a, n); }
     static volatile int status = 200; static volatile String body = ""; static volatile long demora = 0;
@@ -96,43 +95,8 @@ class ProveedorYapeTest {
         eq("valor invalido", new ConfiguracionYape("TAL", "https://a/", "yape", 15, 3000, 5000, k -> null, false).efectivo(), ConfiguracionYape.Efectivo.MAL_CONFIGURADO);
         eq("vacio=AUTO", new ConfiguracionYape("", "https://a.pe/", "yape", 15, 3000, 5000, k -> null, false).efectivo(), ConfiguracionYape.Efectivo.SIMULADO);
 
-        // ---- simulado
-        List<ProveedorYapeSimulado.Fixture> fx = List.of(
-            new ProveedorYapeSimulado.Fixture("SIM-RECEPTOR","SIM-PAGO-1","h1",new BigDecimal("15.00"),"482","Maria L. Q.",2,null,null),
-            new ProveedorYapeSimulado.Fixture("SIM-RECEPTOR","SIM-PAGO-2","h2",new BigDecimal("135.00"),"071","Maria L. Q.",3,null,null),
-            new ProveedorYapeSimulado.Fixture("SIM-RECEPTOR","SIM-PAGO-10","h10",new BigDecimal("50.00"),"123","A",3,null,null),
-            new ProveedorYapeSimulado.Fixture("SIM-RECEPTOR","SIM-PAGO-11","h11",new BigDecimal("50.00"),"123","B",9,null,null),
-            new ProveedorYapeSimulado.Fixture("SIM-OTRO","SIM-PAGO-20","h20",new BigDecimal("25.00"),"456","C",2,null,null),
-            new ProveedorYapeSimulado.Fixture("SIM-RECEPTOR","SIM-PAGO-30","h30",new BigDecimal("40.00"),"777","D",40,null,null),
-            new ProveedorYapeSimulado.Fixture("SIM-RECEPTOR","SIM-PAGO-92","h92",new BigDecimal("91.02"),"902",null,1,"LIMITE",30));
-        ProveedorYapeSimulado.Fixtures f = (m, cod) -> fx.stream().filter(x -> x.monto().compareTo(m) == 0 && x.codigoSeg().equals(cod)).toList();
-        ProveedorYapeSimulado s = new ProveedorYapeSimulado(f, Clock.systemUTC());
-        Function<String,Consulta> q = null;
-        Consulta c1 = new Consulta("SIM","SIM-RECEPTOR","DEFAULT",new BigDecimal("15.00"),"482",15);
-        eq("sim encontrado", s.verificar(c1).estado(), Estado.ENCONTRADO);
-        eq("sim ceros", s.verificar(new Consulta("SIM","SIM-RECEPTOR","DEFAULT",new BigDecimal("135.00"),"071",15)).estado(), Estado.ENCONTRADO);
-        eq("sim codigo incorrecto", s.verificar(new Consulta("SIM","SIM-RECEPTOR","DEFAULT",new BigDecimal("15.00"),"483",15)).estado(), Estado.NO_ENCONTRADO);
-        eq("sim 71 != 071", s.verificar(new Consulta("SIM","SIM-RECEPTOR","DEFAULT",new BigDecimal("135.00"),"710",15)).estado(), Estado.NO_ENCONTRADO);
-        eq("sim monto incorrecto", s.verificar(new Consulta("SIM","SIM-RECEPTOR","DEFAULT",new BigDecimal("15.01"),"482",15)).estado(), Estado.NO_ENCONTRADO);
-        Resultado v = s.verificar(new Consulta("SIM","SIM-RECEPTOR","DEFAULT",new BigDecimal("50.00"),"123",15)); eq("sim varios", v.estado(), Estado.VARIOS); eq("sim 2", v.candidatos().size(), 2);
-        eq("sim identidades distintas", v.candidatos().get(0).pagoExternoId().equals(v.candidatos().get(1).pagoExternoId()), false);
-        eq("sim con ventana 5 min solo 1 (aun ambiguo no)", s.verificar(new Consulta("SIM","SIM-RECEPTOR","DEFAULT",new BigDecimal("50.00"),"123",5)).estado(), Estado.ENCONTRADO);
-        eq("sim retraso fuera de ventana", s.verificar(new Consulta("SIM","SIM-RECEPTOR","DEFAULT",new BigDecimal("40.00"),"777",15)).estado(), Estado.NO_ENCONTRADO);
-        eq("sim retraso con ventana amplia", s.verificar(new Consulta("SIM","SIM-RECEPTOR","DEFAULT",new BigDecimal("40.00"),"777",60)).estado(), Estado.ENCONTRADO);
-        Resultado l = s.verificar(new Consulta("SIM","SIM-RECEPTOR","DEFAULT",new BigDecimal("91.02"),"902",15)); eq("sim limite", l.falla(), Falla.LIMITE); eq("sim espera", l.esperaSegundos(), 30);
-        // cuenta incorrecta: el evaluador la rechaza
-        Resultado otra = s.verificar(new Consulta("SIM","SIM-RECEPTOR","DEFAULT",new BigDecimal("25.00"),"456",15));
-        eq("cuenta incorrecta llega", otra.estado(), Estado.ENCONTRADO);
-        Consulta cOtra = new Consulta("SIM","SIM-RECEPTOR","DEFAULT",new BigDecimal("25.00"),"456",15);
-        eq("evaluador rechaza otro local", EvaluadorCandidatos.evaluar(otra, cOtra, "yape", "SIM-RECEPTOR").veredicto(), EvaluadorCandidatos.Veredicto.RECEPTOR_NO_AUTORIZADO);
-        eq("evaluador acepta", EvaluadorCandidatos.evaluar(s.verificar(c1), c1, "yape", "SIM-RECEPTOR").veredicto(), EvaluadorCandidatos.Veredicto.ACEPTADO);
-        eq("evaluador varios", EvaluadorCandidatos.evaluar(v, new Consulta("SIM","SIM-RECEPTOR","DEFAULT",new BigDecimal("50.00"),"123",15), "yape", "SIM-RECEPTOR").veredicto(), EvaluadorCandidatos.Veredicto.VARIOS);
-        // monto distinto en candidato (proveedor devuelve algo aproximado) -> contrato inesperado, nunca aceptado
-        var aprox = Resultado.de(List.of(new Candidato("9","h",new BigDecimal("15.50"),"PEN","x","482",null,null,"SIM-RECEPTOR","yape")), false);
-        eq("evaluador no acepta aproximado", EvaluadorCandidatos.evaluar(aprox, c1, "yape", "SIM-RECEPTOR").veredicto(), EvaluadorCandidatos.Veredicto.CONTRATO_INESPERADO);
         // json
         eq("json num", ((Map<?,?>) JsonLector.leer("{\"a\":1.50,\"b\":[true,null,\"x\\u00e9\"]}")).get("a"), new BigDecimal("1.50"));
         assertThrows(IllegalArgumentException.class, () -> JsonLector.leer("{\"a\":"));
     }
-    interface Function<A,B> { B apply(A a); }
 }

@@ -19,8 +19,6 @@ import com.nexora.backend.pagos.repositorios.PagoRepositorio;
 import com.nexora.backend.pagos.repositorios.PagoRepositorio.CobroFila;
 import com.nexora.backend.pagos.repositorios.PagoRepositorio.ComponenteFila;
 import com.nexora.backend.pagos.repositorios.PagoRepositorio.PrestamoBase;
-import com.nexora.backend.pagos.yape.ConfiguracionYape;
-import com.nexora.backend.pagos.yape.YapeRepositorio;
 import com.nexora.backend.prestamos.excepciones.PrestamoException;
 import com.nexora.backend.prestamos.excepciones.PrestamoException.Codigo;
 import com.nexora.backend.prestamos.servicios.EstadoClienteServicio;
@@ -45,11 +43,9 @@ class CobroServicioExtrajudicialTest {
 
     private final PagoRepositorio repositorio = mock(PagoRepositorio.class);
     private final PagoServicio pagos = mock(PagoServicio.class);
-    private final YapeRepositorio yape = mock(YapeRepositorio.class);
-    private final ConfiguracionYape cfg = mock(ConfiguracionYape.class);
     private final EstadoClienteServicio estados = mock(EstadoClienteServicio.class);
     private final Clock reloj = Clock.fixed(HOY.atStartOfDay(ZoneId.of("America/Lima")).toInstant(), ZoneId.of("America/Lima"));
-    private final CobroServicio servicio = new CobroServicio(repositorio, pagos, yape, cfg, estados, reloj);
+    private final CobroServicio servicio = new CobroServicio(repositorio, pagos, estados, reloj);
 
     private final UUID clienteId = UUID.randomUUID();
     private final UUID agenciaId = UUID.randomUUID();
@@ -69,7 +65,6 @@ class CobroServicioExtrajudicialTest {
         prestamo = new PrestamoBase(UUID.randomUUID(), 1001, agenciaId, "Agencia Prueba", clienteId, "Vigente", HOY.minusYears(2));
         cobro = new CobroFila(UUID.randomUUID(), prestamo.id(), asesor.getId(), "ABIERTO", null);
 
-        when(cfg.efectivo()).thenReturn(ConfiguracionYape.Efectivo.SIMULADO);
         when(repositorio.bloquearPrestamo(prestamo.id())).thenReturn(Optional.of(prestamo));
         when(repositorio.prestamo(prestamo.id())).thenReturn(Optional.of(prestamo));
         when(repositorio.bloquearCobro(cobro.id())).thenReturn(Optional.of(cobro));
@@ -82,7 +77,7 @@ class CobroServicioExtrajudicialTest {
 
     private ComponenteFila componente(String estado) {
         return new ComponenteFila(UUID.randomUUID(), cobro.id(), "TRANSFERENCIA", new BigDecimal("80.00"), "SIM-TRF-ABCD1234",
-                estado, OffsetDateTime.now(reloj), null, "SIMULADA", null);
+                estado, OffsetDateTime.now(reloj), null, "SIMULADA");
     }
 
     private static void esRechazoExtrajudicial(PrestamoException e) {

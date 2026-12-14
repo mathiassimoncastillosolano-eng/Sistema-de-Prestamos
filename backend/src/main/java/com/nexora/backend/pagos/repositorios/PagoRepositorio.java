@@ -131,12 +131,12 @@ public class PagoRepositorio {
     }
 
     public void insertarMedio(UUID pagoId, String medio, BigDecimal aplicado, BigDecimal entregado, BigDecimal vuelto,
-                              String referencia, UUID componenteId, String procedencia, UUID evidenciaId) {
+                              String referencia, UUID componenteId, String procedencia) {
         jdbc.update("""
                 insert into public.pago_medios (pago_id, medio, importe_aplicado, importe_entregado, vuelto, referencia, componente_id,
-                                                procedencia, evidencia_id)
-                values (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, pagoId, medio, aplicado, entregado, vuelto, referencia, componenteId, procedencia, evidenciaId);
+                                                procedencia)
+                values (?, ?, ?, ?, ?, ?, ?, ?)
+                """, pagoId, medio, aplicado, entregado, vuelto, referencia, componenteId, procedencia);
     }
 
     public void insertarAplicacion(UUID pagoId, UUID prestamoId, int cuota, LocalDate fechaEfectiva, BigDecimal moraAntes,
@@ -206,13 +206,13 @@ public class PagoRepositorio {
     public record CobroFila(UUID id, UUID prestamoId, UUID creadoPor, String estado, UUID pagoId) { }
 
     public record ComponenteFila(UUID id, UUID cobroId, String medio, BigDecimal importe, String referencia, String estado,
-                                 OffsetDateTime creadoEn, OffsetDateTime resueltoEn, String procedencia, UUID evidenciaId) { }
+                                 OffsetDateTime creadoEn, OffsetDateTime resueltoEn, String procedencia) { }
 
     private static ComponenteFila componenteDe(java.sql.ResultSet rs) throws java.sql.SQLException {
         return new ComponenteFila(rs.getObject("id", UUID.class), rs.getObject("cobro_id", UUID.class),
                 rs.getString("medio"), rs.getBigDecimal("importe"), rs.getString("referencia"), rs.getString("estado"),
                 rs.getObject("creado_en", OffsetDateTime.class), rs.getObject("resuelto_en", OffsetDateTime.class),
-                rs.getString("procedencia"), rs.getObject("evidencia_id", UUID.class));
+                rs.getString("procedencia"));
     }
 
     private static CobroFila cobroDe(java.sql.ResultSet rs) throws java.sql.SQLException {
@@ -250,14 +250,14 @@ public class PagoRepositorio {
 
     public List<ComponenteFila> componentes(UUID cobroId) {
         return jdbc.query("""
-                select id, cobro_id, medio, importe, referencia, estado, creado_en, resuelto_en, procedencia, evidencia_id
+                select id, cobro_id, medio, importe, referencia, estado, creado_en, resuelto_en, procedencia
                 from public.cobro_componentes where cobro_id = ? order by creado_en, id
                 """, (rs, i) -> componenteDe(rs), cobroId);
     }
 
     public Optional<ComponenteFila> bloquearComponente(UUID componenteId) {
         return primero(jdbc.query("""
-                select id, cobro_id, medio, importe, referencia, estado, creado_en, resuelto_en, procedencia, evidencia_id
+                select id, cobro_id, medio, importe, referencia, estado, creado_en, resuelto_en, procedencia
                 from public.cobro_componentes where id = ? for update
                 """, (rs, i) -> componenteDe(rs), componenteId));
     }
@@ -265,7 +265,7 @@ public class PagoRepositorio {
     public ComponenteFila crearComponente(UUID cobroId, String medio, BigDecimal importe, String referencia) {
         return jdbc.queryForObject("""
                 insert into public.cobro_componentes (cobro_id, medio, importe, referencia) values (?, ?, ?, ?)
-                returning id, cobro_id, medio, importe, referencia, estado, creado_en, resuelto_en, procedencia, evidencia_id
+                returning id, cobro_id, medio, importe, referencia, estado, creado_en, resuelto_en, procedencia
                 """, (rs, i) -> componenteDe(rs),
                 cobroId, medio, importe, referencia);
     }
@@ -275,7 +275,7 @@ public class PagoRepositorio {
         return jdbc.queryForObject("""
                 insert into public.cobro_componentes (cobro_id, medio, importe, referencia, procedencia, simulado)
                 values (?, 'TARJETA', ?, ?, 'POS', false)
-                returning id, cobro_id, medio, importe, referencia, estado, creado_en, resuelto_en, procedencia, evidencia_id
+                returning id, cobro_id, medio, importe, referencia, estado, creado_en, resuelto_en, procedencia
                 """, (rs, i) -> componenteDe(rs),
                 cobroId, importe, numeroOperacion);
     }

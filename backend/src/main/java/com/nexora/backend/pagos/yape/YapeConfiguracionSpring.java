@@ -1,6 +1,5 @@
 package com.nexora.backend.pagos.yape;
 
-import java.time.Clock;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -54,14 +53,5 @@ public class YapeConfiguracionSpring {
         }
         String global = env.getProperty("NOTIPAGOS_API_KEY");
         return global != null && !global.isBlank();
-    }
-
-    /** Adaptadores disponibles en este proceso: el real existe solo si el modo efectivo es REAL (no hay cliente de red en simulación). */
-    public record Proveedores(YapeTipos.ProveedorYape simulado, YapeTipos.ProveedorYape real) { }
-
-    @Bean
-    public Proveedores proveedoresYape(ConfiguracionYape cfg, YapeRepositorio fixtures, Clock reloj) {
-        return new Proveedores(new ProveedorYapeSimulado(fixtures, reloj),
-                cfg.efectivo() == ConfiguracionYape.Efectivo.REAL ? new ProveedorYapeHttp(cfg) : null);
     }
 }
