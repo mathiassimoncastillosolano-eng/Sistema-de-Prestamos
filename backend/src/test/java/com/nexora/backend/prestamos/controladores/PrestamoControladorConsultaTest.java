@@ -6,14 +6,18 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.eq;
 
 import com.nexora.backend.prestamos.dominio.CapacidadEndeudamiento;
 import com.nexora.backend.prestamos.excepciones.PrestamoException;
 import com.nexora.backend.prestamos.servicios.PrestamoConsultaServicio;
 import com.nexora.backend.prestamos.servicios.PrestamoServicio;
+import com.nexora.backend.prestamos.dto.ListadoCartera;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
+import java.time.LocalDate;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.MockMvc;
@@ -83,6 +87,31 @@ class PrestamoControladorConsultaTest {
     @Test
     void capacidadSinClienteValidoDevuelve400() throws Exception {
         mvc.perform(get("/api/prestamos/capacidad").param("clienteId", "no-es-uuid"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.codigo").value("DATOS_INVALIDOS"));
+    }
+
+    @Test
+    void estadoDeLaUrlLlegaAlServicio() throws Exception {
+        LocalDate hoy = LocalDate.of(2026, 12, 13);
+        when(servicio.listarCartera(any(), any(), any(), any(), anyBoolean(), eq("En mora")))
+                .thenReturn(new ListadoCartera(null, null, "2026-12", "CARTERA", false, hoy, hoy, hoy, 0, 0, false,
+                        List.of(), List.of()));
+
+        mvc.perform(get("/api/prestamos").param("estado", "En mora")
+                        .requestAttr("nexora.perfil", mock(com.nexora.backend.autenticacion.entidades.Perfil.class)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.alcance").value("CARTERA"));
+    }
+
+    @Test
+    void estadoInvalidoDevuelve400DatosInvalidos() throws Exception {
+        when(servicio.listarCartera(any(), any(), any(), any(), anyBoolean(), eq("Pagado")))
+                .thenThrow(new PrestamoException(PrestamoException.Codigo.DATOS_INVALIDOS,
+                        "El estado debe ser Vigente, En mora o Cancelado."));
+
+        mvc.perform(get("/api/prestamos").param("estado", "Pagado")
+                        .requestAttr("nexora.perfil", mock(com.nexora.backend.autenticacion.entidades.Perfil.class)))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.codigo").value("DATOS_INVALIDOS"));
     }

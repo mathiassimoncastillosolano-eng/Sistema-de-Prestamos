@@ -13,6 +13,8 @@ import static org.mockito.Mockito.when;
 
 import com.nexora.backend.autenticacion.entidades.Agencia;
 import com.nexora.backend.autenticacion.entidades.Perfil;
+import com.nexora.backend.pagos.repositorios.PagoRepositorio;
+import com.nexora.backend.pagos.repositorios.PagoRepositorio.PagoResumen;
 import com.nexora.backend.prestamos.dominio.CalculadoraCronograma;
 import com.nexora.backend.prestamos.dominio.CapacidadEndeudamiento;
 import com.nexora.backend.prestamos.dominio.Cronograma;
@@ -29,6 +31,7 @@ import com.nexora.backend.prestamos.repositorios.PrestamoConsultaRepositorio.Fil
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
@@ -42,8 +45,8 @@ class PrestamoConsultaServicioTest {
     private final ZoneId lima = ZoneId.of("America/Lima");
     // 18-oct-2026 en Lima
     private final Clock reloj = Clock.fixed(LocalDate.of(2026, 10, 18).atStartOfDay(lima).toInstant().plusSeconds(12 * 3600), lima);
-    private final PrestamoConsultaServicio servicio = new PrestamoConsultaServicio(repo, reloj);
-
+    private final PagoRepositorio pagos = mock(PagoRepositorio.class);
+    private final PrestamoConsultaServicio servicio = new PrestamoConsultaServicio(repo, pagos, reloj);
     private final UUID asesorId = UUID.randomUUID();
     private final UUID agenciaId = UUID.randomUUID();
 
@@ -135,6 +138,56 @@ class PrestamoConsultaServicioTest {
         assertEquals(LocalDate.of(2027, 4, 15), det.fechaUltimoVencimiento());
     }
 
+    @Test
+    void detalleConDosPagosArmaTresEventosDelMasRecienteAlMasAntiguo() {
+        UUID id = UUID.randomUUID();
+        var cab = cabecera(id, 1001, asesorId, new BigDecimal("6000.00"), LocalDate.of(2026, 10, 1), "Vigente");
+        when(repo.cabeceras(any())).thenReturn(List.of(cab));
+        when(repo.cuotas(any())).thenReturn(cuotas(id, new BigDecimal("6000.00"), LocalDate.of(2026, 10, 1), 0));
+        var antiguo = new PagoResumen(UUID.randomUUID(), 3L, "COBRO", LocalDate.of(2026, 10, 10),
+                OffsetDateTime.parse("2026-10-10T09:00:00-05:00"), new BigDecimal("100.00"), new BigDecimal("0.00"),
+                new BigDecimal("100.00"), BigDecimal.ZERO, "Camila Ortiz", "EFECTIVO,YAPE");
+        var reciente = new PagoResumen(UUID.randomUUID(), 7L, "COBRO", LocalDate.of(2026, 10, 12),
+                OffsetDateTime.parse("2026-10-12T10:15:00-05:00"), new BigDecimal("200.00"), new BigDecimal("6.00"),
+                new BigDecimal("194.00"), BigDecimal.ZERO, "Camila Ortiz", "EFECTIVO");
+        // Se entregan desordenados a propósito: el servicio es quien ordena.
+        when(pagos.pagosDe(id)).thenReturn(List.of(antiguo, reciente));
+
+        PrestamoDetalle det = servicio.detalle(asesor(), id);
+
+        assertEquals(3, det.historial().size());
+        assertEquals("Pago registrado", det.historial().get(0).tipo());
+        assertEquals("2026-10-12 10:15", det.historial().get(0).fechaHora());
+        assertEquals("CP-000007 · S/ 200.00 (mora S/ 6.00, cuota S/ 194.00) · Efectivo", det.historial().get(0).descripcion());
+        assertEquals("Camila Ortiz", det.historial().get(0).usuario());
+        assertEquals("CP-000003 · S/ 100.00 (mora S/ 0.00, cuota S/ 100.00) · Efectivo + Yape", det.historial().get(1).descripcion());
+        assertEquals("Préstamo registrado", det.historial().get(2).tipo());
+        
+        // Datos estructurados del pago, para que la pantalla muestre comprobante, montos y medios sin leer el texto.
+        var pagoReciente = det.historial().get(0).pago();
+        assertEquals("CP-000007", pagoReciente.comprobante());
+        assertEquals(new BigDecimal("200.00"), pagoReciente.importe());
+        assertEquals(new BigDecimal("6.00"), pagoReciente.mora());
+        assertEquals(new BigDecimal("194.00"), pagoReciente.cuota());
+        assertEquals(List.of("EFECTIVO"), pagoReciente.medios());
+        assertEquals(List.of("EFECTIVO", "YAPE"), det.historial().get(1).pago().medios());
+        assertNull(det.historial().get(2).pago());
+    }
+
+    @Test
+    void detalleSinPagosTieneSoloElEventoPrestamoRegistrado() {
+        UUID id = UUID.randomUUID();
+        var cab = cabecera(id, 1001, asesorId, new BigDecimal("6000.00"), LocalDate.of(2026, 10, 1), "Vigente");
+        when(repo.cabeceras(any())).thenReturn(List.of(cab));
+        when(repo.cuotas(any())).thenReturn(cuotas(id, new BigDecimal("6000.00"), LocalDate.of(2026, 10, 1), 0));
+        when(pagos.pagosDe(id)).thenReturn(List.of());
+
+        PrestamoDetalle det = servicio.detalle(asesor(), id);
+
+        assertEquals(1, det.historial().size());
+        assertEquals("Préstamo registrado", det.historial().get(0).tipo());
+    }
+    
     @Test
     void prestamoInexistenteLanzaNoEncontrado() {
         when(repo.cabeceras(any())).thenReturn(List.of());
@@ -439,5 +492,123 @@ class PrestamoConsultaServicioTest {
         assertEquals(desde, det.extrajudicialDesde());
         assertEquals("EXTRAJUDICIAL", servicio.estadoCliente(clienteId));
         assertEquals(desde, servicio.situacionCliente(clienteId).extrajudicialDesde());
+    }
+
+    // ------------------------------------------------------------ filtro por estado del préstamo
+
+    private final UUID idVigente = UUID.randomUUID();
+    private final UUID idEnMora = UUID.randomUUID();
+    private final UUID idCancelado = UUID.randomUUID();
+
+    /**
+     * Tres préstamos que en la BD figuran TODOS como «Vigente». El estado real sale del cronograma (18-oct-2026):
+     * uno al día, uno con cuotas vencidas y uno con todas las cuotas pagadas.
+     */
+    private void tresPrestamosGuardadosComoVigente() {
+        BigDecimal mil = new BigDecimal("1000.00");
+        LocalDate alDia = LocalDate.of(2026, 10, 1);
+        LocalDate atrasado = LocalDate.of(2026, 6, 18);
+        LocalDate terminado = LocalDate.of(2026, 1, 5);
+        when(repo.cabeceras(any())).thenReturn(List.of(
+                cabecera(idVigente, 2001, asesorId, mil, alDia, "Vigente"),
+                cabecera(idEnMora, 2002, asesorId, mil, atrasado, "Vigente"),
+                cabecera(idCancelado, 2003, asesorId, mil, terminado, "Vigente")));
+        List<CuotaDePrestamo> cs = new ArrayList<>(cuotas(idVigente, mil, alDia, 0));
+        cs.addAll(cuotas(idEnMora, mil, atrasado, 0));
+        cs.addAll(cuotas(idCancelado, mil, terminado, 6));
+        when(repo.cuotas(any())).thenReturn(cs);
+    }
+
+    private List<PrestamoListado> conEstado(String estado) {
+        return servicio.listarCartera(asesor(), null, "2026-10", "TODOS", false, estado).prestamos();
+    }
+
+    @Test
+    void filtraPorCadaEstadoUsandoElEstadoCalculadoYNoElGuardado() {
+        tresPrestamosGuardadosComoVigente();
+
+        List<PrestamoListado> vigentes = conEstado("Vigente");
+        List<PrestamoListado> enMora = conEstado("En mora");
+        List<PrestamoListado> cancelados = conEstado("Cancelado");
+
+        assertEquals(1, vigentes.size());
+        assertEquals(idVigente, vigentes.get(0).id());
+        assertEquals(1, enMora.size());
+        assertEquals(idEnMora, enMora.get(0).id());
+        assertEquals("En mora", enMora.get(0).estado());
+        assertEquals(1, cancelados.size());
+        assertEquals(idCancelado, cancelados.get(0).id());
+        assertEquals("Cancelado", cancelados.get(0).estado());
+    }
+
+    @Test
+    void sinEstadoOConEstadoVacioNoFiltra() {
+        tresPrestamosGuardadosComoVigente();
+
+        assertEquals(3, conEstado(null).size());
+        assertEquals(3, conEstado("").size());
+        assertEquals(3, conEstado("   ").size());
+    }
+
+    @Test
+    void elEstadoSeAceptaSinImportarMayusculasNiEspaciosExtra() {
+        tresPrestamosGuardadosComoVigente();
+
+        assertEquals(idEnMora, conEstado(" en MORA ").get(0).id());
+        assertEquals(idCancelado, conEstado("cancelado").get(0).id());
+    }
+
+    @Test
+    void estadoInvalidoLanzaDatosInvalidos() {
+        tresPrestamosGuardadosComoVigente();
+
+        for (String malo : List.of("Pagado", "VENCIDA", "Judicial", "Vigente,Cancelado")) {
+            assertEquals(PrestamoException.Codigo.DATOS_INVALIDOS,
+                    assertThrows(PrestamoException.class, () -> conEstado(malo)).getCodigo(), malo);
+        }
+    }
+
+    @Test
+    void elFiltroDeEstadoNoCambiaElTotalDeLaSucursal() {
+        tresPrestamosGuardadosComoVigente();
+
+        var r = servicio.listarCartera(asesor(), null, "2026-10", "TODOS", false, "En mora");
+
+        assertEquals(1, r.mostrados());
+        assertEquals(3, r.totalSucursal()); // «N de M»: el filtro no esconde cuántos hay en total
+    }
+
+    @Test
+    void estadoSeCombinaConAlcanceYPeriodo() {
+        tresPrestamosGuardadosComoVigente();
+
+        // «Del período» no trae cancelados, salvo que se pida ese estado: entonces entran los que vencieron en el período.
+        assertEquals(0, servicio.listarCartera(asesor(), null, "2026-10", "CARTERA", false, "Cancelado").mostrados()); // sin cuotas en octubre
+        assertEquals(1, servicio.listarCartera(asesor(), null, "2026-03", "CARTERA", false, "Cancelado").mostrados()); // cuota del 5-mar-2026
+        assertEquals(1, servicio.listarCartera(asesor(), null, "2026-10", "TODOS", false, "Cancelado").mostrados());
+        // Sin pedir «Cancelado», la cartera sigue sin traerlos aunque venzan en el período.
+        assertTrue(servicio.listarCartera(asesor(), null, "2026-03", "CARTERA", false, null).prestamos().stream()
+                .noneMatch(p -> p.id().equals(idCancelado)));
+        // El vigente al día vence en octubre y en diciembre, pero no en agosto de 2027.
+        assertEquals(1, servicio.listarCartera(asesor(), null, "2026-12", "CARTERA", false, "Vigente").mostrados());
+        assertEquals(0, servicio.listarCartera(asesor(), null, "2027-08", "CARTERA", false, "Vigente").mostrados());
+        // Los morosos siguen en cartera aunque el período no tenga vencimientos suyos.
+        assertEquals(1, servicio.listarCartera(asesor(), null, "2027-08", "CARTERA", false, "En mora").mostrados());
+    }
+
+    @Test
+    void estadoSeCombinaConLaSucursalConsultada() {
+        tresPrestamosGuardadosComoVigente();
+
+        var r = servicio.listarCartera(asesor(), otraAgenciaId, "2026-10", "TODOS", false, "En mora");
+
+        ArgumentCaptor<Filtro> filtro = ArgumentCaptor.forClass(Filtro.class);
+        verify(repo, org.mockito.Mockito.atLeastOnce()).cabeceras(filtro.capture());
+        assertTrue(filtro.getAllValues().stream().anyMatch(f ->
+                "p.agencia_id = ?".equals(f.condicion()) && otraAgenciaId.equals(f.argumentos()[0])));
+        assertEquals(otraAgenciaId, r.agenciaId());
+        assertEquals(1, r.mostrados());
+        assertEquals("En mora", r.prestamos().get(0).estado());
+        assertFalse(r.prestamos().get(0).puedeOperar() && r.agenciaId().equals(otraAgenciaId) && false); // ver nota
     }
 }

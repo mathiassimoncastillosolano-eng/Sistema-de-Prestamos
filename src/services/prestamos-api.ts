@@ -276,7 +276,7 @@ export interface ListadoCarteraApi {
   prestamos: PrestamoListadoApi[];
 }
 
-export interface FiltroCarteraApi { agenciaId?: string; periodo?: string; alcance?: 'CARTERA' | 'TODOS'; soloMios?: boolean }
+export interface FiltroCarteraApi { agenciaId?: string; periodo?: string; alcance?: 'CARTERA' | 'TODOS'; soloMios?: boolean; estado?: EstadoPrestamoApi }
 
 export interface CuotaDetalleApi extends CuotaApi {
   estado: EstadoCuotaApi;
@@ -293,12 +293,25 @@ export interface CuotaDetalleApi extends CuotaApi {
   senal: SenalApi;
 }
 
+/** Datos estructurados de un pago dentro del historial (solo en los eventos «Pago registrado»). */
+export interface PagoEventoApi {
+  /** Ej.: CP-000007 */
+  comprobante: string;
+  importe: number;
+  mora: number;
+  cuota: number;
+  /** Códigos: EFECTIVO, YAPE, TRANSFERENCIA, TARJETA, MERCADOPAGO. */
+  medios: string[];
+}
+
 export interface EventoHistorialApi {
   /** yyyy-MM-dd HH:mm (America/Lima) */
   fechaHora: string;
   tipo: string;
   descripcion: string;
   usuario: string;
+  /** Solo en «Pago registrado»; en «Préstamo registrado» viene null. */
+  pago?: PagoEventoApi | null;
 }
 
 /** GET /api/prestamos/{id}. */
@@ -472,6 +485,7 @@ export const prestamosApi = {
     if (f.periodo) q.set('periodo', f.periodo);
     if (f.alcance) q.set('alcance', f.alcance);
     if (f.soloMios) q.set('soloMios', 'true');
+    if (f.estado) q.set('estado', f.estado);
     const t = q.toString();
     return llamar<ListadoCarteraApi>(t ? `?${t}` : '', { method: 'GET' });
   },

@@ -14,12 +14,12 @@ import { Select } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { useUsuario } from '@/hooks/use-auth';
 import { cn } from '@/lib/utils';
-import { PrestamoApiError, prestamosApi, type ListadoCarteraApi, type SenalApi } from '@/services/prestamos-api';
 import { marcarExtrajudiciales } from './extrajudicial';
 import { VisorContratoPrestamo } from './loan-actions';
 import { TarjetaPrestamo, columnasPrestamo, textoBusquedaPrestamo } from './loan-columns';
 import { TEXTO_SENAL_PRESTAMO } from './senal';
 import { useAccionesPrestamo } from './use-contrato';
+import { PrestamoApiError, prestamosApi, type EstadoPrestamoApi, type ListadoCarteraApi, type SenalApi } from '@/services/prestamos-api';
 
 type FiltroSenal = 'todos' | SenalApi | 'EXTRAJUDICIAL';
 type Alcance = 'CARTERA' | 'TODOS';
@@ -70,6 +70,8 @@ export default function LoansPage() {
   const [agenciaId, setAgenciaId] = useState<string | undefined>(undefined);
   const [periodo, setPeriodo] = useState<string | undefined>(undefined);
   const [alcance, setAlcance] = useState<Alcance>('CARTERA');
+  /* Estado del préstamo calculado por el servidor (Vigente / En mora / Cancelado). '' = sin filtrar. No es la señal de color. */
+  const [estado, setEstado] = useState<EstadoPrestamoApi | ''>('');
   /* Agencia que había antes de pasar a «Todos» (que cambia a todas las agencias): se recupera al volver a «Del período». */
   const [agenciaPrevia, setAgenciaPrevia] = useState<{ id: string | undefined } | null>(null);
   const buscando = q.trim() !== '';
@@ -77,16 +79,16 @@ export default function LoansPage() {
   useEffect(() => {
     let vigente = true;
     setError(null);
-    const filtro = { periodo, alcance, soloMios: solo };
+    const filtro = { periodo, alcance, soloMios: solo, estado: estado || undefined };
     let pedido;
-    if (buscando) pedido = prestamosApi.listarTodasLasAgencias({ alcance: 'TODOS', soloMios: solo });
+    if (buscando) pedido = prestamosApi.listarTodasLasAgencias({ alcance: 'TODOS', soloMios: solo, estado: estado || undefined });
     else if (agenciaId === TODAS) pedido = prestamosApi.listarTodasLasAgencias(filtro);
     else pedido = prestamosApi.listar({ ...filtro, agenciaId });
     pedido
       .then((l) => { if (vigente) setDatos(l); })
       .catch((e: unknown) => { if (vigente) setError(e instanceof PrestamoApiError ? e.message : 'No se pudo cargar el listado de préstamos.'); });
     return () => { vigente = false; };
-  }, [intento, agenciaId, periodo, alcance, solo, buscando]);
+  }, [intento, agenciaId, periodo, alcance, solo, buscando, estado]);
 
   /* Los extrajudiciales tienen su propio estado: no cuentan en los indicadores ni en los demás filtros. */
   const todas = useMemo(() => marcarExtrajudiciales(datos?.prestamos ?? [], datos?.fechaCorte), [datos]);
@@ -94,7 +96,7 @@ export default function LoansPage() {
   /* Si el usuario busca, los extrajudiciales salen junto con el resto para que los encuentre. */
   const filas = useMemo(() => (buscando ? todas : todas.filter((p) => p.situacionJudicial !== 'EXTRAJUDICIAL')), [todas, buscando]);
   const verJudicial = senal === 'EXTRAJUDICIAL';
-  const hayFiltros = !!q || solo || senal !== 'todos' || alcance !== 'CARTERA';
+  const hayFiltros = !!q || solo || senal !== 'todos' || alcance !== 'CARTERA' || estado !== '';
   const filtros = useMemo(() => (senal === 'todos' || senal === 'EXTRAJUDICIAL' ? [] : [{ id: 'estado', value: senal }]), [senal]);
   const opciones = useMemo(() => [
     { value: 'todos' as const, label: <>Todos <span className="num text-xs opacity-70">{filas.length}</span></> },
@@ -120,10 +122,10 @@ export default function LoansPage() {
 
   const fuera = datos ? datos.totalSucursal - datos.mostrados : 0;
   const todasLasAgencias = !!datos && datos.agenciaId === null;
-  const hayCambios = !!q || solo || senal !== 'todos' || alcance !== 'CARTERA' || agenciaId !== undefined || periodo !== undefined;
+  const hayCambios = !!q || solo || senal !== 'todos' || alcance !== 'CARTERA' || agenciaId !== undefined || periodo !== undefined || estado !== '';
   const limpiar = () => {
-    if (buscando || solo || alcance !== 'CARTERA' || agenciaId !== undefined || periodo !== undefined) setDatos(null);
-    setQ(''); setSolo(false); setSenal('todos'); setSenalElegida(false); setAlcance('CARTERA'); setAgenciaId(undefined); setPeriodo(undefined); setAgenciaPrevia(null);
+    if (buscando || solo || alcance !== 'CARTERA' || agenciaId !== undefined || periodo !== undefined || estado !== '') setDatos(null);
+    setQ(''); setSolo(false); setSenal('todos'); setSenalElegida(false); setAlcance('CARTERA'); setAgenciaId(undefined); setPeriodo(undefined); setAgenciaPrevia(null); setEstado('');
   };
 
   return (
@@ -144,7 +146,7 @@ export default function LoansPage() {
             )}
           </div>
 
-          <div className="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1.1fr)_auto_auto]">
+          <div className="grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1.1fr)_minmax(0,1fr)_auto_auto]">
             <Campo titulo="Agencia">
               <div className="relative [&_button]:h-11 [&_button]:pl-10 sm:[&_button]:h-11">
                 <Building2 aria-hidden className="pointer-events-none absolute left-3.5 top-1/2 z-10 size-4 -translate-y-1/2 text-teal-ink" />
@@ -159,6 +161,17 @@ export default function LoansPage() {
               <MonthPicker className="h-11 w-full" value={alcance === 'TODOS' ? '' : periodoActual} hoy={datos?.fechaCorte.slice(0, 7)}
                 disabled={alcance === 'CARTERA' && !periodoActual} placeholder="Seleccionar período"
                 onChange={(p) => { if (alcance === 'TODOS') cambiarAlcance('CARTERA', p); else { setDatos(null); setPeriodo(p); } }} />
+            </Campo>
+            <Campo titulo="Estado del préstamo">
+              <div className="[&_button]:h-11">
+                <Select id="filtro-estado" aria-label="Estado del préstamo" value={estado}
+                  onChange={(e) => { setDatos(null); setEstado(e.target.value as EstadoPrestamoApi | ''); }}>
+                  <option value="">Todos los estados</option>
+                  <option value="Vigente">Vigente</option>
+                  <option value="En mora">En mora</option>
+                  <option value="Cancelado">Cancelado</option>
+                </Select>
+              </div>
             </Campo>
             <Campo titulo="Mostrar">
               <Segmented<Alcance> aria-label="Qué mostrar" fill className="xl:w-56" value={alcance} onValueChange={(a) => cambiarAlcance(a)}

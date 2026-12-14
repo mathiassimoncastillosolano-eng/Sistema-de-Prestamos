@@ -284,7 +284,8 @@ export function listadoCartera(q: URLSearchParams) {
   const alcance = (q.get('alcance') ?? 'CARTERA') as 'CARTERA' | 'TODOS';
   const norte = q.get('agenciaId') === 'a2';
   const base = norte ? (alcance === 'TODOS' ? [PAGADO_OTRA_AGENCIA] : []) : LISTADO;
-  const filas = base.filter((p) => !solo || p.propio);
+  const estado = q.get('estado');
+  const filas = base.filter((p) => (!solo || p.propio) && (!estado || p.estado === estado));
   return {
     agenciaId: norte ? 'a2' : 'a1', agenciaNombre: norte ? 'Norte Prueba' : 'Sur Prueba', periodo: q.get('periodo') ?? '2026-10', alcance, soloMios: solo, fechaCorte: HOY_PRUEBA,
     semanaDesde: '2026-10-12', semanaHasta: '2026-10-18', totalSucursal: base.length, mostrados: filas.length, puedeOperar: !norte,

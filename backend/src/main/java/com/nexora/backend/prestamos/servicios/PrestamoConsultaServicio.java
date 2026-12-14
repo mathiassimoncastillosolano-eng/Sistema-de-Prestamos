@@ -2,6 +2,9 @@ package com.nexora.backend.prestamos.servicios;
 
 import com.nexora.backend.autenticacion.entidades.Perfil;
 import com.nexora.backend.pagos.dominio.CalculadoraMora.Abono;
+import com.nexora.backend.pagos.dominio.ComprobantePago;
+import com.nexora.backend.pagos.repositorios.PagoRepositorio;
+import com.nexora.backend.pagos.repositorios.PagoRepositorio.PagoResumen;
 import com.nexora.backend.prestamos.dominio.CapacidadEndeudamiento;
 import com.nexora.backend.prestamos.dominio.DeudaConsolidada;
 import com.nexora.backend.prestamos.dominio.DeudaConsolidada.Aporte;
@@ -15,6 +18,7 @@ import com.nexora.backend.prestamos.dominio.EvaluadorCartera.Evaluacion;
 import com.nexora.backend.prestamos.dto.PrestamoDetalle;
 import com.nexora.backend.prestamos.dto.PrestamoDetalle.CuotaDetalle;
 import com.nexora.backend.prestamos.dto.PrestamoDetalle.EventoHistorial;
+import com.nexora.backend.prestamos.dto.PrestamoDetalle.PagoEvento;
 import com.nexora.backend.prestamos.dto.PerfilFinancieroRespuesta;
 import com.nexora.backend.prestamos.dto.PerfilFinancieroRespuesta.IntegranteRespuesta;
 import com.nexora.backend.prestamos.dto.PerfilFinancieroRespuesta.PrestamoConsolidadoRespuesta;
@@ -34,9 +38,12 @@ import com.nexora.backend.prestamos.repositorios.PrestamoConsultaRepositorio.Int
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.time.YearMonth;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -59,19 +66,30 @@ public class PrestamoConsultaServicio {
     private static final Logger LOG = LoggerFactory.getLogger(PrestamoConsultaServicio.class);
     private static final Set<String> ESTADOS_PRESTAMO = Set.of(
             EvaluadorCartera.PRESTAMO_VIGENTE, EvaluadorCartera.PRESTAMO_EN_MORA, EvaluadorCartera.PRESTAMO_CANCELADO);
+    private static final ZoneId LIMA = ZoneId.of("America/Lima");
+    private static final DateTimeFormatter FECHA_HORA_HISTORIAL = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
     private static final Set<String> ESTADOS_CUOTA = Set.of(
             EvaluadorCartera.CUOTA_PENDIENTE, EvaluadorCartera.CUOTA_PAGADA, EvaluadorCartera.CUOTA_VENCIDA);
 
     private final PrestamoConsultaRepositorio repositorio;
+    /** Solo se usa para LEER los pagos del préstamo (historial del detalle); registrar pagos es de PagoServicio. */
+    private final PagoRepositorio pagos;
     private final Clock reloj;
 
-    public PrestamoConsultaServicio(PrestamoConsultaRepositorio repositorio, Clock reloj) {
+    public PrestamoConsultaServicio(PrestamoConsultaRepositorio repositorio, PagoRepositorio pagos, Clock reloj) {
         this.repositorio = repositorio;
+        this.pagos = pagos;
         this.reloj = reloj;
     }
 
     public static final String ALCANCE_CARTERA = "CARTERA";
-    public static final String ALCANCE_TODOS = "TODOS";
+        public static final String ALCANCE_TODOS = "TODOS";
+
+    /** Atajo sin filtro por estado del préstamo (lo usan las pruebas y otros llamadores). */
+    public ListadoCartera listarCartera(Perfil perfil, UUID agenciaSolicitada, String periodoTexto, String alcanceTexto,
+                                        boolean soloMios) {
+        return listarCartera(perfil, agenciaSolicitada, periodoTexto, alcanceTexto, soloMios, null);
+    }
 
     /**
      * Cartera por sucursal y período. Todo trabajador autenticado puede CONSULTAR cualquier sucursal (solo lectura); las
@@ -82,11 +100,13 @@ public class PrestamoConsultaServicio {
      * más TODOS los morosos de la sucursal aunque sus vencimientos sean anteriores. Alcance TODOS: sin ninguna exclusión
      * (pagados, futuros, extrajudiciales). El período filtra VENCIMIENTOS, no la fecha en que se creó el préstamo.
      *
+     * <p>{@code estadoTexto} (opcional: Vigente, En mora o Cancelado) filtra por el estado ya calculado del préstamo.
+     *
      * @param agenciaSolicitada null = la sucursal del usuario (gerencia, sin sucursal: todas)
      */
     @Transactional(readOnly = true)
     public ListadoCartera listarCartera(Perfil perfil, UUID agenciaSolicitada, String periodoTexto, String alcanceTexto,
-                                        boolean soloMios) {
+                                        boolean soloMios, String estadoTexto) {
         exigirPerfil(perfil);
         if ("asesor".equals(perfil.getRol()) && perfil.getAgencia() == null) {
             throw new PrestamoException(Codigo.SIN_PERMISO, "Tu usuario no tiene una sucursal asignada.");
@@ -94,6 +114,8 @@ public class PrestamoConsultaServicio {
         LocalDate hoy = LocalDate.now(reloj);
         YearMonth periodo = periodo(periodoTexto, hoy);
         String alcance = alcance(alcanceTexto);
+        String estadoFiltro = estadoPrestamo(estadoTexto);
+        boolean pedidoCancelado = EvaluadorCartera.PRESTAMO_CANCELADO.equals(estadoFiltro);
 
         List<AgenciaFila> activas = repositorio.agenciasActivas();
         UUID propia = perfil.getAgencia() == null ? null : perfil.getAgencia().getId();
@@ -114,7 +136,8 @@ public class PrestamoConsultaServicio {
             Evaluacion e = EvaluadorCartera.evaluar(c.estado(), cuotas.getOrDefault(c.id(), List.of()),
                     abonos.getOrDefault(c.id(), Map.of()), hoy);
             boolean venceEnPeriodo = e.cuotas().stream().anyMatch(q -> YearMonth.from(q.fechaVencimiento()).equals(periodo));
-            boolean enCartera = !EvaluadorCartera.PRESTAMO_CANCELADO.equals(e.estado())
+            // Un cancelado nunca está en mora: solo entra en «Del período» si se pidió ese estado y venció en el período.
+            boolean enCartera = (pedidoCancelado || !EvaluadorCartera.PRESTAMO_CANCELADO.equals(e.estado()))
                     && !c.fechaDesembolso().isAfter(hoy)
                     && (venceEnPeriodo || e.cuotasVencidas() > 0);
             boolean propio = c.asesorId().equals(perfil.getId());
@@ -122,6 +145,10 @@ public class PrestamoConsultaServicio {
                 continue;
             }
             if (ALCANCE_CARTERA.equals(alcance) && !enCartera) {
+                continue;
+            }
+            // Estado YA calculado (EvaluadorCartera), no el guardado en la base.
+            if (estadoFiltro != null && !estadoFiltro.equals(e.estado())) {
                 continue;
             }
             String estadoCliente = estadosClientes.getOrDefault(c.clienteId(), EstadoCliente.ACTIVO);
@@ -181,6 +208,22 @@ public class PrestamoConsultaServicio {
         return a;
     }
 
+    
+    /** null o vacío = sin filtro. Acepta Vigente, En mora o Cancelado (sin importar mayúsculas); otro valor es 400. */
+    private static String estadoPrestamo(String texto) {
+        if (texto == null || texto.isBlank()) {
+            return null;
+        }
+        String buscado = texto.trim();
+        for (String valido : List.of(EvaluadorCartera.PRESTAMO_VIGENTE, EvaluadorCartera.PRESTAMO_EN_MORA,
+                EvaluadorCartera.PRESTAMO_CANCELADO)) {
+            if (valido.equalsIgnoreCase(buscado)) {
+                return valido;
+            }
+        }
+        throw new PrestamoException(Codigo.DATOS_INVALIDOS, "El estado debe ser Vigente, En mora o Cancelado.");
+    }
+
     private static void exigirPerfil(Perfil perfil) {
         if (perfil == null) {
             throw new PrestamoException(Codigo.SIN_PERMISO, "No se pudo identificar al usuario de la sesión.");
@@ -207,9 +250,7 @@ public class PrestamoConsultaServicio {
         BigDecimal totalIntereses = guardadas.stream().map(CuotaGuardada::interes).reduce(BigDecimal.ZERO, BigDecimal::add);
         // Todas las cuotas valen lo mismo salvo la última (absorbe el redondeo): la primera es la cuota mensual.
         BigDecimal cuotaMensual = guardadas.get(0).importeCuota();
-        List<EventoHistorial> historial = List.of(new EventoHistorial(c.registradoEn(), "Préstamo registrado",
-                "PR-" + c.numero() + " por " + soles(c.capital()) + " a " + c.clienteNombre()
-                        + " · fecha del préstamo " + c.fechaDesembolso(), c.asesorNombre()));
+        List<EventoHistorial> historial = historialDe(c, pagos.pagosDe(id));
 
         return new PrestamoDetalle(c.id(), c.numero(), c.clienteId(), c.clienteNombre(), c.clienteTipoDocumento(),
                 c.clienteNumeroDocumento(), c.clienteCodigo(), c.clienteTelefono(), c.agenciaNombre(), c.asesorNombre(), "PEN", c.capital(), c.plazoMeses(),
@@ -484,6 +525,59 @@ public class PrestamoConsultaServicio {
                     .computeIfAbsent(f.cuotaNumero(), k -> new ArrayList<>()).add(f.abono());
         }
         return mapa;
+    }
+
+    /**
+     * Historial administrativo: un evento por cada pago (del más reciente al más antiguo) y al final "Préstamo registrado".
+     * Solo LEE los pagos; el número de comprobante sale de ComprobantePago.codigo, igual que en "Pagos registrados".
+     */
+    private static List<EventoHistorial> historialDe(CabeceraPrestamo c, List<PagoResumen> pagosDelPrestamo) {
+        Comparator<PagoResumen> masRecientePrimero = Comparator.comparing(PagoResumen::registradoEn)
+                .thenComparingLong(PagoResumen::numero).reversed();
+        List<EventoHistorial> eventos = new ArrayList<>();
+        pagosDelPrestamo.stream().sorted(masRecientePrimero).forEach(p -> eventos.add(new EventoHistorial(
+            p.registradoEn().atZoneSameInstant(LIMA).format(FECHA_HORA_HISTORIAL), "Pago registrado", descripcionDePago(p),
+            p.registradoPor(),
+            new PagoEvento(ComprobantePago.codigo(p.numero()), p.importeAplicado(), p.importeMora(), p.importeCuota(),
+                    codigosDeMedios(p.medios())))));
+        eventos.add(new EventoHistorial(c.registradoEn(), "Préstamo registrado",
+                "PR-" + c.numero() + " por " + soles(c.capital()) + " a " + c.clienteNombre()
+                        + " · fecha del préstamo " + c.fechaDesembolso(), c.asesorNombre()));
+        return List.copyOf(eventos);
+    }
+
+    /** Ej.: "CP-000007 · S/ 200.00 (mora S/ 6.00, cuota S/ 194.00) · Efectivo + Yape". */
+        /** Ej.: "CP-000007 · S/ 200.00 (mora S/ 6.00, cuota S/ 194.00) · Efectivo + Yape". */
+    private static String descripcionDePago(PagoResumen p) {
+        StringBuilder d = new StringBuilder(ComprobantePago.codigo(p.numero())).append(" · ").append(soles(p.importeAplicado()))
+                .append(" (mora ").append(soles(p.importeMora())).append(", cuota ").append(soles(p.importeCuota())).append(")");
+        List<String> medios = codigosDeMedios(p.medios());
+        if (!medios.isEmpty()) {
+            d.append(" · ").append(String.join(" + ", medios.stream().map(PrestamoConsultaServicio::nombreMedio).toList()));
+        }
+        return d.toString();
+    }
+
+    /** "EFECTIVO,YAPE" -> ["EFECTIVO","YAPE"]; null o en blanco -> lista vacía. */
+    private static List<String> codigosDeMedios(String medios) {
+        if (medios == null || medios.isBlank()) {
+            return List.of();
+        }
+        return java.util.Arrays.stream(medios.split(","))
+                .map(String::trim)
+                .filter(m -> !m.isEmpty())
+                .toList();
+    }
+
+    private static String nombreMedio(String medio) {
+        return switch (medio.trim().toUpperCase(Locale.ROOT)) {
+            case "EFECTIVO" -> "Efectivo";
+            case "YAPE" -> "Yape";
+            case "TRANSFERENCIA" -> "Transferencia";
+            case "TARJETA" -> "Tarjeta";
+            case "MERCADOPAGO" -> "Mercado Pago";
+            default -> medio.trim();
+        };
     }
 
     private static String soles(BigDecimal importe) {
