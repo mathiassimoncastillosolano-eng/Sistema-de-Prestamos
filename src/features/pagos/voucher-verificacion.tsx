@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Modal } from '@/components/ui/modal';
 import { fecha } from '@/lib/dates';
 import { money } from '@/lib/format';
+import { NOMBRE_COMPROBANTE, NOMBRE_CORTO, tipoDeComprobante } from '@/lib/tipo-comprobante';
 import { cn } from '@/lib/utils';
 import type { Lectura } from '@/services/lecturas-store';
 import type {
@@ -241,6 +242,7 @@ export function ResultadoVerificacion({ v, lecturas, asociando, alQuitar, alVolv
 export function PagoAsociado({ r, prestamoId }: { r: VoucherAsociadoApi; prestamoId: string }) {
   const { generando, fallo, descargar } = useDescargaComprobante();
   const p = r.pago;
+  const tipo = tipoDeComprobante(p.comprobante);
   return (
     <section aria-label="Pago asociado" className="animate-rise overflow-hidden rounded-panel border border-success/40 bg-surface shadow-pop">
       <div className="voucher-noche relative flex flex-col items-center px-6 py-6 text-center text-white">
@@ -250,6 +252,7 @@ export function PagoAsociado({ r, prestamoId }: { r: VoucherAsociadoApi; prestam
         </span>
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#2fe0c8]">{p.repetido ? 'Este pago ya estaba asociado' : 'Pago asociado'}</p>
         <h2 className="mt-1 text-xl font-bold tracking-tight">{p.comprobante}</h2>
+        <p className="text-sm text-[#b9c9dc]">{NOMBRE_COMPROBANTE[tipo]}</p>
         <p className="num mt-2 text-3xl font-bold tracking-tight"><AnimatedNumber value={p.importeAplicado} format={(n) => money(n)} /></p>
         <p className="mt-2 text-sm text-[#b9c9dc]">
           {r.operaciones === 1 ? '1 pago verificado' : `${r.operaciones} pagos verificados`} · fecha efectiva {fecha(p.fechaEfectiva)}
@@ -269,7 +272,7 @@ export function PagoAsociado({ r, prestamoId }: { r: VoucherAsociadoApi; prestam
         )}
         {p.repetido && <p className="text-sm text-ink-muted">No se duplicó nada: es el mismo pago registrado antes.</p>}
         <div className="flex flex-wrap gap-2">
-          <Button variant="primary" loading={generando} onClick={() => void descargar(p.pagoId)}><Download className="size-4" aria-hidden />{fallo ? 'Regenerar comprobante PDF' : 'Descargar comprobante PDF'}</Button>
+          <Button variant="primary" loading={generando} onClick={() => void descargar(p.pagoId)}><Download className="size-4" aria-hidden />{fallo ? `Regenerar ${NOMBRE_CORTO[tipo]} PDF` : `Descargar ${NOMBRE_CORTO[tipo]} PDF`}</Button>
           <Button asChild><Link to={`/prestamos/${prestamoId}`}>Volver al préstamo</Link></Button>
         </div>
       </div>

@@ -1,6 +1,7 @@
 package com.nexora.backend.pagos.repositorios;
 
 import com.nexora.backend.pagos.dominio.CalculadoraMora.Abono;
+import com.nexora.backend.pagos.dominio.ComprobantePago;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
@@ -31,7 +32,8 @@ public class PagoRepositorio {
     public record PrestamoBase(UUID id, long numero, UUID agenciaId, String agenciaNombre, UUID clienteId, String estado,
                                LocalDate fechaPrestamo) { }
 
-    public record ClienteBase(UUID id, String nombre, String tipoDocumento, String numeroDocumento, String representante) { }
+    public record ClienteBase(UUID id, String nombre, String tipoDocumento, String numeroDocumento, String representante,
+                              String domicilio) { }
 
     public record CuotaFila(int numero, LocalDate vencimiento, BigDecimal capital, BigDecimal interes, BigDecimal importeCuota,
                             String estadoGuardado) { }
@@ -60,10 +62,11 @@ public class PagoRepositorio {
 
     public Optional<ClienteBase> cliente(UUID clienteId) {
         return primero(jdbc.query("""
-                select id, nombre, tipo_documento, numero_documento, representante_nombre
+                select id, nombre, tipo_documento, numero_documento, representante_nombre, domicilio
                 from public.clientes where id = ?
                 """, (rs, i) -> new ClienteBase(rs.getObject("id", UUID.class), rs.getString("nombre"),
-                rs.getString("tipo_documento"), rs.getString("numero_documento"), rs.getString("representante_nombre")), clienteId));
+                rs.getString("tipo_documento"), rs.getString("numero_documento"), rs.getString("representante_nombre"),
+                rs.getString("domicilio")), clienteId));
     }
 
     public List<CuotaFila> cuotas(UUID prestamoId) {
@@ -159,7 +162,21 @@ public class PagoRepositorio {
 
     public record PagoResumen(UUID id, long numero, String origen, LocalDate fechaEfectiva, OffsetDateTime registradoEn,
                               BigDecimal importeAplicado, BigDecimal importeMora, BigDecimal importeCuota, BigDecimal vuelto,
-                              String registradoPor, String medios) { }
+                              String registradoPor, String medios, String serie, Integer correlativo) {
+
+        /** Pago con comprobante antiguo (sin serie). */
+        public PagoResumen(UUID id, long numero, String origen, LocalDate fechaEfectiva, OffsetDateTime registradoEn,
+                           BigDecimal importeAplicado, BigDecimal importeMora, BigDecimal importeCuota, BigDecimal vuelto,
+                           String registradoPor, String medios) {
+            this(id, numero, origen, fechaEfectiva, registradoEn, importeAplicado, importeMora, importeCuota, vuelto, registradoPor,
+                    medios, null, null);
+        }
+
+        /** B001-00000012, F001-00000003 o, en los antiguos, CP-000007. */
+        public String comprobante() {
+            return ComprobantePago.codigo(numero, serie, correlativo);
+        }
+    }
 
     /** Pagos de un préstamo, del más reciente al más antiguo (para el detalle y la reimpresión de comprobantes). */
     public List<PagoResumen> pagosDe(UUID prestamoId) {
@@ -167,38 +184,67 @@ public class PagoRepositorio {
                 select pg.id, pg.numero, pg.origen, pg.fecha_efectiva, pg.registrado_en, pg.importe_aplicado, pg.importe_mora,
                        pg.importe_cuota, pg.vuelto,
                        btrim(regexp_replace(pf.nombres || ' ' || pf.apellidos, '\\s+', ' ', 'g')) as trabajador,
-                       (select string_agg(m.medio, ',' order by m.medio) from public.pago_medios m where m.pago_id = pg.id) as medios
+                       (select string_agg(m.medio, ',' order by m.medio) from public.pago_medios m where m.pago_id = pg.id) as medios,
+                       c.serie, c.correlativo
                 from public.pagos pg join public.perfiles pf on pf.id = pg.registrado_por
+                left join public.comprobantes_pago c on c.pago_id = pg.id
                 where pg.prestamo_id = ?
                 order by pg.registrado_en desc, pg.numero desc
                 """, (rs, i) -> new PagoResumen(rs.getObject("id", UUID.class), rs.getLong("numero"), rs.getString("origen"),
                 rs.getObject("fecha_efectiva", LocalDate.class), rs.getObject("registrado_en", OffsetDateTime.class),
                 rs.getBigDecimal("importe_aplicado"), rs.getBigDecimal("importe_mora"), rs.getBigDecimal("importe_cuota"),
-                rs.getBigDecimal("vuelto"), rs.getString("trabajador"), rs.getString("medios")), prestamoId);
+                rs.getBigDecimal("vuelto"), rs.getString("trabajador"), rs.getString("medios"), rs.getString("serie"),
+                rs.getObject("correlativo", Integer.class)), prestamoId);
     }
 
     // ------------------------------------------------------------------------------------------------ comprobantes
 
     public record ComprobanteGuardado(UUID id, long numero, UUID pagoId, UUID prestamoId, String plantillaVersion, String datos,
-                                      String huella, OffsetDateTime generadoEn) { }
+                                      String huella, OffsetDateTime generadoEn, String serie, Integer correlativo) {
 
-    /** El número del comprobante es el del pago (identity): se guarda explícitamente para que el JSON y la fila coincidan. */
-    public void insertarComprobante(UUID pagoId, long numero, String plantilla, String datos, String huella, UUID generadoPor) {
+        /** B001-00000012, F001-00000003 o, en los antiguos, CP-000007. */
+        public String codigo() {
+            return ComprobantePago.codigo(numero, serie, correlativo);
+        }
+    }
+
+    /**
+     * Siguiente correlativo de la serie (B001 o F001). La fila del contador queda bloqueada hasta el final de la transacción
+     * del pago: dos pagos simultáneos nunca reciben el mismo número y, si el pago falla, el número no se consume.
+     */
+    public int siguienteCorrelativo(String serie) {
+        return primero(jdbc.query("""
+                update public.comprobante_series set ultimo_correlativo = ultimo_correlativo + 1
+                where serie = ?
+                returning ultimo_correlativo
+                """, (rs, i) -> rs.getInt(1), serie))
+                .orElseThrow(() -> new IllegalStateException("La serie " + serie + " no existe en comprobante_series."));
+    }
+
+    /**
+     * Guarda el comprobante. El número interno es el del pago (identity), para que el JSON y la fila coincidan; la boleta
+     * o factura guarda además su tipo, serie y correlativo (únicos por serie en la base).
+     */
+    public void insertarComprobante(UUID pagoId, long numero, String plantilla, String datos, String huella, UUID generadoPor,
+                                    String tipo, String serie, int correlativo) {
         jdbc.update("""
-                insert into public.comprobantes_pago (numero, pago_id, plantilla_version, datos, huella_sha256, generado_por)
+                insert into public.comprobantes_pago (numero, pago_id, plantilla_version, datos, huella_sha256, generado_por,
+                                                      tipo_comprobante, serie, correlativo)
                 overriding system value
-                values (?, ?, ?, ?, ?, ?)
-                """, numero, pagoId, plantilla, datos, huella, generadoPor);
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, numero, pagoId, plantilla, datos, huella, generadoPor, tipo, serie, correlativo);
     }
 
     public Optional<ComprobanteGuardado> comprobantePorPago(UUID pagoId) {
         return primero(jdbc.query("""
-                select c.id, c.numero, c.pago_id, pg.prestamo_id, c.plantilla_version, c.datos, c.huella_sha256, c.generado_en
+                select c.id, c.numero, c.pago_id, pg.prestamo_id, c.plantilla_version, c.datos, c.huella_sha256, c.generado_en,
+                       c.serie, c.correlativo
                 from public.comprobantes_pago c join public.pagos pg on pg.id = c.pago_id
                 where c.pago_id = ?
                 """, (rs, i) -> new ComprobanteGuardado(rs.getObject("id", UUID.class), rs.getLong("numero"),
                 rs.getObject("pago_id", UUID.class), rs.getObject("prestamo_id", UUID.class), rs.getString("plantilla_version"),
-                rs.getString("datos"), rs.getString("huella_sha256"), rs.getObject("generado_en", OffsetDateTime.class)), pagoId));
+                rs.getString("datos"), rs.getString("huella_sha256"), rs.getObject("generado_en", OffsetDateTime.class),
+                rs.getString("serie"), rs.getObject("correlativo", Integer.class)), pagoId));
     }
 
     // ------------------------------------------------------------------------------------------------ cobros en curso

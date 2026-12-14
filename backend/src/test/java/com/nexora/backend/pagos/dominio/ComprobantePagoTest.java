@@ -48,6 +48,13 @@ class ComprobantePagoTest {
     }
 
     @Test
+    void elCodigoEsSerieYCorrelativoYLosAntiguosConservanSuNumeroCp() {
+        assertEquals("B001-00000012", ComprobantePago.codigo(7, "B001", 12));
+        assertEquals("F001-00000003", ComprobantePago.codigo(7, "F001", 3));
+        assertEquals("CP-000007", ComprobantePago.codigo(7, null, null));
+    }
+
+    @Test
     void unVoucherVerificadoEnNotipagosNoEsSimuladoYListaSusOperaciones() {
         VoucherDatos v = new VoucherDatos(List.of(
                 new OperacionVoucher("2026-10-07T09:15", new BigDecimal("60.00"), new BigDecimal("60.00"), "12345678", "Maria L. Q.", "Yape"),

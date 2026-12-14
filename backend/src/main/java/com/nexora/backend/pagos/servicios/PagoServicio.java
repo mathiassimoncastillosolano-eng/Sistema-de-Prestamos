@@ -9,6 +9,7 @@ import com.nexora.backend.pagos.dominio.CalculadoraMora;
 import com.nexora.backend.pagos.dominio.CalculadoraMora.Abono;
 import com.nexora.backend.pagos.dominio.CalculadoraMora.Situacion;
 import com.nexora.backend.pagos.dominio.ComprobantePago;
+import com.nexora.backend.pagos.dominio.ComprobanteTributario;
 import com.nexora.backend.pagos.dominio.ComprobantePago.Emisor;
 import com.nexora.backend.pagos.dominio.ComprobantePago.VoucherDatos;
 import com.nexora.backend.pagos.dominio.DesgloseMora;
@@ -25,6 +26,7 @@ import com.nexora.backend.pagos.repositorios.PagoRepositorio.ClienteBase;
 import com.nexora.backend.pagos.repositorios.PagoRepositorio.ComprobanteGuardado;
 import com.nexora.backend.pagos.repositorios.PagoRepositorio.CuotaFila;
 import com.nexora.backend.pagos.repositorios.PagoRepositorio.PagoCreado;
+import com.nexora.backend.pagos.repositorios.PagoRepositorio.PagoResumen;
 import com.nexora.backend.pagos.repositorios.PagoRepositorio.PrestamoBase;
 import com.nexora.backend.prestamos.dominio.EvaluadorCartera;
 import com.nexora.backend.prestamos.excepciones.PrestamoException;
@@ -38,6 +40,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -266,18 +269,38 @@ public class PagoServicio {
                         m.procedencia()))
                 .toList();
         String registradoEn = pago.registradoEn().atZoneSameInstant(ZoneId.of("America/Lima")).toOffsetDateTime().withNano(0).format(ISO);
+        ComprobantePago.Tributario tributario = boletaOFactura(prestamo, cliente, r.aplicaciones());
         String json = ComprobantePago.aJson(new ComprobantePago.Entrada(pago.numero(), emisor, cliente.nombre(),
                 cliente.tipoDocumento(), cliente.numeroDocumento(), prestamo.numero(), prestamo.fechaPrestamo(),
                 prestamo.agenciaNombre(), repositorio.nombreDePerfil(o.asesor().getId()), o.origen(), efectiva, registradoEn,
                 mediosComprobante, r.aplicaciones(), r.totalAplicado(), r.totalMora(), r.totalCuota(), efectivoEntregado, vuelto,
-                r.deudaTotalAntes(), r.deudaTotalDespues(), o.voucher()));
-        repositorio.insertarComprobante(pago.id(), pago.numero(), ComprobantePago.PLANTILLA_VERSION, json,
-                ComprobantePago.huella(json), o.asesor().getId());
+                r.deudaTotalAntes(), r.deudaTotalDespues(), o.voucher(), tributario));
+        repositorio.insertarComprobante(pago.id(), pago.numero(), ComprobantePago.PLANTILLA_TRIBUTARIA, json,
+                ComprobantePago.huella(json), o.asesor().getId(), tributario.tipo(), tributario.serie(), tributario.correlativo());
 
         // El estado del cliente (ACTIVO/MOROSO/EXTRAJUDICIAL) se recalcula con los nuevos abonos.
         estados.actualizar(prestamo.clienteId());
-        return new PagoRegistrado(pago.id(), pago.numero(), ComprobantePago.codigo(pago.numero()), false, efectiva, importe,
-                r.deudaTotalDespues());
+        return new PagoRegistrado(pago.id(), pago.numero(), tributario.numero(), false, efectiva, importe, r.deudaTotalDespues());
+    }
+
+    /**
+     * Boleta (cliente con DNI) o factura (cliente con RUC), numerada en su serie dentro de esta misma transacción, con lo
+     * pagado de cada cuota separado en intereses (gravados), mora y capital (inafectos).
+     */
+    private ComprobantePago.Tributario boletaOFactura(PrestamoBase prestamo, ClienteBase cliente, List<Aplicacion> aplicaciones) {
+        Map<Integer, CuotaFila> cuotas = new HashMap<>();
+        for (CuotaFila c : repositorio.cuotas(prestamo.id())) {
+            cuotas.put(c.numero(), c);
+        }
+        List<ComprobanteTributario.PagoCuota> pagos = aplicaciones.stream()
+                .map(a -> ComprobanteTributario.repartir(a, cuotas.get(a.cuotaNumero()).importeCuota(),
+                        cuotas.get(a.cuotaNumero()).interes()))
+                .toList();
+        String tipo = ComprobanteTributario.tipoPara(cliente.tipoDocumento());
+        String serie = ComprobanteTributario.seriePara(tipo);
+        int correlativo = repositorio.siguienteCorrelativo(serie);
+        return new ComprobantePago.Tributario(tipo, serie, correlativo, cliente.domicilio(),
+                ComprobanteTributario.detalle("PR-" + prestamo.numero(), pagos));
     }
 
     private static void exigirFechaYDeuda(PrestamoBase prestamo, LocalDate efectiva, LocalDate hoy) {
@@ -331,13 +354,10 @@ public class PagoServicio {
     }
 
     private PagoRegistrado repetido(PrestamoBase prestamo, UUID pagoId) {
-        PagoListado p = repositorio.pagosDe(prestamo.id()).stream().filter(x -> x.id().equals(pagoId)).findFirst()
-                .map(x -> new PagoListado(x.id(), ComprobantePago.codigo(x.numero()), x.origen(), x.fechaEfectiva(), null,
-                        x.importeAplicado(), x.importeMora(), x.importeCuota(), x.vuelto(), x.registradoPor(), List.of()))
+        PagoResumen p = repositorio.pagosDe(prestamo.id()).stream().filter(x -> x.id().equals(pagoId)).findFirst()
                 .orElseThrow(() -> new IllegalStateException("El pago repetido no se encontró."));
         BigDecimal deuda = AplicadorPagos.deudaHasta(cuotasConAbonos(prestamo.id()), Integer.MAX_VALUE, LocalDate.now(reloj));
-        long numero = Long.parseLong(p.numero().substring(3));
-        return new PagoRegistrado(pagoId, numero, p.numero(), true, p.fechaEfectiva(), p.importeAplicado(), deuda);
+        return new PagoRegistrado(pagoId, p.numero(), p.comprobante(), true, p.fechaEfectiva(), p.importeAplicado(), deuda);
     }
 
     /** Huella del contenido solicitado: importe y medios (medio:importe:referencia) en orden estable (comparable con huellaPago). */
@@ -448,7 +468,7 @@ public class PagoServicio {
         }
         repositorio.prestamo(prestamoId)
                 .orElseThrow(() -> new PrestamoException(Codigo.PRESTAMO_NO_ENCONTRADO, "El préstamo indicado no existe."));
-        return repositorio.pagosDe(prestamoId).stream().map(p -> new PagoListado(p.id(), ComprobantePago.codigo(p.numero()),
+        return repositorio.pagosDe(prestamoId).stream().map(p -> new PagoListado(p.id(), p.comprobante(),
                 p.origen(), p.fechaEfectiva(),
                 p.registradoEn().atZoneSameInstant(ZoneId.of("America/Lima")).toOffsetDateTime().withNano(0).format(ISO),
                 p.importeAplicado(), p.importeMora(), p.importeCuota(), p.vuelto(), p.registradoPor(),
@@ -466,7 +486,7 @@ public class PagoServicio {
         if (!ComprobantePago.huella(c.datos()).equals(c.huella())) {
             throw new IllegalStateException("La integridad del comprobante guardado no se pudo verificar.");
         }
-        return new ComprobanteRespuesta(c.id(), ComprobantePago.codigo(c.numero()), c.pagoId(), c.prestamoId(), c.plantillaVersion(),
+        return new ComprobanteRespuesta(c.id(), c.codigo(), c.pagoId(), c.prestamoId(), c.plantillaVersion(),
                 c.huella(), c.generadoEn().atZoneSameInstant(ZoneId.of("America/Lima")).toOffsetDateTime().withNano(0).format(ISO),
                 c.datos());
     }
