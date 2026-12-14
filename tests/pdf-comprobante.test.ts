@@ -106,7 +106,7 @@ describe('Comprobante PDF · boleta y factura con formato SUNAT', () => {
     expect(texto).toContain('20612345678');
     expect(texto).toContain('BOLETA DE VENTA ELECTR');
     expect(texto).toContain('B001-00000012');
-    expect(texto).toContain('Op. gravada');
+    expect(texto).toContain('Op. Gravada');
     expect(texto).toContain('S/ 16.95');
     expect(texto).toContain('S/ 3.05');
     expect(texto).toContain('S/ 104.00');
@@ -114,9 +114,18 @@ describe('Comprobante PDF · boleta y factura con formato SUNAT', () => {
     expect(texto).toContain('45678912');
     expect(texto).not.toContain('SUNAT');
     expect(texto).not.toContain('OPERACION SIMULADA');
+    expect(texto).toContain('Forma de pago');
+    expect(texto).toContain('IMPORTE TOTAL');
   });
 
-  it('la factura lleva la razón social y el RUC del cliente y el valor de venta sin IGV', async () => {
+  it('se dibuja solo en negro, sin colores de fondo ni de texto', async () => {
+    const texto = (await crearComprobantePdf(leerComprobante(JSON.stringify(BOLETA)))).output();
+    // jsPDF escribe cada color RGB como «r g b rg» (relleno y texto) o «r g b RG» (trazo): todos deben ser negro.
+    const colores = texto.match(/\d*\.?\d+ \d*\.?\d+ \d*\.?\d+ (?:rg|RG)/g) ?? [];
+    expect(colores.filter((c) => !/^0(?:\.0+)? 0(?:\.0+)? 0(?:\.0+)? (?:rg|RG)$/.test(c))).toEqual([]);
+  });
+
+  it('la factura lleva la razón social y el RUC del cliente y el valor unitario sin IGV', async () => {
     const factura = { ...BOLETA, tipo: 'FACTURA', serie: 'F001', correlativo: 3, numero: 'F001-00000003',
       cliente: { nombre: 'Comercial Andina S.A.C.', tipoDocumento: 'RUC 20', numeroDocumento: '20456789012', domicilio: 'Av. Brasil 500, Lima' } };
     const texto = (await crearComprobantePdf(leerComprobante(JSON.stringify(factura)))).output();
@@ -124,7 +133,7 @@ describe('Comprobante PDF · boleta y factura con formato SUNAT', () => {
     expect(texto).toContain('F001-00000003');
     expect(texto).toContain('Comercial Andina S.A.C.');
     expect(texto).toContain('20456789012');
-    expect(texto).toContain('Gravado');
+    expect(texto).toContain('Valor Unitario');
     expect(texto).toContain('16.95');
   });
 });
