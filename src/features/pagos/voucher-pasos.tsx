@@ -1,7 +1,7 @@
 import { Check, CloudUpload, Link2, ShieldCheck, Sparkles } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
-const PASOS = [{ i: CloudUpload, t: 'Subir capturas' }, { i: Sparkles, t: 'Lectura con IA' }, { i: ShieldCheck, t: 'Verificación NotiPagos' }, { i: Link2, t: 'Asociar pago' }];
+const PASOS = [{ i: CloudUpload, t: 'Subir capturas' }, { i: Sparkles, t: 'Lectura inteligente' }, { i: ShieldCheck, t: 'Verificación NotiPagos' }, { i: Link2, t: 'Asociar pago' }];
 
 /** @param actual paso en curso (0 a 3); 4 = todo terminado */
 export function Pasos({ actual }: { actual: 0 | 1 | 2 | 3 | 4 }) {
