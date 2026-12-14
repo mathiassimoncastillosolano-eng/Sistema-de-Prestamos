@@ -1,10 +1,10 @@
 import { useSyncExternalStore } from 'react';
-import { pagosApi, type LecturaVoucherApi } from './pagos-api';
+import { pagosApi, type LecturaSelladaApi } from './pagos-api';
 import { PrestamoApiError } from './prestamos-api';
 
 /*
- * Lecturas de vouchers SOLO EN MEMORIA: sobreviven al cambiar de pantalla y se pierden al recargar la página o cambiar de
- * usuario. No usar localStorage ni sessionStorage: son datos personales y el requisito es no guardarlos.
+ * Capturas de vouchers y su lectura SOLO EN MEMORIA: sobreviven al cambiar de pantalla y se pierden al recargar la página o
+ * cambiar de usuario. No usar localStorage ni sessionStorage: son datos personales y el requisito es no guardarlos.
  */
 export interface Lectura {
   id: string;
@@ -13,7 +13,7 @@ export interface Lectura {
   url: string | null;
   leidaEn: Date;
   estado: 'leyendo' | 'lista' | 'error';
-  datos?: LecturaVoucherApi;
+  datos?: LecturaSelladaApi;
   error?: PrestamoApiError;
 }
 
@@ -53,6 +53,11 @@ export const lecturasStore = {
   quitar(id: string) {
     lecturas.filter((l) => l.id === id).forEach(liberar);
     publicar(lecturas.filter((l) => l.id !== id));
+  },
+  /** Quita todas las capturas de un préstamo (después de asociar su pago). */
+  vaciar(prestamoId: string) {
+    lecturas.filter((l) => l.prestamoId === prestamoId).forEach(liberar);
+    publicar(lecturas.filter((l) => l.prestamoId !== prestamoId));
   },
   /** Las lecturas son de quien las hizo: al cerrar sesión o entrar otra persona se borran. */
   usarSesion(usuarioId: string | null) {
