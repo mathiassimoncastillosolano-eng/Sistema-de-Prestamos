@@ -1,4 +1,4 @@
-import { ArrowRight, Copy, KeyRound, Lock, ReceiptText, TriangleAlert } from 'lucide-react';
+import { ArrowRight, Copy, Hash, KeyRound, Lock, ReceiptText, TriangleAlert } from 'lucide-react';
 import { AnimatedNumber } from '@/components/data-display/animated-number';
 import { Button } from '@/components/ui/button';
 import { toast } from '@/components/ui/toast';
@@ -12,6 +12,9 @@ export function importe(d: Pick<LecturaVoucherApi, 'monto' | 'moneda'>) {
   if (d.monto === null) return null;
   return !d.moneda || d.moneda === 'PEN' ? money(d.monto) : `${d.moneda} ${d.monto.toFixed(2)}`;
 }
+/** Constancia de Yape: es la única que trae código de seguridad. */
+const esYape = (d: LecturaVoucherApi) => [d.medio, d.tipoDocumento, d.origenEntidad].some((s) => s?.toLowerCase().includes('yape'));
+
 const dia = (iso: string | null) => (iso && /^\d{4}-\d{2}-\d{2}$/.test(iso) ? fecha(iso) : iso);
 
 type Fila = [etiqueta: string, valor: string | null];
@@ -20,7 +23,7 @@ function filasDe(d: LecturaVoucherApi): { emisor: Fila[]; receptor: Fila[]; oper
   return {
     emisor: [['Nombre', d.emisorNombre], ['Cuenta o celular', d.emisorCuenta], ['Banco o billetera', d.origenEntidad]],
     receptor: [['Nombre', d.destinatarioNombre], ['Cuenta o celular', d.destinatarioCuenta], ['Banco o billetera', d.destinoEntidad]],
-    operacion: [['Código de seguridad', d.codigoSeguridad], ['Número de operación', d.numeroOperacion], ['Fecha', dia(d.fecha)], ['Hora', d.hora], ['Medio', d.medio],
+    operacion: [...(d.codigoSeguridad || esYape(d) ? [['Código de seguridad', d.codigoSeguridad] as Fila] : []), ['Número de operación', d.numeroOperacion], ['Fecha', dia(d.fecha)], ['Hora', d.hora], ['Medio', d.medio],
       ['Estado que indica el documento', d.estadoOperacion], ['Concepto', d.concepto], ['Comisión', d.comision]]
   };
 }
@@ -136,8 +139,10 @@ export function TarjetaLectura({ datos: d, faltantes = [] }: { datos: LecturaVou
         <p className="relative mt-3 text-xs uppercase tracking-wider text-[#b9c9dc]">Monto</p>
         <p className="relative text-3xl font-bold tracking-tight">{d.monto === null ? '—' : <AnimatedNumber value={d.monto} format={(n) => importe({ monto: n, moneda: d.moneda }) ?? ''} />}</p>
         <ul aria-label="Resumen" className="relative mt-3 flex flex-wrap gap-2">
-          {d.codigoSeguridad && (
+          {d.codigoSeguridad ? (
             <li className="num inline-flex items-center gap-1.5 rounded-full bg-[#2fe0c8] px-3 py-1 text-xs font-bold text-[#0b1830]"><KeyRound className="size-3.5" aria-hidden />Código {d.codigoSeguridad}</li>
+          ) : d.numeroOperacion && (
+            <li className="num inline-flex items-center gap-1.5 rounded-full bg-[#2fe0c8] px-3 py-1 text-xs font-bold text-[#0b1830]"><Hash className="size-3.5" aria-hidden />Op. {d.numeroOperacion}</li>
           )}
           {[d.medio, dia(d.fecha), d.hora].filter(Boolean).map((t, i) => (
             <li key={i} className="num rounded-full border border-white/15 bg-white/[0.08] px-3 py-1 text-xs font-medium text-[#e6eef8]">{t}</li>

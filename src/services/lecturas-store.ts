@@ -78,7 +78,7 @@ function pedir(l: Lectura) {
     });
 }
 
-/** Segundo filtro: otra foto del mismo Yape. Se conserva la que se subió primero. */
+/** Segundo filtro: otra foto del mismo pago. Se conserva la que se subió primero. */
 function revisarDatos(id: string) {
   const nueva = lecturas.find((l) => l.id === id);
   if (!nueva?.datos) return;

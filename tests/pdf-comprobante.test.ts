@@ -37,12 +37,23 @@ describe('Comprobante PDF', () => {
     expect(texto).toContain('RECIBO INTERNO DE PAGO');
     expect(texto).not.toContain('OPERACION SIMULADA');
     expect(texto).toMatch(/Yape \\?\(verificado en NotiPagos\\?\)/);
-    expect(texto).toContain('VOUCHER: YAPE VERIFICADOS EN NOTIPAGOS');
+    expect(texto).toContain('VOUCHER: PAGOS VERIFICADOS EN NOTIPAGOS');
     expect(texto).toContain('12345678');
   });
   it('los comprobantes antiguos (sin marca) siguen saliendo como simulados', async () => {
     const texto = (await crearComprobantePdf(leerComprobante(JSON.stringify(DATOS)))).output();
     expect(texto).toContain('OPERACION SIMULADA');
     expect(texto).toMatch(/Yape \\?\(simulado\\?\)/);
+  });
+  it('una transferencia de Plin verificada en NotiPagos se nombra como tal y muestra el medio del cliente', async () => {
+    const d = leerComprobante(JSON.stringify({
+      ...DATOS, origen: 'VOUCHER', simulado: false, leyenda: 'Recibo interno del pago',
+      medios: [{ medio: 'TRANSFERENCIA', importeAplicado: 20, importeEntregado: 20, vuelto: 0, referencia: '801', procedencia: 'NOTIPAGOS' }],
+      voucher: { operaciones: [{ fechaHora: '2026-12-08T09:58', monto: 20, importeAplicado: 20, numeroOperacion: '004577', remitente: 'Juan P.', medio: 'Plin' }], nota: 'Verificado.' }
+    }));
+    const texto = (await crearComprobantePdf(d)).output();
+    expect(texto).toMatch(/Transferencia \\?\(verificada en NotiPagos\\?\)/);
+    expect(texto).toContain('Plin');
+    expect(texto).not.toContain('OPERACION SIMULADA');
   });
 });

@@ -25,8 +25,8 @@ const APLICACION = {
 const VERIFICADA: VerificacionVoucherApi = {
   lista: true,
   operaciones: [
-    { indice: 0, estado: 'VERIFICADA', mensaje: 'Operación confirmada en NotiPagos.', monto: 50, codigoSeguridad: '222', fechaHora: '2026-10-17T16:00', remitente: 'Ana P.', importeAplicado: 0.5 },
-    { indice: 1, estado: 'VERIFICADA', mensaje: 'Operación confirmada en NotiPagos.', monto: 150.5, codigoSeguridad: '071', fechaHora: '2026-10-17T15:30', remitente: 'Ana P.', importeAplicado: 150 }
+    { indice: 0, estado: 'VERIFICADA', mensaje: 'Operación confirmada en NotiPagos.', medio: 'Yape', monto: 50, codigoSeguridad: '222', numeroOperacion: null, fechaHora: '2026-10-17T16:00', remitente: 'Ana P.', importeAplicado: 0.5 },
+    { indice: 1, estado: 'VERIFICADA', mensaje: 'Operación confirmada en NotiPagos.', medio: 'Yape', monto: 150.5, codigoSeguridad: '071', numeroOperacion: null, fechaHora: '2026-10-17T15:30', remitente: 'Ana P.', importeAplicado: 150 }
   ],
   resumen: {
     fechaEfectiva: '2026-10-17', totalAbonado: 200.5, deudaAntes: 150.5, importeAplicado: 150.5, excedente: 50, deudaDespues: 0,
@@ -72,7 +72,7 @@ function montar(r: Respuestas = {}) {
 
 const png = (nombre: string, contenido = nombre) => new File([new Uint8Array([137, 80, 78, 71]), contenido], nombre, { type: 'image/png' });
 async function adjuntar(u: ReturnType<typeof userEvent.setup>, ...nombres: string[]) {
-  const entrada = await screen.findByLabelText('Capturas de Yape');
+  const entrada = await screen.findByLabelText('Capturas de pago');
   await u.upload(entrada, (nombres.length ? nombres : ['yape.png']).map((n) => png(n)));
 }
 const botonVerificar = () => screen.findByRole('button', { name: 'Verificar con NotiPagos' });
@@ -111,7 +111,7 @@ describe('Pago con voucher', () => {
     await screen.findByText('2 capturas leídas');
     await u.click(await botonVerificar());
 
-    expect(await screen.findByText('2 Yape verificados en NotiPagos')).toBeInTheDocument();
+    expect(await screen.findByText('2 pagos verificados en NotiPagos')).toBeInTheDocument();
     const verificacion = escrituras.find((e) => e.ruta === `${BASE}/verificacion`);
     expect((verificacion?.cuerpo as { sellos: string[] }).sellos.sort()).toEqual(['SELLO-1', 'SELLO-2']);
     expect(screen.getByText('Cubre 1.5 cuotas')).toBeInTheDocument();
@@ -141,8 +141,8 @@ describe('Pago con voucher', () => {
       verificacion: () => json(200, {
         lista: false,
         operaciones: [
-          { indice: 0, estado: 'NO_ENCONTRADA', mensaje: 'NotiPagos no registra esta operación.', monto: 150.5, codigoSeguridad: '071', fechaHora: '2026-10-17T15:30', remitente: null, importeAplicado: null },
-          { indice: 1, estado: 'VERIFICADA', mensaje: 'Operación confirmada en NotiPagos.', monto: 150.5, codigoSeguridad: '071', fechaHora: '2026-10-17T15:30', remitente: 'Ana P.', importeAplicado: 150.5 }
+          { indice: 0, estado: 'NO_ENCONTRADA', mensaje: 'NotiPagos no registra esta operación.', medio: 'Yape', monto: 150.5, codigoSeguridad: '071', numeroOperacion: null, fechaHora: '2026-10-17T15:30', remitente: null, importeAplicado: null },
+          { indice: 1, estado: 'VERIFICADA', mensaje: 'Operación confirmada en NotiPagos.', medio: 'Yape', monto: 150.5, codigoSeguridad: '071', numeroOperacion: null, fechaHora: '2026-10-17T15:30', remitente: 'Ana P.', importeAplicado: 150.5 }
         ],
         resumen: { ...VERIFICADA.resumen!, totalAbonado: 150.5, excedente: 0, cuotasCubiertas: 1 },
         sello: null
@@ -162,6 +162,28 @@ describe('Pago con voucher', () => {
     await u.click(screen.getByRole('button', { name: 'Quitar captura' }));
     expect(await screen.findByText('1 captura leída')).toBeInTheDocument();
     expect(await botonVerificar()).toBeEnabled();
+  });
+
+  it('lee y verifica capturas de Plin o de apps de bancos, que no tienen código de seguridad', async () => {
+    const PLIN: LecturaVoucherApi = { ...LECTURA, tipoDocumento: 'Constancia de Plin', medio: 'Plin', origenEntidad: 'Interbank', codigoSeguridad: null, numeroOperacion: '0045-77' };
+    const { escrituras } = montar({
+      lectura: () => json(200, sellada(PLIN, 'SELLO-PLIN')),
+      verificacion: () => json(200, {
+        lista: false,
+        operaciones: [{ indice: 0, estado: 'AMBIGUA', mensaje: 'NotiPagos tiene varios pagos de S/ 150.50 a esa hora y la captura no permite saber cuál es.', medio: 'Plin', monto: 150.5, codigoSeguridad: null, numeroOperacion: '0045-77', fechaHora: '2026-10-17T15:30', remitente: null, importeAplicado: null }],
+        resumen: null, sello: null
+      })
+    });
+    const u = userEvent.setup();
+    await adjuntar(u, 'plin.png');
+    expect(await screen.findByText('Op. 0045-77')).toBeInTheDocument();
+    expect(screen.queryByText(/Código de seguridad/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert', { name: 'No se podrá verificar' })).not.toBeInTheDocument();
+    await u.click(await botonVerificar());
+    expect((escrituras.find((e) => e.ruta === `${BASE}/verificacion`)?.cuerpo as { sellos: string[] }).sellos).toEqual(['SELLO-PLIN']);
+    expect(await screen.findByText('Varias coincidencias')).toBeInTheDocument();
+    expect(screen.getByText(/op\. 0045-77/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Asociar pago' })).not.toBeInTheDocument();
   });
 
   it('muestra el motivo cuando NotiPagos no está configurado', async () => {
@@ -219,7 +241,7 @@ describe('Pago con voucher', () => {
   it('formato no admitido: se explica y no se envía nada', async () => {
     const { escrituras } = montar();
     const u = userEvent.setup({ applyAccept: false });
-    const entrada = await screen.findByLabelText('Capturas de Yape');
+    const entrada = await screen.findByLabelText('Capturas de pago');
     await u.upload(entrada, new File(['x'], 'nota.txt', { type: 'text/plain' }));
     expect(await screen.findByText(/nota\.txt: formato no admitido/)).toBeInTheDocument();
     await waitFor(() => expect(escrituras).toEqual([]));
@@ -228,7 +250,7 @@ describe('Pago con voucher', () => {
   it('bloquea al instante una copia del mismo archivo aunque cambie de nombre', async () => {
     const { escrituras } = montar();
     const u = userEvent.setup();
-    const entrada = await screen.findByLabelText('Capturas de Yape');
+    const entrada = await screen.findByLabelText('Capturas de pago');
     await u.upload(entrada, [png('yape.png', 'mismo'), png('yape - copia.png', 'mismo')]);
     const aviso = await screen.findByRole('dialog', { name: 'No se puede subir: es la misma evidencia' });
     expect(within(aviso).getByText(/Es el mismo archivo que «yape.png»/)).toBeInTheDocument();

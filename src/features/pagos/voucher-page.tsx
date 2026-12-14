@@ -23,7 +23,7 @@ import { VisorDocumento } from './voucher-visor';
 import { ZonaCarga } from './voucher-zona-carga';
 
 /*
- * PAGO CON VOUCHER. 1) El asesor sube una o varias capturas de Yape. 2) La IA (OpenAI, desde el servidor) lee cada una y el
+ * PAGO CON VOUCHER. 1) El asesor sube una o varias capturas de pago (Yape, Plin, apps de bancos o transferencias). 2) La IA (OpenAI, desde el servidor) lee cada una y el
  * servidor sella lo leído: los datos no se editan. 3) «Verificar con NotiPagos» confirma que cada operación existe y no se
  * usó antes, y calcula cómo se aplica. 4) Solo «Asociar pago» registra el pago. Las capturas viven en memoria
  * (services/lecturas-store.ts) y nunca se guardan.
@@ -50,7 +50,7 @@ export default function VoucherPage() {
 
 /** Lo que impide verificar las capturas, o null si se puede. */
 function bloqueoDe(lista: Lectura[]) {
-  if (lista.length === 0) return 'Sube al menos una captura de Yape.';
+  if (lista.length === 0) return 'Sube al menos una captura de pago.';
   if (lista.some((l) => l.estado === 'leyendo')) return 'Espera a que termine la lectura de todas las capturas.';
   if (lista.some((l) => l.estado === 'error')) return 'Reintenta o quita las capturas que no se pudieron leer.';
   if (lista.some((l) => !l.datos?.lectura.esComprobante || (l.datos?.faltantes.length ?? 0) > 0)) return 'Quita las capturas que no se podrán verificar.';
@@ -128,7 +128,7 @@ function FlujoVoucher({ id }: { id: string }) {
     } catch (e) {
       const err = errorDe(e);
       if (esRechazoExtrajudicial(err)) setJudicial(true);
-      // Si la verificación ya no vale (venció, la deuda cambió o un Yape se usó entretanto), se vuelve a verificar.
+      // Si la verificación ya no vale (venció, la deuda cambió o una operación se usó entretanto), se vuelve a verificar.
       if (['VOUCHER_VERIFICACION_VENCIDA', 'VOUCHER_SELLO_INVALIDO', 'VOUCHER_DUPLICADO'].includes(err.codigo)) setFase({ tipo: 'capturas' });
       setAviso(err.message);
     } finally {
@@ -164,8 +164,8 @@ function FlujoVoucher({ id }: { id: string }) {
       <Pasos actual={paso} />
       <EvidenciaRepetida rechazos={rechazos} />
       <PantallaProceso abierto={ocupado === 'verificando'} icono={ShieldCheck} titulo="Verificando con NotiPagos"
-        detalle={leidas.length === 1 ? 'Buscamos tu Yape entre las notificaciones de la empresa.' : `Buscamos tus ${leidas.length} Yape entre las notificaciones de la empresa.`}
-        importe={money(total)} puntos={['Monto exacto del Yape', 'Código de seguridad', 'Fecha y hora de la operación', 'Que no respalde otro pago']} />
+        detalle={leidas.length === 1 ? 'Buscamos el pago entre las notificaciones de la empresa.' : `Buscamos los ${leidas.length} pagos entre las notificaciones de la empresa.`}
+        importe={money(total)} puntos={['Monto exacto', 'Código de seguridad (Yape) o nombre de quien pagó', 'Fecha y hora de la operación', 'Que no respalde otro pago']} />
       <PantallaProceso abierto={ocupado === 'asociando'} icono={Link2} titulo="Asociando el pago"
         detalle="Un momento: no cierres esta pantalla." importe={money(resultado?.v.resumen?.importeAplicado ?? 0)}
         puntos={['Registrando el pago', 'Actualizando la deuda', 'Generando el comprobante']} />
