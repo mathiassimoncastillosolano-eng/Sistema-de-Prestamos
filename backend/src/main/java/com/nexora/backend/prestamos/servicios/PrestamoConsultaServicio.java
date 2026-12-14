@@ -2,7 +2,6 @@ package com.nexora.backend.prestamos.servicios;
 
 import com.nexora.backend.autenticacion.entidades.Perfil;
 import com.nexora.backend.pagos.dominio.CalculadoraMora.Abono;
-import com.nexora.backend.pagos.dominio.ComprobantePago;
 import com.nexora.backend.pagos.repositorios.PagoRepositorio;
 import com.nexora.backend.pagos.repositorios.PagoRepositorio.PagoResumen;
 import com.nexora.backend.prestamos.dominio.CapacidadEndeudamiento;
@@ -535,7 +534,7 @@ public class PrestamoConsultaServicio {
 
     /**
      * Historial administrativo: un evento por cada pago (del más reciente al más antiguo) y al final "Préstamo registrado".
-     * Solo LEE los pagos; el número de comprobante sale de ComprobantePago.codigo, igual que en "Pagos registrados".
+     * Solo LEE los pagos; el número de comprobante sale de PagoResumen.comprobante, igual que en "Pagos registrados".
      */
     private static List<EventoHistorial> historialDe(CabeceraPrestamo c, List<PagoResumen> pagosDelPrestamo) {
         Comparator<PagoResumen> masRecientePrimero = Comparator.comparing(PagoResumen::registradoEn)
@@ -544,7 +543,7 @@ public class PrestamoConsultaServicio {
         pagosDelPrestamo.stream().sorted(masRecientePrimero).forEach(p -> eventos.add(new EventoHistorial(
             p.registradoEn().atZoneSameInstant(LIMA).format(FECHA_HORA_HISTORIAL), "Pago registrado", descripcionDePago(p),
             p.registradoPor(),
-            new PagoEvento(ComprobantePago.codigo(p.numero()), p.importeAplicado(), p.importeMora(), p.importeCuota(),
+            new PagoEvento(p.comprobante(), p.importeAplicado(), p.importeMora(), p.importeCuota(),
                     codigosDeMedios(p.medios())))));
         eventos.add(new EventoHistorial(c.registradoEn(), "Préstamo registrado",
                 "PR-" + c.numero() + " por " + soles(c.capital()) + " a " + c.clienteNombre()
@@ -555,7 +554,7 @@ public class PrestamoConsultaServicio {
     /** Ej.: "CP-000007 · S/ 200.00 (mora S/ 6.00, cuota S/ 194.00) · Efectivo + Yape". */
         /** Ej.: "CP-000007 · S/ 200.00 (mora S/ 6.00, cuota S/ 194.00) · Efectivo + Yape". */
     private static String descripcionDePago(PagoResumen p) {
-        StringBuilder d = new StringBuilder(ComprobantePago.codigo(p.numero())).append(" · ").append(soles(p.importeAplicado()))
+        StringBuilder d = new StringBuilder(p.comprobante()).append(" · ").append(soles(p.importeAplicado()))
                 .append(" (mora ").append(soles(p.importeMora())).append(", cuota ").append(soles(p.importeCuota())).append(")");
         List<String> medios = codigosDeMedios(p.medios());
         if (!medios.isEmpty()) {

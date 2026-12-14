@@ -17,12 +17,16 @@ import java.util.Map;
  * reconstruye siempre a partir de este JSON, así la reimpresión conserva el número y los datos originales aunque
  * cambien después el cliente, la tasa o el cálculo de mora.
  *
- * <p>NO es boleta, factura ni comprobante electrónico: es un recibo interno. Es SIMULADO si alguno de sus medios lo es; un
- * pago respaldado solo por medios reales (efectivo, POS, Mercado Pago o Yape verificado en NotiPagos) lleva otra leyenda.
+ * <p>Desde la plantilla {@link #PLANTILLA_TRIBUTARIA} cada pago es una BOLETA (cliente con DNI) o una FACTURA (cliente con
+ * RUC), con serie, correlativo y el detalle tributario de {@link ComprobanteTributario}. Los comprobantes anteriores
+ * (CP-000001…) conservan su JSON original y se siguen leyendo igual.
  */
 public final class ComprobantePago {
 
+    /** Plantilla de los comprobantes antiguos (CP-000001…): se conserva para leerlos. */
     public static final String PLANTILLA_VERSION = "comprobante-pago-simulado-1";
+    /** Boleta o factura con serie, correlativo, IGV y detalle tributario. */
+    public static final String PLANTILLA_TRIBUTARIA = "comprobante-sunat-1";
     public static final String LEYENDA = "OPERACIÓN SIMULADA · no se movió dinero real · documento interno de práctica, "
             + "no es boleta, factura ni comprobante electrónico aceptado por SUNAT";
     public static final String LEYENDA_REAL = "Recibo interno del pago · no es boleta, factura ni comprobante electrónico "
@@ -51,6 +55,14 @@ public final class ComprobantePago {
     /** Operaciones que respaldan un pago con voucher. */
     public record VoucherDatos(List<OperacionVoucher> operaciones) { }
 
+    /** Boleta o factura: tipo, serie y correlativo asignados en la transacción del pago, y su detalle tributario. */
+    public record Tributario(String tipo, String serie, int correlativo, String clienteDomicilio,
+                             ComprobanteTributario.Detalle detalle) {
+        public String numero() {
+            return ComprobanteTributario.numero(serie, correlativo);
+        }
+    }
+
     public record Entrada(
             long numero,
             Emisor emisor,
@@ -74,20 +86,50 @@ public final class ComprobantePago {
             BigDecimal vuelto,
             BigDecimal deudaAntes,
             BigDecimal deudaDespues,
-            VoucherDatos voucher) { }
+            VoucherDatos voucher,
+            /** null en los comprobantes antiguos. */
+            Tributario tributario) {
 
+        /** Comprobante sin datos tributarios (formato anterior). */
+        public Entrada(long numero, Emisor emisor, String clienteNombre, String clienteTipoDocumento, String clienteNumeroDocumento,
+                       long prestamoNumero, LocalDate fechaPrestamo, String agencia, String trabajador, String origen,
+                       LocalDate fechaEfectiva, String registradoEn, List<Medio> medios, List<Aplicacion> aplicaciones,
+                       BigDecimal totalAplicado, BigDecimal totalMora, BigDecimal totalCuota, BigDecimal efectivoEntregado,
+                       BigDecimal vuelto, BigDecimal deudaAntes, BigDecimal deudaDespues, VoucherDatos voucher) {
+            this(numero, emisor, clienteNombre, clienteTipoDocumento, clienteNumeroDocumento, prestamoNumero, fechaPrestamo,
+                    agencia, trabajador, origen, fechaEfectiva, registradoEn, medios, aplicaciones, totalAplicado, totalMora,
+                    totalCuota, efectivoEntregado, vuelto, deudaAntes, deudaDespues, voucher, null);
+        }
+    }
+
+    /** Código de un comprobante antiguo: CP-000007. */
     public static String codigo(long numero) {
         return String.format("CP-%06d", numero);
+    }
+
+    /** B001-00000012 si tiene serie; si no (comprobante antiguo), CP-000007. */
+    public static String codigo(long numero, String serie, Integer correlativo) {
+        return serie != null && correlativo != null ? ComprobanteTributario.numero(serie, correlativo) : codigo(numero);
     }
 
     public static String aJson(Entrada e) {
         Map<String, Object> raiz = new LinkedHashMap<>();
         boolean simulado = e.medios().isEmpty() || e.medios().stream().anyMatch(Medio::simulado);
-        raiz.put("tipo", simulado ? "COMPROBANTE_DE_PAGO_SIMULADO" : "COMPROBANTE_DE_PAGO");
-        raiz.put("plantilla", PLANTILLA_VERSION);
-        raiz.put("simulado", simulado);
-        raiz.put("leyenda", simulado ? LEYENDA : LEYENDA_REAL);
-        raiz.put("numero", codigo(e.numero()));
+        Tributario tributario = e.tributario();
+        if (tributario == null) {
+            raiz.put("tipo", simulado ? "COMPROBANTE_DE_PAGO_SIMULADO" : "COMPROBANTE_DE_PAGO");
+            raiz.put("plantilla", PLANTILLA_VERSION);
+            raiz.put("simulado", simulado);
+            raiz.put("leyenda", simulado ? LEYENDA : LEYENDA_REAL);
+            raiz.put("numero", codigo(e.numero()));
+        } else {
+            raiz.put("tipo", tributario.tipo());
+            raiz.put("plantilla", PLANTILLA_TRIBUTARIA);
+            raiz.put("simulado", simulado);
+            raiz.put("serie", tributario.serie());
+            raiz.put("correlativo", tributario.correlativo());
+            raiz.put("numero", tributario.numero());
+        }
         Map<String, Object> emisor = new LinkedHashMap<>();
         emisor.put("denominacion", e.emisor().denominacion());
         emisor.put("ruc", e.emisor().ruc());
@@ -97,6 +139,9 @@ public final class ComprobantePago {
         cliente.put("nombre", e.clienteNombre());
         cliente.put("tipoDocumento", e.clienteTipoDocumento());
         cliente.put("numeroDocumento", e.clienteNumeroDocumento());
+        if (tributario != null) {
+            cliente.put("domicilio", tributario.clienteDomicilio());
+        }
         raiz.put("cliente", cliente);
         Map<String, Object> prestamo = new LinkedHashMap<>();
         prestamo.put("codigo", "PR-" + e.prestamoNumero());
@@ -148,6 +193,28 @@ public final class ComprobantePago {
         totales.put("deudaAntes", e.deudaAntes());
         totales.put("saldoPendiente", e.deudaDespues());
         raiz.put("totales", totales);
+
+        if (tributario != null) {
+            List<Object> lineas = new ArrayList<>();
+            for (ComprobanteTributario.Linea l : tributario.detalle().lineas()) {
+                Map<String, Object> o = new LinkedHashMap<>();
+                o.put("descripcion", l.descripcion());
+                o.put("afectacion", l.afectacion());
+                o.put("valorVenta", l.valorVenta());
+                o.put("igv", l.igv());
+                o.put("importe", l.importe());
+                lineas.add(o);
+            }
+            raiz.put("detalle", lineas);
+            ComprobanteTributario.Totales t = tributario.detalle().totales();
+            Map<String, Object> tributos = new LinkedHashMap<>();
+            tributos.put("opGravada", t.opGravada());
+            tributos.put("opInafecta", t.opInafecta());
+            tributos.put("igv", t.igv());
+            tributos.put("tasaIgv", ComprobanteTributario.TASA_IGV);
+            tributos.put("importeTotal", t.importeTotal());
+            raiz.put("tributos", tributos);
+        }
 
         if (e.voucher() != null) {
             List<Object> operaciones = new ArrayList<>();

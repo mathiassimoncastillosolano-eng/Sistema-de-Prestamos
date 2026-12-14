@@ -455,8 +455,13 @@ public class PagoVoucherServicio {
 
     private static PrestamoException duplicado(Sellos.Operacion op, String comprobante) {
         return new PrestamoException(Codigo.VOUCHER_DUPLICADO, "El pago de S/ " + op.monto().toPlainString() + " ("
-                + op.fechaHora().substring(11) + ") ya respalda " + (comprobante.startsWith("CP-") ? "el pago " : "") + comprobante
+                + op.fechaHora().substring(11) + ") ya respalda " + (esCodigoDeComprobante(comprobante) ? "el pago " : "") + comprobante
                 + ". No se registró nada: verifica otra vez.");
+    }
+
+    /** CP-000007 (antiguo), B001-00000012 o F001-00000003; «otro pago» no es un código. */
+    private static boolean esCodigoDeComprobante(String texto) {
+        return texto.matches("CP-\\d+|[BF][A-Z0-9]{3}-\\d{8}");
     }
 
     // ------------------------------------------------------------------------------------------------ apoyo
