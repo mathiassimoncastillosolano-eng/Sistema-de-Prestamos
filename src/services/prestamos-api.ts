@@ -475,7 +475,7 @@ export const prestamosApi = {
   simular(solicitud: { capital: number; plazoMeses: number; fechaPrestamo: string }): Promise<SimulacionApi> {
     return llamar<SimulacionApi>('/simulacion', { method: 'POST', body: solicitud });
   },
-  /** Cartera por sucursal y período (vencimientos del período + morosos; «TODOS» no excluye nada). */
+  /** Cartera por sucursal y período (cuotas sin pagar que vencen en el período + morosos; «TODOS» no excluye nada). */
   listar(f: FiltroCarteraApi = {}): Promise<ListadoCarteraApi> {
     const q = new URLSearchParams();
     if (f.agenciaId) q.set('agenciaId', f.agenciaId);

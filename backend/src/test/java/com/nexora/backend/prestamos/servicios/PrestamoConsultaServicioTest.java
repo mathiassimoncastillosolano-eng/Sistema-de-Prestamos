@@ -611,4 +611,65 @@ class PrestamoConsultaServicioTest {
         assertEquals("En mora", r.prestamos().get(0).estado());
         assertFalse(r.prestamos().get(0).puedeOperar() && r.agenciaId().equals(otraAgenciaId) && false); // ver nota
     }
+
+    private List<UUID> idsEnCartera(String periodo) {
+        return servicio.listarCartera(asesor(), null, periodo, "CARTERA", false).prestamos().stream()
+                .map(PrestamoListado::id).toList();
+    }
+
+    @Test
+    void siYaPagoLaCuotaDelMesSaleDeLaVistaInicialPeroSeEncuentraEnTodos() {
+        // Ambos desembolsados el 25-set-2026: la cuota 1 vence el 24-oct (aún no vence el 18-oct).
+        UUID porPagar = UUID.randomUUID();
+        UUID yaPago = UUID.randomUUID();
+        BigDecimal mil = new BigDecimal("1000.00");
+        LocalDate desembolso = LocalDate.of(2026, 9, 25);
+        when(repo.cabeceras(any())).thenReturn(List.of(
+                cabecera(porPagar, 3001, asesorId, mil, desembolso, "Vigente"),
+                cabecera(yaPago, 3002, asesorId, mil, desembolso, "Vigente")));
+        List<CuotaDePrestamo> cs = new ArrayList<>(cuotas(porPagar, mil, desembolso, 0));
+        cs.addAll(cuotas(yaPago, mil, desembolso, 1)); // pagó por adelantado la cuota de octubre
+        when(repo.cuotas(any())).thenReturn(cs);
+
+        assertEquals(List.of(porPagar), idsEnCartera("2026-10"));
+
+        PrestamoListado enTodos = todos(asesor()).stream().filter(p -> p.id().equals(yaPago)).findFirst().orElseThrow();
+        assertEquals("NEGRO", enTodos.senal());
+        assertEquals("Vigente", enTodos.estado()); // le quedan cuotas: sigue vigente aunque no se vea al entrar
+    }
+
+    @Test
+    void unAbonoParcialALaCuotaDelMesNoLaSacaDeLaVistaInicial() {
+        UUID id = UUID.randomUUID();
+        BigDecimal mil = new BigDecimal("1000.00");
+        LocalDate desembolso = LocalDate.of(2026, 9, 25); // cuota 1: 24-oct-2026
+        when(repo.cabeceras(any())).thenReturn(List.of(cabecera(id, 3003, asesorId, mil, desembolso, "Vigente")));
+        when(repo.cuotas(any())).thenReturn(cuotas(id, mil, desembolso, 0));
+        when(repo.abonos(any())).thenReturn(List.of(new PrestamoConsultaRepositorio.AbonoDeCuota(id, 1,
+                new com.nexora.backend.pagos.dominio.CalculadoraMora.Abono(LocalDate.of(2026, 10, 10),
+                        new BigDecimal("0.00"), new BigDecimal("50.00")))));
+
+        assertEquals(List.of(id), idsEnCartera("2026-10"));
+    }
+
+    @Test
+    void unaCuotaDeEneroQueVenceEstaSemanaNoEntraEnLaVistaDeDiciembre() {
+        // Hoy miércoles 30-dic-2026; desembolso el 4-dic: la cuota 1 vence el viernes 2-ene-2027 (misma semana).
+        Clock treintaDeDiciembre = Clock.fixed(LocalDate.of(2026, 12, 30).atStartOfDay(lima).toInstant().plusSeconds(12 * 3600), lima);
+        PrestamoConsultaServicio diciembre = new PrestamoConsultaServicio(repo, pagos, treintaDeDiciembre);
+        UUID id = UUID.randomUUID();
+        BigDecimal mil = new BigDecimal("1000.00");
+        LocalDate desembolso = LocalDate.of(2026, 12, 4);
+        when(repo.cabeceras(any())).thenReturn(List.of(cabecera(id, 3004, asesorId, mil, desembolso, "Vigente")));
+        when(repo.cuotas(any())).thenReturn(cuotas(id, mil, desembolso, 0));
+
+        assertEquals(LocalDate.of(2027, 1, 2), cuotas(id, mil, desembolso, 0).get(0).cuota().fechaVencimiento());
+        assertEquals(0, diciembre.listarCartera(asesor(), null, "2026-12", "CARTERA", false).mostrados());
+        // Al buscarlo (TODOS) sí aparece, y en verde porque vence esta semana.
+        var todosDiciembre = diciembre.listarCartera(asesor(), null, null, "TODOS", false).prestamos();
+        assertEquals(1, todosDiciembre.size());
+        assertEquals("VERDE", todosDiciembre.get(0).senal());
+        // En la vista de enero sí entra.
+        assertEquals(1, diciembre.listarCartera(asesor(), null, "2027-01", "CARTERA", false).mostrados());
+    }
 }
