@@ -166,6 +166,29 @@ describe('Listado de préstamos', () => {
     });
   });
 
+  it('cada chip cuenta y muestra todo lo que cumple su condición, sin cambiar lo que se ve al entrar', async () => {
+    await conEscritorio(async () => {
+      montar('#/prestamos');
+      const u = userEvent.setup();
+      const tabla = await screen.findByRole('table', { name: 'Listado de préstamos' });
+      // Al entrar: solo la regla del período (PR-1004 ya pagó su cuota del mes y no se ve).
+      expect(within(tabla).queryByText('PR-1004')).not.toBeInTheDocument();
+      const chips = within(screen.getByRole('radiogroup', { name: 'Filtrar por señal' })).getAllByRole('radio').map((r) => r.textContent?.replace(/\s+/g, ' ').trim());
+      expect(chips[0]).toBe('Todos 2');
+      expect(chips).toContain('Pagado 1');
+
+      await u.click(screen.getByRole('radio', { name: /Pagado/ }));
+      const conPagado = screen.getByRole('table', { name: 'Listado de préstamos' });
+      await waitFor(() => expect(within(conPagado).getByText('PR-1004')).toBeInTheDocument());
+      expect(within(conPagado).queryByText('PR-1001')).not.toBeInTheDocument();
+      expect(screen.getByText(/^1$/, { selector: 'b' })).toBeInTheDocument();
+
+      // Volver a «Todos» regresa a la vista inicial.
+      await u.click(within(screen.getByRole('radiogroup', { name: 'Filtrar por señal' })).getByRole('radio', { name: /^Todos/ }));
+      await waitFor(() => expect(within(screen.getByRole('table', { name: 'Listado de préstamos' })).queryByText('PR-1004')).not.toBeInTheDocument());
+    });
+  });
+
   it('busca por código, cliente o documento y abre el detalle con clic o con teclado', async () => {
     await conEscritorio(async () => {
       montar('#/prestamos');
