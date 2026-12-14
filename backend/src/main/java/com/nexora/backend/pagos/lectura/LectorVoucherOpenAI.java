@@ -36,14 +36,22 @@ public class LectorVoucherOpenAI {
     private static final Logger LOG = LoggerFactory.getLogger(LectorVoucherOpenAI.class);
 
     private static final String INSTRUCCIONES = """
-            Eres un extractor de datos de comprobantes de pago peruanos (Yape, Plin, transferencias, depósitos, capturas de \
-            pantalla, vouchers impresos o PDF). Lee el archivo adjunto y devuelve sus datos.
+            Eres un extractor de datos de comprobantes de pago peruanos: capturas de Yape, Plin o de apps de bancos (BCP, \
+            BBVA, Interbank, Scotiabank, Banco de la Nación, cajas), correos de confirmación, PDF, y fotos de vouchers \
+            impresos (depósitos en agente o ventanilla, constancias de transferencia). Una foto puede estar inclinada, con \
+            reflejos o con el papel arrugado: lee lo que se distinga con certeza. Lee el archivo adjunto y devuelve sus datos.
             Reglas:
             - Copia solo lo que se ve en el documento. Si un dato no figura o no se puede leer, usa null. No inventes ni deduzcas.
             - Las cuentas y celulares van tal como se muestran, incluso si están enmascarados.
             - monto es el importe de la operación como número; moneda es el código ISO (PEN, USD).
             - medio es la app o servicio con que se pagó, como se ve en el documento (por ejemplo Yape, Plin, la app de \
             BCP, Interbank, BBVA o Scotiabank, transferencia o depósito); origenEntidad es el banco o billetera de quien pagó.
+            - destinatarioNombre es a quién se pagó (beneficiario o «Enviado a»), sin el nombre del banco; destinatarioCuenta \
+            es el celular, cuenta o CCI de destino tal como se ve; destinoEntidad es el banco o billetera que recibió.
+            - destinoTipo: BILLETERA si el dinero fue a un Yape o Plin (a un celular), aunque se enviara desde la app de un \
+            banco («Yapear a celular», «Plin a celular»); CUENTA si fue a una cuenta bancaria o CCI (transferencia o \
+            depósito); null si no se puede saber.
+            - numeroOperacion es el número de operación, de movimiento o de transacción, solo con sus dígitos y letras.
             - fecha en formato AAAA-MM-DD y hora en formato HH:mm de 24 horas.
             - codigoSeguridad es el «Código de seguridad» de 3 dígitos que muestran las constancias de Yape: cópialo como \
             texto, con sus ceros a la izquierda (por ejemplo "071"). No lo confundas con el número de operación. Si no \
@@ -135,6 +143,7 @@ public class LectorVoucherOpenAI {
         campos.put("otrosDatos", Map.of("type", "array", "items",
                 objeto(Map.of("etiqueta", Map.of("type", "string"), "valor", Map.of("type", "string")))));
         campos.put("observaciones", Map.of("type", "array", "items", Map.of("type", "string")));
+        campos.put("destinoTipo", Map.of("type", List.of("string", "null"), "enum", java.util.Arrays.asList("BILLETERA", "CUENTA", null)));
         return objeto(campos);
     }
 

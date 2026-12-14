@@ -30,17 +30,27 @@ final class NombresCompatibles {
             return false;
         }
         boolean[] usada = new boolean[enCaptura.size()];
+        boolean[] resuelta = new boolean[delRemitente.size()];
         boolean completa = false;
-        for (String r : delRemitente) {
-            boolean hallada = false;
-            for (int i = 0; i < enCaptura.size() && !hallada; i++) {
-                if (!usada[i] && corresponden(enCaptura.get(i), r)) {
+        // Primero las palabras completas, para que una inicial no ocupe la palabra que otra nombra entera («L. Lucas»).
+        for (int j = 0; j < delRemitente.size(); j++) {
+            String r = sinMascara(delRemitente.get(j));
+            for (int i = 0; i < enCaptura.size() && !resuelta[j]; i++) {
+                if (!usada[i] && r.equals(sinMascara(enCaptura.get(i)))) {
                     usada[i] = true;
-                    hallada = true;
-                    completa |= sinMascara(r).equals(sinMascara(enCaptura.get(i))) && sinMascara(r).length() >= 3;
+                    resuelta[j] = true;
+                    completa |= r.length() >= 3;
                 }
             }
-            if (!hallada) {
+        }
+        for (int j = 0; j < delRemitente.size(); j++) {
+            for (int i = 0; i < enCaptura.size() && !resuelta[j]; i++) {
+                if (!usada[i] && corresponden(enCaptura.get(i), delRemitente.get(j))) {
+                    usada[i] = true;
+                    resuelta[j] = true;
+                }
+            }
+            if (!resuelta[j]) {
                 return false;
             }
         }

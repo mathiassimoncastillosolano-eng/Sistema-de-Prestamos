@@ -54,4 +54,30 @@ class RevisionLecturaTest {
         assertEquals(List.of("La imagen no parece una constancia de pago."), RevisionLectura.faltantes(noEs));
         assertEquals(List.of("La imagen no parece una constancia de pago."), RevisionLectura.faltantes(null));
     }
+
+    @Test
+    void una_transferencia_a_cuenta_exige_numero_de_operacion_y_cuenta_legible_pero_no_codigo() {
+        LecturaVoucher bbva = VoucherPrueba.transferencia("BBVA", "002-570-103703691055-03", "Lucas Leonardo Munoz Wong",
+                "00000004000000000", "1.00", "2026-12-13", "14:22");
+        assertTrue(RevisionLectura.faltantes(bbva).isEmpty());
+        assertEquals("BBVA", RevisionLectura.medio(bbva), "en una constancia el medio es el banco de origen");
+        assertNull(RevisionLectura.codigoVisible(bbva));
+        assertEquals(List.of("No se pudo leer el número de operación."), RevisionLectura.faltantes(
+                VoucherPrueba.transferencia("BBVA", "002-570-103703691055-03", "Lucas Munoz", null, "1.00", "2026-12-13", "14:22")));
+        assertEquals(List.of("No se pudo leer la cuenta de destino."), RevisionLectura.faltantes(
+                VoucherPrueba.transferencia("BBVA", "***55", "Lucas Munoz", "123", "1.00", "2026-12-13", "14:22")));
+    }
+
+    @Test
+    void un_yapeo_desde_la_app_de_un_banco_no_tiene_codigo_de_seguridad() {
+        // Correo del BCP: «Yapear a celular». Va a un Yape (NotiPagos), pero el BCP no muestra código de seguridad.
+        LecturaVoucher bcp = new LecturaVoucher(true, "Constancia de Yapeo", "Yapear a celular", "Ana Torres", "****1234", "BCP",
+                "Lucas Munoz", "*** *** 483", "Yape", "02891716", null, new BigDecimal("1.00"), "PEN", "2026-12-13", "09:41",
+                "Operación realizada", null, null, List.of(), List.of(), "BILLETERA");
+        assertTrue(RevisionLectura.faltantes(bcp).isEmpty());
+        assertEquals(DestinoEmpresa.Via.NOTIPAGOS, DestinoEmpresa.via(bcp));
+        // Desde la app Yape sí se exige.
+        assertEquals(List.of("No se pudo leer el código de seguridad (3 dígitos)."),
+                RevisionLectura.faltantes(VoucherPrueba.yape("15.00", null, "2026-12-13", "09:58")));
+    }
 }

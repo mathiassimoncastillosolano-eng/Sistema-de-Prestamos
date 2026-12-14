@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -498,5 +499,165 @@ class PagoVoucherServicioTest {
         assertEquals(Codigo.DATOS_INVALIDOS,
                 assertThrows(PrestamoException.class, () -> servicio().asociar(asesor, PRESTAMO, null)).getCodigo());
         verify(pagos, never()).registrar(any());
+    }
+
+    // ------------------------------------------------------------------------------------------------ cuenta BCP y yapeos desde bancos
+
+    /** La constancia BBVA → BCP de ejemplo: transferencia interbancaria a la CCI de la empresa. */
+    private static LecturaVoucher bbvaABcp(String fecha, String hora) {
+        return VoucherPrueba.transferencia("BBVA", "002-570-103703691055-03", "Lucas Leonardo Munoz Wong - Banco de Crédito del Perú",
+                "00000004000000000", "1.00", fecha, hora);
+    }
+
+    /** Correo «Realizaste un yapeo a celular» del BCP: no tiene código de seguridad. */
+    private static LecturaVoucher yapeoDesdeBcp(String destinatario, String celular, String monto, String hora) {
+        return new LecturaVoucher(true, "Correo de confirmación", "Yapear a celular", "Ana Torres", "**** 1055", "BCP", destinatario,
+                celular, "Yape", "02891716", null, new BigDecimal(monto), "PEN", "2026-12-13", hora, "Exitosa", null, null, List.of(),
+                List.of(), "BILLETERA");
+    }
+
+    @Test
+    void una_transferencia_a_la_cci_de_la_empresa_se_valida_con_la_constancia_sin_consultar_notipagos() {
+        VerificacionRespuesta r = verificar(sello(bbvaABcp("2026-12-12", "14:22"), "t"));
+
+        assertTrue(r.lista());
+        var op = r.operaciones().get(0);
+        assertEquals(EstadoOperacion.VERIFICADA, op.estado());
+        assertEquals("CONSTANCIA", op.verificacion());
+        assertTrue(op.mensaje().startsWith("Constancia validada"));
+        assertEquals("Ana Torres", op.remitente(), "quien pagó, según la constancia");
+        assertEquals("00000004000000000", op.numeroOperacion());
+        assertEquals(new BigDecimal("1.00"), op.importeAplicado());
+        assertTrue(notipagos.consultas.isEmpty(), "una transferencia a la cuenta BCP no se busca en NotiPagos");
+    }
+
+    @Test
+    void las_transferencias_funcionan_aunque_notipagos_no_este_configurado_pero_un_yape_no() {
+        configuracion = new NotipagosConfiguracion("https://panel.notipagos.net.pe/api/ext/v1/", "", null, "yape", 5000, 10000);
+
+        assertTrue(verificar(sello(bbvaABcp("2026-12-12", "14:22"), "t")).lista());
+        assertEquals(Codigo.NOTIPAGOS_NO_CONFIGURADO, assertThrows(PrestamoException.class,
+                () -> verificar(sello(bbvaABcp("2026-12-12", "14:22"), "t"), sello(VoucherPrueba.yape("15.00", "071", "2026-12-13", "09:58"), "a")))
+                .getCodigo());
+    }
+
+    @Test
+    void una_transferencia_o_deposito_a_la_cuenta_bcp_con_digitos_ocultos_tambien_se_valida() {
+        LecturaVoucher bcpABcp = VoucherPrueba.transferencia("BCP", "****1055", "Lucas L. Muñoz W.", "12345678", "50.00", "2026-12-10", "18:05");
+        LecturaVoucher agente = VoucherPrueba.transferencia("Agente BCP", "570-03703691055", null, "004512", "80.00", "2026-12-11", "11:40");
+
+        VerificacionRespuesta r = verificar(sello(bcpABcp, "b"), sello(agente, "c"));
+
+        assertTrue(r.lista());
+        assertEquals(List.of(EstadoOperacion.VERIFICADA, EstadoOperacion.VERIFICADA),
+                r.operaciones().stream().map(o -> o.estado()).toList());
+    }
+
+    @Test
+    void una_transferencia_a_otra_cuenta_o_a_otro_beneficiario_se_rechaza_por_destino() {
+        LecturaVoucher otraCuenta = VoucherPrueba.transferencia("BBVA", "002-570-103703691099-03", "Lucas Leonardo Munoz Wong", "111",
+                "1.00", "2026-12-12", "14:22");
+        LecturaVoucher otroTitular = VoucherPrueba.transferencia("BBVA", "002-570-103703691055-03", "Mathias Castillo Solano", "222",
+                "1.00", "2026-12-12", "14:23");
+
+        VerificacionRespuesta r = verificar(sello(otraCuenta, "d"), sello(otroTitular, "e"));
+
+        assertFalse(r.lista());
+        assertNull(r.sello());
+        assertEquals(EstadoOperacion.DESTINO_INCORRECTO, r.operaciones().get(0).estado());
+        assertTrue(r.operaciones().get(0).mensaje().contains("no es la cuenta BCP ni la CCI de la empresa"));
+        assertEquals(EstadoOperacion.DESTINO_INCORRECTO, r.operaciones().get(1).estado());
+        assertTrue(r.operaciones().get(1).mensaje().contains("no es el titular"));
+        assertTrue(notipagos.consultas.isEmpty());
+    }
+
+    @Test
+    void una_constancia_ya_usada_en_otro_pago_no_se_acepta_otra_vez() {
+        when(operaciones.usoExistente(isNull(), isNull(), eq(new BigDecimal("1.00")), isNull(), eq("00000004000000000"),
+                eq(OffsetDateTime.parse("2026-12-12T14:22:00-05:00")), any())).thenReturn(Optional.of("CP-000007"));
+
+        VerificacionRespuesta r = verificar(sello(bbvaABcp("2026-12-12", "14:22"), "t"));
+
+        assertEquals(EstadoOperacion.YA_UTILIZADA, r.operaciones().get(0).estado());
+        assertTrue(r.operaciones().get(0).mensaje().contains("CP-000007"));
+        assertFalse(r.lista());
+    }
+
+    @Test
+    void una_transferencia_no_tiene_antiguedad_maxima_pero_no_puede_ser_del_futuro() {
+        assertEquals(EstadoOperacion.VERIFICADA, verificar(sello(bbvaABcp("2025-06-01", "08:00"), "t")).operaciones().get(0).estado());
+        var futura = verificar(sello(bbvaABcp("2026-12-13", "10:30"), "t")).operaciones().get(0);
+        assertEquals(EstadoOperacion.DATOS_INCOMPLETOS, futura.estado());
+        assertTrue(futura.mensaje().contains("posteriores a este momento"));
+    }
+
+    @Test
+    void sin_numero_de_operacion_o_sin_cuenta_legible_una_transferencia_no_se_puede_validar() {
+        LecturaVoucher sinOperacion = VoucherPrueba.transferencia("BBVA", "002-570-103703691055-03", "Lucas Munoz", null, "1.00",
+                "2026-12-12", "14:22");
+        LecturaVoucher sinCuenta = VoucherPrueba.transferencia("BBVA", "****55", "Lucas Munoz", "333", "1.00", "2026-12-12", "14:25");
+
+        VerificacionRespuesta r = verificar(sello(sinOperacion, "f"), sello(sinCuenta, "g"));
+
+        assertEquals(EstadoOperacion.DATOS_INCOMPLETOS, r.operaciones().get(0).estado());
+        assertTrue(r.operaciones().get(0).mensaje().contains("No se pudo leer el número de operación."));
+        assertEquals(EstadoOperacion.DATOS_INCOMPLETOS, r.operaciones().get(1).estado());
+        assertTrue(r.operaciones().get(1).mensaje().contains("No se pudo leer la cuenta de destino."));
+    }
+
+    @Test
+    void un_yapeo_desde_el_bcp_a_otra_persona_se_rechaza_sin_consultar_notipagos() {
+        VerificacionRespuesta r = verificar(sello(yapeoDesdeBcp("Mathias S Castillo S.", "*** **7 042", "1.00", "09:44"), "h"));
+
+        assertEquals(EstadoOperacion.DESTINO_INCORRECTO, r.operaciones().get(0).estado());
+        assertTrue(r.operaciones().get(0).mensaje().contains("Mathias S Castillo S."));
+        assertTrue(notipagos.consultas.isEmpty());
+    }
+
+    @Test
+    void un_yapeo_desde_el_bcp_a_la_empresa_no_exige_codigo_y_se_confirma_en_notipagos() {
+        notipagos.registrarSinCodigo("77", "1.00", "Ana T.", "2026-12-13T09:44:00-05:00", "yape");
+
+        VerificacionRespuesta r = verificar(sello(yapeoDesdeBcp("Lucas L. Muñoz W.", "*** ***483", "1.00", "09:44"), "h"));
+
+        assertTrue(r.lista());
+        assertEquals(EstadoOperacion.VERIFICADA, r.operaciones().get(0).estado());
+        assertEquals("NOTIPAGOS", r.operaciones().get(0).verificacion());
+        assertEquals("1.00|null|19", notipagos.consultas.get(0), "sin código: solo por monto");
+        Sellos.Asociacion a = firma.abrir(r.sello(), Sellos.Asociacion.class, Sellos.ASOCIACION);
+        assertEquals("YAPE", a.operaciones().get(0).medioPago());
+        assertEquals("NOTIPAGOS", a.operaciones().get(0).verificacion());
+    }
+
+    @Test
+    void asociar_una_transferencia_registra_el_medio_como_constancia_y_guarda_cuenta_y_beneficiario() {
+        when(pagos.deudaTotal(eq(PRESTAMO), any())).thenReturn(new BigDecimal("80.00"));
+        VerificacionRespuesta v = verificar(sello(bbvaABcp("2026-12-12", "14:22"), "t"));
+        assertTrue(v.lista());
+        UUID pagoId = UUID.randomUUID();
+        UUID medioId = UUID.randomUUID();
+        String referencia = "OP 00000004000000000 | S/ 1.00 | 2026-12-12T14:22";
+        when(pagos.registrar(any())).thenReturn(registrado(pagoId, false));
+        when(operaciones.mediosPorReferencia(pagoId)).thenReturn(Map.of(referencia, medioId));
+        clearInvocations(operaciones);
+
+        servicio().asociar(asesor, PRESTAMO, new SolicitudAsociacion(v.sello(), "clave-transferencia"));
+
+        ArgumentCaptor<PagoServicio.Orden> orden = ArgumentCaptor.forClass(PagoServicio.Orden.class);
+        verify(pagos).registrar(orden.capture());
+        assertEquals(List.of(new PagoServicio.Medio("TRANSFERENCIA", new BigDecimal("1.00"), new BigDecimal("1.00"), referencia, null,
+                "CONSTANCIA")), orden.getValue().medios());
+        assertEquals("CONSTANCIA", orden.getValue().voucher().operaciones().get(0).verificacion());
+        assertTrue(orden.getValue().observaciones().contains("constancia bancaria"));
+
+        ArgumentCaptor<Sellos.Operacion> op = ArgumentCaptor.forClass(Sellos.Operacion.class);
+        UUID asesorId = asesor.getId();
+        verify(operaciones).insertar(eq(pagoId), eq(medioId), eq(PRESTAMO), op.capture(),
+                eq(OffsetDateTime.parse("2026-12-12T14:22:00-05:00")), isNull(), eq(asesorId));
+        assertNull(op.getValue().notipagosId());
+        assertEquals("CONSTANCIA", op.getValue().verificacion());
+        assertEquals("CCI 00257010370369105503", op.getValue().cuentaDestino());
+        assertEquals("Lucas Leonardo Munoz Wong", op.getValue().beneficiario());
+        assertEquals("BBVA", op.getValue().origen(), "banco con que pagó el cliente");
     }
 }

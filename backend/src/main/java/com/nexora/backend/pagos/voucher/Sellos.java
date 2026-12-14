@@ -19,14 +19,25 @@ final class Sellos {
             implements FirmaVoucher.Sellable { }
 
     /**
-     * Un pago verificado en NotiPagos, con lo que se le aplica. Fechas en texto ISO: {@code fechaHora} yyyy-MM-ddTHH:mm (Lima);
+     * Un pago verificado, con lo que se le aplica. Fechas en texto ISO: {@code fechaHora} yyyy-MM-ddTHH:mm (Lima);
      * {@code fechaNotificacion} con zona horaria, o null. {@code medioPago}: YAPE si NotiPagos lo recibió en Yape, si no
      * TRANSFERENCIA. {@code origen}: app o banco con que pagó el cliente, como se ve en la captura. {@code codigoSeguridad}
-     * solo en los Yape.
+     * solo en los Yape. {@code verificacion}: NOTIPAGOS (con su id) o CONSTANCIA (transferencia o depósito a la cuenta BCP,
+     * sin id de NotiPagos, con la cuenta y el beneficiario leídos).
      */
     record Operacion(String notipagosId, String notipagosHash, BigDecimal monto, String codigoSeguridad, String fechaHora,
                      String fechaNotificacion, String remitente, BigDecimal importeAplicado, String huella,
-                     String numeroOperacion, String lecturaJson, String medioPago, String origen) { }
+                     String numeroOperacion, String lecturaJson, String medioPago, String origen, String verificacion,
+                     String cuentaDestino, String beneficiario) {
+
+        /**
+         * Referencia del medio en {@code pago_medios} (única por medio): el id de NotiPagos o, en una constancia, el n.º de
+         * operación con su monto y su minuto (algunos bancos repiten números genéricos como 0000000400000000).
+         */
+        String referencia() {
+            return notipagosId != null ? notipagosId : "OP " + numeroOperacion + " | S/ " + monto.toPlainString() + " | " + fechaHora;
+        }
+    }
 
     /** Verificación aprobada: lo único que se puede asociar. {@code deudaAntes} detecta si la deuda cambió entretanto. */
     record Asociacion(String tipo, long vence, UUID prestamoId, UUID asesorId, String fechaEfectiva, BigDecimal deudaAntes,

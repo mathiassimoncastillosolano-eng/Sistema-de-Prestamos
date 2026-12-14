@@ -76,7 +76,7 @@ public class LecturaVoucherServicio {
         if (!RevisionLectura.faltantes(l).isEmpty()) {
             return;
         }
-        String codigo = RevisionLectura.esYape(l) ? RevisionLectura.codigo(l) : null;
+        String codigo = RevisionLectura.codigoVisible(l);
         String numero = codigo == null ? RevisionLectura.numeroOperacion(l) : null;
         if (codigo == null && numero == null) {
             return;

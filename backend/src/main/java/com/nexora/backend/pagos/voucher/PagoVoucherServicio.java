@@ -51,10 +51,14 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Pago con voucher: el asesor sube capturas de pago (Yape, Plin, apps de bancos), la IA las lee ({@link LecturaVoucherServicio}) y aquí:
+ * Pago con voucher: el asesor sube capturas o fotos de vouchers (Yape, Plin, apps de bancos, transferencias, depósitos), la IA
+ * las lee ({@link LecturaVoucherServicio}) y aquí:
  *
  * <ol>
- *   <li>{@link #verificar}: cada captura se busca en NotiPagos por monto (y, si es un Yape, por su código de seguridad), y se
+ *   <li>{@link #verificar}: primero se comprueba que el destino sea de la empresa ({@link DestinoEmpresa}). Una transferencia o
+ *       depósito a la cuenta BCP (o a su CCI) no llega a NotiPagos: se valida con la constancia (cuenta de destino,
+ *       beneficiario, n.º de operación, monto, fecha y hora) y se exige que esa operación no respalde ya otro pago. Un pago a
+ *       Yape o Plin, aunque se envíe desde un banco, se busca en NotiPagos por monto (y, si es un Yape, por su código de seguridad), y se
  *       exige que la hora de la notificación esté a ±{@value #TOLERANCIA_MINUTOS} minutos de la hora de la captura. Sin código
  *       (Plin, apps de bancos, transferencias) el nombre de quien pagó debe coincidir con el que informa NotiPagos cuando
  *       ambos se conocen, y si quedan varias operaciones posibles no se elige ninguna. Luego se comprueba que la operación no
@@ -113,6 +117,7 @@ public class PagoVoucherServicio {
         String numeroOperacion;
         String medio;
         LocalDateTime fechaHora;
+        DestinoEmpresa.Via via;
         EstadoOperacion estado;
         String mensaje;
         Candidato candidato;
@@ -150,11 +155,6 @@ public class PagoVoucherServicio {
         if (sellos.size() > MAX_CAPTURAS) {
             throw new PrestamoException(Codigo.DATOS_INVALIDOS, "Verifica como máximo " + MAX_CAPTURAS + " capturas a la vez.");
         }
-        if (!configuracion.configurada()) {
-            throw new PrestamoException(Codigo.NOTIPAGOS_NO_CONFIGURADO,
-                    "La verificación con NotiPagos no está configurada en el servidor. Avisa al administrador.");
-        }
-
         List<Captura> capturas = new ArrayList<>();
         for (int i = 0; i < sellos.size(); i++) {
             Sellos.Lectura l = firma.abrir(sellos.get(i), Sellos.Lectura.class, Sellos.LECTURA);
@@ -167,22 +167,36 @@ public class PagoVoucherServicio {
         for (Captura c : capturas) {
             List<String> faltan = RevisionLectura.faltantes(c.lectura);
             c.monto = RevisionLectura.monto(c.lectura);
-            c.codigo = RevisionLectura.esYape(c.lectura) ? RevisionLectura.codigo(c.lectura) : null;
+            c.via = DestinoEmpresa.via(c.lectura);
+            c.codigo = RevisionLectura.codigoVisible(c.lectura);
             c.numeroOperacion = RevisionLectura.numeroOperacion(c.lectura);
             c.medio = RevisionLectura.medio(c.lectura);
             c.fechaHora = RevisionLectura.fechaHora(c.lectura);
             String identidad = c.codigo != null ? "codigo:" + c.codigo : "operacion:" + c.numeroOperacion;
+            String destino = faltan.isEmpty() ? (c.via == DestinoEmpresa.Via.CONSTANCIA
+                    ? DestinoEmpresa.rechazoCuenta(c.lectura) : DestinoEmpresa.rechazoBilletera(c.lectura)) : null;
             if (!faltan.isEmpty()) {
                 c.marcar(EstadoOperacion.DATOS_INCOMPLETOS, String.join(" ", faltan) + " Sube una captura más nítida.");
+            } else if (destino != null) {
+                c.marcar(EstadoOperacion.DESTINO_INCORRECTO, destino);
             } else if (!huellas.add(c.sello.huella()) || !datos.add(c.monto + "|" + identidad + "|" + c.fechaHora)) {
                 c.marcar(EstadoOperacion.REPETIDA, "Esta operación ya está en la lista: quita la captura repetida.");
             }
+        }
+
+        if (!configuracion.configurada() && capturas.stream().anyMatch(c -> c.pendiente() && c.via == DestinoEmpresa.Via.NOTIPAGOS)) {
+            throw new PrestamoException(Codigo.NOTIPAGOS_NO_CONFIGURADO,
+                    "La verificación con NotiPagos no está configurada en el servidor. Avisa al administrador.");
         }
 
         LocalDateTime ahora = LocalDateTime.now(reloj.withZone(LIMA)).truncatedTo(ChronoUnit.MINUTES);
         for (Captura c : capturas) {
             if (c.pendiente()) {
                 usoPrevio(c, null).ifPresent(cp -> c.marcar(EstadoOperacion.YA_UTILIZADA, yaUtilizada(cp)));
+            }
+            if (c.pendiente() && c.via == DestinoEmpresa.Via.CONSTANCIA) {
+                validarConstancia(c, ahora);
+                continue;
             }
             if (c.pendiente()) {
                 buscarEnNotipagos(c, ahora);
@@ -194,7 +208,7 @@ public class PagoVoucherServicio {
         // Dos capturas distintas que NotiPagos identifica como la misma operación.
         Set<String> ids = new HashSet<>();
         for (Captura c : capturas) {
-            if (c.pendiente() && !ids.add(c.candidato.id())) {
+            if (c.pendiente() && c.candidato != null && !ids.add(c.candidato.id())) {
                 c.marcar(EstadoOperacion.REPETIDA, "Esta operación ya está en la lista: quita la captura repetida.");
             }
         }
@@ -220,7 +234,9 @@ public class PagoVoucherServicio {
                             "La deuda ya queda saldada con los pagos anteriores: quita esta captura y devuelve ese importe al cliente.");
                     c.aplicado = null;
                 } else {
-                    c.marcar(EstadoOperacion.VERIFICADA, "Operación confirmada en NotiPagos.");
+                    c.marcar(EstadoOperacion.VERIFICADA, c.via == DestinoEmpresa.Via.CONSTANCIA
+                            ? "Constancia validada: el pago fue a la cuenta de la empresa y la operación no se usó antes."
+                            : "Operación confirmada en NotiPagos.");
                 }
             }
             List<Captura> aplicadas = verificadas.stream().filter(c -> c.estado == EstadoOperacion.VERIFICADA).toList();
@@ -238,6 +254,17 @@ public class PagoVoucherServicio {
 
         List<OperacionVerificada> salida = capturas.stream().map(PagoVoucherServicio::vista).toList();
         return new VerificacionRespuesta(asociacion != null, salida, resumen, asociacion == null ? null : firma.sellar(asociacion));
+    }
+
+    /**
+     * Transferencia o depósito a la cuenta BCP: NotiPagos no lo notifica, así que basta la constancia (ya se comprobó el
+     * destino y que la operación no respalde otro pago). No hay antigüedad máxima; solo se rechaza una fecha futura.
+     */
+    private static void validarConstancia(Captura c, LocalDateTime ahora) {
+        if (c.fechaHora.isAfter(ahora.plusMinutes(TOLERANCIA_MINUTOS))) {
+            c.marcar(EstadoOperacion.DATOS_INCOMPLETOS,
+                    "La fecha y hora de la constancia son posteriores a este momento. Revisa la captura o sube una más nítida.");
+        }
     }
 
     private void buscarEnNotipagos(Captura c, LocalDateTime ahora) {
@@ -347,10 +374,25 @@ public class PagoVoucherServicio {
         } catch (JsonProcessingException e) {
             throw new IllegalStateException(e);
         }
+        if (c.via == DestinoEmpresa.Via.CONSTANCIA) {
+            return new Sellos.Operacion(null, null, c.monto, null, c.fechaHora.toString(), null, recortar(c.lectura.emisorNombre()),
+                    c.aplicado, c.sello.huella(), c.numeroOperacion, lecturaJson, "TRANSFERENCIA", c.medio, "CONSTANCIA",
+                    DestinoEmpresa.cuentaCoincidente(c.lectura), recortar(DestinoEmpresa.beneficiario(c.lectura.destinatarioNombre())));
+        }
         OffsetDateTime notif = c.candidato.fechaNotif() != null ? c.candidato.fechaNotif() : c.candidato.recibidoAt();
         return new Sellos.Operacion(c.candidato.id(), c.candidato.hashUnico(), c.monto, c.codigo, c.fechaHora.toString(),
                 notif == null ? null : notif.toString(), c.candidato.remitente(),
-                c.aplicado, c.sello.huella(), c.numeroOperacion, lecturaJson, medioPago(c), c.medio);
+                c.aplicado, c.sello.huella(), c.numeroOperacion, lecturaJson, medioPago(c), c.medio, "NOTIPAGOS", null,
+                recortar(DestinoEmpresa.beneficiario(c.lectura.destinatarioNombre())));
+    }
+
+    /** Texto libre leído de la captura, sin espacios sobrantes y con un largo razonable para guardarlo. */
+    private static String recortar(String s) {
+        if (s == null || s.isBlank()) {
+            return null;
+        }
+        String t = s.trim().replaceAll("\\s+", " ");
+        return t.length() > 120 ? t.substring(0, 120) : t;
     }
 
     /** Medio en el libro: YAPE si el dinero llegó al Yape de la empresa (aunque el cliente pagara desde Plin o su banco). */
@@ -361,8 +403,10 @@ public class PagoVoucherServicio {
 
     private static OperacionVerificada vista(Captura c) {
         boolean verificada = c.estado == EstadoOperacion.VERIFICADA || c.estado == EstadoOperacion.SOBRANTE;
+        String remitente = !verificada ? null : c.candidato != null ? c.candidato.remitente() : recortar(c.lectura.emisorNombre());
         return new OperacionVerificada(c.indice, c.estado, c.mensaje, c.medio, c.monto, c.codigo, c.numeroOperacion,
-                c.fechaHora == null ? null : c.fechaHora.toString(), verificada ? c.candidato.remitente() : null, c.aplicado);
+                c.fechaHora == null ? null : c.fechaHora.toString(), remitente, c.aplicado,
+                c.via == DestinoEmpresa.Via.CONSTANCIA ? "CONSTANCIA" : "NOTIPAGOS");
     }
 
     /** Cuotas que cubre el abono: suma de lo aplicado a cada cuota sobre lo que debía (1.50 = una completa y media). */
@@ -400,8 +444,8 @@ public class PagoVoucherServicio {
         BigDecimal importe = a.operaciones().stream().map(Sellos.Operacion::importeAplicado).reduce(Dinero.CERO, BigDecimal::add);
         BigDecimal totalAbonado = a.operaciones().stream().map(Sellos.Operacion::monto).reduce(Dinero.CERO, BigDecimal::add);
         List<PagoServicio.Medio> medios = a.operaciones().stream()
-                .map(op -> new PagoServicio.Medio(op.medioPago(), op.importeAplicado(), op.importeAplicado(), op.notipagosId(), null,
-                        "NOTIPAGOS"))
+                .map(op -> new PagoServicio.Medio(op.medioPago(), op.importeAplicado(), op.importeAplicado(), op.referencia(), null,
+                        procedencia(op)))
                 .toList();
         String clave = solicitud.claveIdempotencia() == null ? null : solicitud.claveIdempotencia().trim();
         boolean reintento = clave != null && !clave.isEmpty() && pagosRepo.pagoPorClave(prestamoId, clave).isPresent();
@@ -423,12 +467,14 @@ public class PagoVoucherServicio {
 
         List<ComprobantePago.OperacionVoucher> enComprobante = a.operaciones().stream()
                 .map(op -> new ComprobantePago.OperacionVoucher(op.fechaHora(), op.monto(), op.importeAplicado(),
-                        op.numeroOperacion(), op.remitente(), op.origen()))
+                        op.numeroOperacion(), op.remitente(), op.origen(), procedencia(op)))
                 .toList();
+        boolean soloNotipagos = a.operaciones().stream().allMatch(op -> "NOTIPAGOS".equals(procedencia(op)));
         PagoRegistrado r;
         try {
             r = pagos.registrar(new PagoServicio.Orden(prestamoId, asesor, "VOUCHER", efectiva, null, importe,
-                    medios, clave, new ComprobantePago.VoucherDatos(enComprobante), "Pago con voucher verificado en NotiPagos"));
+                    medios, clave, new ComprobantePago.VoucherDatos(enComprobante), soloNotipagos
+                    ? "Pago con voucher verificado en NotiPagos" : "Pago con voucher verificado (NotiPagos o constancia bancaria)"));
         } catch (DuplicateKeyException e) {
             // Otro asesor registró la misma operación entretanto: la base rechaza su referencia repetida en pago_medios.
             throw new PrestamoException(Codigo.VOUCHER_DUPLICADO,
@@ -438,9 +484,9 @@ public class PagoVoucherServicio {
         if (!r.repetido()) {
             Map<String, UUID> medioPorReferencia = operaciones.mediosPorReferencia(r.pagoId());
             for (Sellos.Operacion op : a.operaciones()) {
-                UUID medioId = medioPorReferencia.get(op.notipagosId());
+                UUID medioId = medioPorReferencia.get(op.referencia());
                 if (medioId == null) {
-                    throw new IllegalStateException("El medio de la operación " + op.notipagosId() + " no se registró con el pago.");
+                    throw new IllegalStateException("El medio de la operación " + op.referencia() + " no se registró con el pago.");
                 }
                 try {
                     operaciones.insertar(r.pagoId(), medioId, prestamoId, op, enLima(op.fechaHora()),
@@ -451,6 +497,11 @@ public class PagoVoucherServicio {
             }
         }
         return new VoucherAsociado(r, totalAbonado, totalAbonado.subtract(importe), a.operaciones().size());
+    }
+
+    /** NOTIPAGOS o CONSTANCIA. Un sello anterior a las constancias no trae el dato: era de NotiPagos. */
+    private static String procedencia(Sellos.Operacion op) {
+        return "CONSTANCIA".equals(op.verificacion()) ? "CONSTANCIA" : "NOTIPAGOS";
     }
 
     private static PrestamoException duplicado(Sellos.Operacion op, String comprobante) {
