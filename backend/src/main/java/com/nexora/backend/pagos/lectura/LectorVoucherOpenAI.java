@@ -43,6 +43,9 @@ public class LectorVoucherOpenAI {
             - Las cuentas y celulares van tal como se muestran, incluso si están enmascarados.
             - monto es el importe de la operación como número; moneda es el código ISO (PEN, USD).
             - fecha en formato AAAA-MM-DD y hora en formato HH:mm de 24 horas.
+            - codigoSeguridad es el «Código de seguridad» de 3 dígitos que muestran las constancias de Yape: cópialo como \
+            texto, con sus ceros a la izquierda (por ejemplo "071"). No lo confundas con el número de operación. Si no \
+            figura, usa null.
             - otrosDatos recoge cualquier otro dato útil que aparezca y no tenga campo propio.
             - observaciones anota, en español y en frases cortas, lo ilegible, dudoso, recortado o que parezca alterado.
             - Si el archivo no es un comprobante de pago, pon esComprobante en false y explica por qué en observaciones.
@@ -120,7 +123,7 @@ public class LectorVoucherOpenAI {
         Map<String, Object> campos = new LinkedHashMap<>();
         campos.put("esComprobante", Map.of("type", "boolean"));
         for (String campo : List.of("tipoDocumento", "medio", "emisorNombre", "emisorCuenta", "origenEntidad",
-                "destinatarioNombre", "destinatarioCuenta", "destinoEntidad", "numeroOperacion")) {
+                "destinatarioNombre", "destinatarioCuenta", "destinoEntidad", "numeroOperacion", "codigoSeguridad")) {
             campos.put(campo, texto);
         }
         campos.put("monto", Map.of("type", List.of("number", "null")));
