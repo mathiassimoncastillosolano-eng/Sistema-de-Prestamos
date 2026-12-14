@@ -120,6 +120,75 @@ class CalculadoraMoraTest {
     }
 
     @Test
+    void dosAbonosEnElMismoMesMantienenUnaSolaPausaHastaFinDeMes() {
+        // 7 de octubre: paga S/ 10 de mora y S/ 90 de cuota → saldo 110 y pausa hasta el 31.
+        Abono primero = new Abono(LocalDate.of(2026, 10, 7), d("10.00"), d("90.00"));
+        // 20 de octubre: otro abono de S/ 60 a la cuota → saldo 50; la pausa sigue terminando el 31.
+        Abono segundo = new Abono(LocalDate.of(2026, 10, 20), d("0.00"), d("60.00"));
+        List<Abono> abonos = List.of(primero, segundo);
+
+        Situacion trasElSegundo = CalculadoraMora.situacion(DOSCIENTOS, VENCE, abonos, LocalDate.of(2026, 10, 20));
+        igual("50.00", trasElSegundo.saldoCuota());
+        assertEquals(LocalDate.of(2026, 10, 31), trasElSegundo.pausaHasta());
+        igual("0.00", CalculadoraMora.situacion(DOSCIENTOS, VENCE, abonos, LocalDate.of(2026, 10, 31)).moraPendiente());
+
+        // Del 1 al 3 de noviembre se reactiva sobre el saldo de 50: 3 días × 0,50.
+        igual("1.50", CalculadoraMora.situacion(DOSCIENTOS, VENCE, abonos, LocalDate.of(2026, 11, 3)).moraPendiente());
+    }
+
+    @Test
+    void unAbonoEnElMesSiguienteAbreOtraPausaHastaElFinDeEseMes() {
+        // Octubre: el abono del 7 deja saldo 110 y pausa hasta el 31.
+        Abono octubre = new Abono(LocalDate.of(2026, 10, 7), d("10.00"), d("90.00"));
+        // Del 1 al 9 de noviembre devenga 9 × 1,10 = 9,90. El 10 paga esa mora y S/ 60 de cuota → saldo 50.
+        Abono noviembre = new Abono(LocalDate.of(2026, 11, 10), d("9.90"), d("60.00"));
+        List<Abono> abonos = List.of(octubre, noviembre);
+
+        Situacion antesDelSegundo = CalculadoraMora.situacion(DOSCIENTOS, VENCE, List.of(octubre), LocalDate.of(2026, 11, 9));
+        igual("9.90", antesDelSegundo.moraPendiente());
+
+        Situacion trasElSegundo = CalculadoraMora.situacion(DOSCIENTOS, VENCE, abonos, LocalDate.of(2026, 11, 10));
+        igual("50.00", trasElSegundo.saldoCuota());
+        assertEquals(LocalDate.of(2026, 11, 30), trasElSegundo.pausaHasta());
+        igual("0.00", CalculadoraMora.situacion(DOSCIENTOS, VENCE, abonos, LocalDate.of(2026, 11, 30)).moraPendiente());
+
+        // Del 1 al 2 de diciembre se reactiva sobre 50: 2 × 0,50.
+        igual("1.00", CalculadoraMora.situacion(DOSCIENTOS, VENCE, abonos, LocalDate.of(2026, 12, 2)).moraPendiente());
+    }
+
+    @Test
+    void laPausaDeDiciembreTerminaElTreintaYUnoYEneroVuelveACobrar() {
+        LocalDate venceDiciembre = LocalDate.of(2026, 12, 1);
+        // Del 2 al 5 de diciembre: 4 × 2,00 = 8,00. El 6 paga esa mora y S/ 92 de cuota → saldo 108.
+        Abono abono = new Abono(LocalDate.of(2026, 12, 6), d("8.00"), d("92.00"));
+
+        Situacion trasElAbono = CalculadoraMora.situacion(DOSCIENTOS, venceDiciembre, List.of(abono), LocalDate.of(2026, 12, 6));
+        igual("108.00", trasElAbono.saldoCuota());
+        assertEquals(LocalDate.of(2026, 12, 31), trasElAbono.pausaHasta());
+        igual("0.00", CalculadoraMora.situacion(DOSCIENTOS, venceDiciembre, List.of(abono), LocalDate.of(2026, 12, 31)).moraPendiente());
+
+        // 1 y 2 de enero de 2027: 2 × 1,08.
+        Situacion enero = CalculadoraMora.situacion(DOSCIENTOS, venceDiciembre, List.of(abono), LocalDate.of(2027, 1, 2));
+        igual("2.16", enero.moraPendiente());
+        assertNull(enero.pausaHasta());
+    }
+
+    @Test
+    void laPausaDeFebreroTerminaElVeintiochoEnUnAnioNoBisiesto() {
+        LocalDate venceFebrero = LocalDate.of(2027, 2, 1);
+        // Del 2 al 9 de febrero: 8 × 2,00 = 16,00. El 10 paga esa mora y S/ 84 de cuota → saldo 116.
+        Abono abono = new Abono(LocalDate.of(2027, 2, 10), d("16.00"), d("84.00"));
+
+        Situacion trasElAbono = CalculadoraMora.situacion(DOSCIENTOS, venceFebrero, List.of(abono), LocalDate.of(2027, 2, 10));
+        igual("116.00", trasElAbono.saldoCuota());
+        assertEquals(LocalDate.of(2027, 2, 28), trasElAbono.pausaHasta());
+        igual("0.00", CalculadoraMora.situacion(DOSCIENTOS, venceFebrero, List.of(abono), LocalDate.of(2027, 2, 28)).moraPendiente());
+
+        // 1 de marzo: 1 % de 116.
+        igual("1.16", CalculadoraMora.situacion(DOSCIENTOS, venceFebrero, List.of(abono), LocalDate.of(2027, 3, 1)).moraPendiente());
+    }
+
+    @Test
     void elRedondeoEsHalfUpPorDia() {
         // 1 % de 150,50 = 1,505 → 1,51 por día.
         igual("3.02", CalculadoraMora.situacion(new BigDecimal("150.50"), VENCE, List.of(), VENCE.plusDays(2)).moraPendiente());

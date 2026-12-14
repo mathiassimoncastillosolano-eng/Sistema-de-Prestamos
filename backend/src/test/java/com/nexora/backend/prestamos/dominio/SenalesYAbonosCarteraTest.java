@@ -56,6 +56,69 @@ class SenalesYAbonosCarteraTest {
     }
 
     @Test
+    void laSemanaQueCruzaDeAnioSigueSiendoUnaSolaSemana() {
+        // Miércoles 30 de diciembre de 2026: su semana va del lunes 28 de diciembre al domingo 3 de enero de 2027.
+        LocalDate miercoles30 = LocalDate.of(2026, 12, 30);
+        assertEquals(LocalDate.of(2027, 1, 3), EvaluadorCartera.domingoDeLaSemana(miercoles30));
+        assertEquals("ROJO", EvaluadorCartera.senalDeCuotaAbierta(LocalDate.of(2026, 12, 29), miercoles30));
+        assertEquals("AMARILLO", EvaluadorCartera.senalDeCuotaAbierta(miercoles30, miercoles30));
+        assertEquals("VERDE", EvaluadorCartera.senalDeCuotaAbierta(LocalDate.of(2027, 1, 2), miercoles30));   // viernes de enero
+        assertEquals("VERDE", EvaluadorCartera.senalDeCuotaAbierta(LocalDate.of(2027, 1, 3), miercoles30));   // domingo de enero
+        assertEquals("NEUTRO", EvaluadorCartera.senalDeCuotaAbierta(LocalDate.of(2027, 1, 4), miercoles30));  // lunes siguiente
+
+        // Desde el lunes 28 y desde el domingo 3 la semana es la misma.
+        assertEquals(LocalDate.of(2027, 1, 3), EvaluadorCartera.domingoDeLaSemana(LocalDate.of(2026, 12, 28)));
+        LocalDate domingo3 = LocalDate.of(2027, 1, 3);
+        assertEquals("AMARILLO", EvaluadorCartera.senalDeCuotaAbierta(domingo3, domingo3));
+        assertEquals("ROJO", EvaluadorCartera.senalDeCuotaAbierta(LocalDate.of(2026, 12, 31), domingo3));
+        assertEquals("NEUTRO", EvaluadorCartera.senalDeCuotaAbierta(LocalDate.of(2027, 1, 4), domingo3));
+    }
+
+    @Test
+    void laSemanaQueCruzaDeMesSigueSiendoUnaSolaSemana() {
+        // Miércoles 30 de setiembre de 2026: su semana va del lunes 28 de setiembre al domingo 4 de octubre.
+        LocalDate miercoles30 = LocalDate.of(2026, 9, 30);
+        assertEquals(LocalDate.of(2026, 10, 4), EvaluadorCartera.domingoDeLaSemana(miercoles30));
+        assertEquals("VERDE", EvaluadorCartera.senalDeCuotaAbierta(LocalDate.of(2026, 10, 1), miercoles30));
+        assertEquals("VERDE", EvaluadorCartera.senalDeCuotaAbierta(LocalDate.of(2026, 10, 4), miercoles30));
+        assertEquals("NEUTRO", EvaluadorCartera.senalDeCuotaAbierta(LocalDate.of(2026, 10, 5), miercoles30));
+    }
+
+    @Test
+    void elPrestamoConCuotaDeEneroEnLaSemanaEsVerdeYPasaANegroAlPagarla() {
+        // Cuota de diciembre ya pagada y la de enero vence el viernes 2, dentro de la semana del miércoles 30.
+        LocalDate miercoles30 = LocalDate.of(2026, 12, 30);
+        List<CuotaGuardada> q = List.of(
+                cuota(1, LocalDate.of(2026, 12, 2), "PAGADA"),
+                cuota(2, LocalDate.of(2027, 1, 2), "PENDIENTE"),
+                cuota(3, LocalDate.of(2027, 2, 2), "PENDIENTE"));
+        Evaluacion antes = EvaluadorCartera.evaluar("Vigente", q, miercoles30);
+        assertEquals("VERDE", antes.senal());
+        assertEquals("VERDE", antes.cuotas().get(1).senal());
+
+        // Paga por adelantado la cuota de enero el mismo 30 de diciembre.
+        Map<Integer, List<Abono>> adelantado = Map.of(2, List.of(new Abono(miercoles30, d("0.00"), d("100.00"))));
+        Evaluacion despues = EvaluadorCartera.evaluar("Vigente", q, adelantado, miercoles30);
+        assertEquals("NEGRO", despues.senal());
+        assertEquals("NEGRO", despues.cuotas().get(1).senal());
+        assertEquals("Vigente", despues.estado()); // aún le queda la cuota de febrero
+    }
+
+    @Test
+    void unaCuotaVencidaDeDiciembreSigueRojaEnEneroAunqueOtraVenzaEsaSemana() {
+        // Viernes 1 de enero de 2027: la cuota del 31 de diciembre quedó sin pagar y otra vence el domingo 3.
+        LocalDate viernes1 = LocalDate.of(2027, 1, 1);
+        List<CuotaGuardada> q = List.of(
+                cuota(1, LocalDate.of(2026, 12, 31), "PENDIENTE"),
+                cuota(2, LocalDate.of(2027, 1, 3), "PENDIENTE"));
+        Evaluacion e = EvaluadorCartera.evaluar("Vigente", q, viernes1);
+        assertEquals("ROJO", e.senal());
+        assertEquals("En mora", e.estado());
+        assertEquals("ROJO", e.cuotas().get(0).senal());
+        assertEquals("VERDE", e.cuotas().get(1).senal());
+    }
+
+    @Test
     void cuotaPagadaEsNegraYUnAbonoParcialNoLaVuelveNegra() {
         List<CuotaGuardada> q = List.of(cuota(1, HOY.minusDays(5), "PENDIENTE"), cuota(2, HOY.plusDays(25), "PENDIENTE"));
         Map<Integer, List<Abono>> parcial = Map.of(1, List.of(new Abono(HOY.minusDays(2), d("0.00"), d("40.00"))));
