@@ -1,6 +1,6 @@
 import { Building2, CalendarCheck, CalendarClock, CircleCheck, Clock, Eye, FilePlus2, FilterX, Landmark, Layers, OctagonAlert, Scale, Search, SearchX, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { motion } from 'motion/react';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { DataTable } from '@/components/data-display/data-table';
 import { PageHeader } from '@/components/layout/page-header';
@@ -97,14 +97,21 @@ export default function LoansPage() {
   const extrajudiciales = useMemo(() => todas.filter((p) => p.situacionJudicial === 'EXTRAJUDICIAL'), [todas]);
   /* Si el usuario busca, los extrajudiciales salen junto con el resto para que los encuentre. */
   const filas = useMemo(() => (buscando ? todas : todas.filter((p) => p.situacionJudicial !== 'EXTRAJUDICIAL')), [todas, buscando]);
+  /*
+   * «Todos» es la vista inicial (regla del criterio 1): cuotas del período por cobrar y morosos. Los chips de color cuentan
+   * y muestran TODOS los préstamos activos que cumplen su condición, aunque no estén en la vista inicial
+   * (p. ej. «Pagado»: ya pagó la cuota del mes; «Al día»: su próxima cuota vence más adelante).
+   */
+  const vistaInicial = useMemo(() => filas.filter((p) => p.enVistaInicial !== false), [filas]);
+  const conSenal = useCallback((s: SenalApi) => filas.filter((p) => p.senal === s), [filas]);
+  const visibles = senal === 'EXTRAJUDICIAL' ? extrajudiciales : senal === 'todos' ? vistaInicial : conSenal(senal);
   const verJudicial = senal === 'EXTRAJUDICIAL';
   const hayFiltros = !!q || solo || senal !== 'todos' || alcance !== 'CARTERA' || estado !== '';
-  const filtros = useMemo(() => (senal === 'todos' || senal === 'EXTRAJUDICIAL' ? [] : [{ id: 'estado', value: senal }]), [senal]);
   const opciones = useMemo(() => [
-    { value: 'todos' as const, label: <>Todos <span className="num text-xs opacity-70">{filas.length}</span></> },
-    ...SENALES.map((s) => ({ value: s, label: <>{TEXTO_SENAL_PRESTAMO[s]} <span className="num text-xs opacity-70">{filas.filter((p) => p.senal === s).length}</span></> })),
+    { value: 'todos' as const, label: <>Todos <span className="num text-xs opacity-70">{vistaInicial.length}</span></> },
+    ...SENALES.map((s) => ({ value: s, label: <>{TEXTO_SENAL_PRESTAMO[s]} <span className="num text-xs opacity-70">{conSenal(s).length}</span></> })),
     { value: 'EXTRAJUDICIAL' as const, label: <>Extrajudicial <span className="num text-xs opacity-70">{extrajudiciales.length}</span></> }
-  ], [filas, extrajudiciales]);
+  ], [vistaInicial, conSenal, extrajudiciales]);
   const periodoActual = datos?.periodo ?? periodo ?? '';
   const cargando = datos === null && !error;
 
@@ -208,7 +215,7 @@ export default function LoansPage() {
 
       <Revela i={2}>
       <p aria-live="polite" className="mb-3 min-h-5 text-sm text-ink-muted">
-        {datos && <><b className="num font-semibold text-ink">{(verJudicial ? extrajudiciales : filas.filter((p) => senal === 'todos' || p.senal === senal)).length}</b> en {todasLasAgencias ? 'todas las agencias' : datos.agenciaNombre} · {buscando ? 'búsqueda en todos los préstamos (pagados y extrajudiciales incluidos)' : datos.alcance === 'CARTERA' ? <>vencimientos de {nombreMes(datos.periodo)} y morosos</> : 'todos los préstamos'}</>}
+        {datos && <><b className="num font-semibold text-ink">{visibles.length}</b> en {todasLasAgencias ? 'todas las agencias' : datos.agenciaNombre} · {buscando ? 'búsqueda en todos los préstamos (pagados y extrajudiciales incluidos)' : datos.alcance === 'CARTERA' ? <>vencimientos de {nombreMes(datos.periodo)} y morosos</> : 'todos los préstamos'}</>}
       </p>
 
       {datos && (todasLasAgencias || !datos.puedeOperar) && (
@@ -230,7 +237,7 @@ export default function LoansPage() {
         {error ? (
           <EmptyState icon={TriangleAlert} title="No se pudo cargar el listado" description={error} action={<Button variant="primary" onClick={() => setIntento((n) => n + 1)}>Reintentar</Button>} />
         ) : (
-          <DataTable data={verJudicial ? extrajudiciales : filas} columns={columnas} getRowId={(p) => p.id} busqueda={q} filtros={filtros} tamanoPagina={10} cargando={cargando}
+          <DataTable data={visibles} columns={columnas} getRowId={(p) => p.id} busqueda={q} tamanoPagina={10} cargando={cargando}
             textoBusqueda={textoBusquedaPrestamo}
             ordenInicial={[{ id: 'estado', desc: false }]} alAbrir={(p) => navigate(`/prestamos/${p.id}`)} tarjeta={(p) => <TarjetaPrestamo p={p} acciones={acciones} />}
             tablaDesde="(min-width: 1240px)" claseTarjetas="md:grid md:grid-cols-2 md:divide-y-0 md:gap-px md:bg-line"
