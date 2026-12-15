@@ -11,9 +11,12 @@ export interface CuotaDeudaApi {
   /** De dónde sale la mora (moraPendiente = moraDevengada − moraPagada). Opcionales: un servidor anterior no los envía. */
   moraDevengada?: number; moraPagada?: number; tramosMora?: TramoMoraApi[];
 }
-/** Días seguidos con el mismo saldo base: «del 6 al 9 · 4 días × S/ 1.00 = S/ 4.00». Pausado = sin mora por un abono. */
+/**
+ * Días seguidos sin abonos de por medio: «del 6 al 9 · 4 días · base inicial S/ 100.00 · mora S/ 4.06». Mora compuesta:
+ * la base es saldo de la cuota + mora pendiente. Pausado = sin mora por un abono.
+ */
 export interface TramoMoraApi {
-  desde: string; hasta: string; dias: number; saldoBase: number; cargoDiario: number; mora: number; pausado: boolean;
+  desde: string; hasta: string; dias: number; baseInicial: number; primerCargo: number; mora: number; pausado: boolean;
 }
 export interface AplicacionVistaApi {
   cuota: number; vencimiento: string; moraPendienteAntes: number; saldoCuotaAntes: number; aMora: number; aCuota: number;
