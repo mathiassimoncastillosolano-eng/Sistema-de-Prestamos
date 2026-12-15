@@ -57,22 +57,23 @@ class AplicadorPagosTest {
 
     @Test
     void laMoraSeCubrePrimeroYLuegoLaCuota() {
-        LocalDate pago = LocalDate.of(2026, 10, 7); // mora acumulada 5 días × 2,00 = 10
+        LocalDate pago = LocalDate.of(2026, 10, 7); // mora compuesta de 5 días: 2,00 + 2,02 + 2,04 + 2,06 + 2,08 = 10,20
         Resultado r = AplicadorPagos.aplicar(tresCuotas(), d("100.00"), pago, 1);
         Aplicacion a = r.aplicaciones().get(0);
-        igual("10.00", a.aMora());
-        igual("90.00", a.aCuota());
-        igual("110.00", a.saldoCuotaDespues());
+        igual("10.20", a.aMora());
+        igual("89.80", a.aCuota());
+        igual("110.20", a.saldoCuotaDespues());
         assertEquals(LocalDate.of(2026, 10, 31), a.suspendidaHasta());
-        igual("10.00", r.totalMora());
-        igual("90.00", r.totalCuota());
+        igual("10.20", r.totalMora());
+        igual("89.80", r.totalCuota());
     }
 
     @Test
     void pagoSoloDeMoraNoPausaNiReduceLaCuota() {
-        Resultado r = AplicadorPagos.aplicar(tresCuotas(), d("6.00"), LocalDate.of(2026, 10, 5), 1); // mora 3 días (2, 3 y 4 de octubre) × 2
+        // Mora compuesta del 2, 3 y 4 de octubre: 2,00 + 2,02 + 2,04 = 6,06.
+        Resultado r = AplicadorPagos.aplicar(tresCuotas(), d("6.06"), LocalDate.of(2026, 10, 5), 1);
         Aplicacion a = r.aplicaciones().get(0);
-        igual("6.00", a.aMora());
+        igual("6.06", a.aMora());
         igual("0.00", a.aCuota());
         assertNull(a.suspendidaHasta());
         igual("200.00", a.saldoCuotaDespues());
@@ -80,26 +81,26 @@ class AplicadorPagosTest {
 
     @Test
     void unPagoSeReparteEntreVariasCuotasVencidasCadaUnaMoraPrimero() {
-        // Hoy 15/11/2026: cuota 1 (venció 1/10) con 45 días... corte 14/11 → 44 días × 2 = 88; cuota 2 (31/10) → 14 días × 2 = 28.
+        // Hoy 15/11/2026, corte 14/11: cuota 1 (venció 1/10) → 44 días de mora compuesta = 109,87; cuota 2 (31/10) → 14 días = 29,89.
         LocalDate hoy = LocalDate.of(2026, 11, 15);
         List<CuotaConAbonos> cuotas = tresCuotas();
         BigDecimal deuda1 = AplicadorPagos.deudaDeCuota(cuotas.get(0), hoy);
         BigDecimal deuda2 = AplicadorPagos.deudaDeCuota(cuotas.get(1), hoy);
-        igual("288.00", deuda1);
-        igual("228.00", deuda2);
+        igual("309.87", deuda1);
+        igual("229.89", deuda2);
 
-        // Alcanza para la cuota 1 completa (288) y 100 de la cuota 2 (28 de mora y 72 de cuota).
-        Resultado r = AplicadorPagos.aplicar(cuotas, d("388.00"), hoy, 2);
+        // Alcanza para la cuota 1 completa (309,87) y 100 de la cuota 2 (29,89 de mora y 70,11 de cuota).
+        Resultado r = AplicadorPagos.aplicar(cuotas, d("409.87"), hoy, 2);
         assertEquals(2, r.aplicaciones().size());
         Aplicacion a1 = r.aplicaciones().get(0);
         Aplicacion a2 = r.aplicaciones().get(1);
-        igual("88.00", a1.aMora());
+        igual("109.87", a1.aMora());
         igual("200.00", a1.aCuota());
         assertTrue(a1.cuotaSaldada());
         assertNull(a1.suspendidaHasta());
-        igual("28.00", a2.aMora());
-        igual("72.00", a2.aCuota());
-        igual("128.00", a2.saldoCuotaDespues());
+        igual("29.89", a2.aMora());
+        igual("70.11", a2.aCuota());
+        igual("129.89", a2.saldoCuotaDespues());
         assertEquals(LocalDate.of(2026, 11, 30), a2.suspendidaHasta());
         // La cuota 3 no se tocó y la pausa de la 2 no afecta a otras cuotas.
         igual("200.00", r.deudaTotalDespues().subtract(a2.saldoCuotaDespues()));
@@ -129,16 +130,16 @@ class AplicadorPagosTest {
 
     @Test
     void despuesDeUnPagoLaSiguienteAplicacionPartedelSaldoReducido() {
-        // 1.er pago el 7/10: 10 a mora y 90 a cuota (saldo 110, pausa hasta 31/10). 2.º pago el 5/11 de S/ 50.
-        Abono primero = new Abono(LocalDate.of(2026, 10, 7), d("10.00"), d("90.00"));
+        // 1.er pago el 7/10: 10,20 a mora y 89,80 a cuota (saldo 110,20, pausa hasta 31/10). 2.º pago el 5/11 de S/ 50.
+        Abono primero = new Abono(LocalDate.of(2026, 10, 7), d("10.20"), d("89.80"));
         List<CuotaConAbonos> cuotas = tresCuotas(List.of(primero));
-        // Corte 4/11: noviembre 1..4 sobre 110 → 4 × 1,10 = 4,40 de mora.
+        // Corte 4/11: noviembre 1..4 sobre 110,20, compuesta → 1,10 + 1,11 + 1,12 + 1,14 = 4,47 de mora.
         Resultado r = AplicadorPagos.aplicar(cuotas, d("50.00"), LocalDate.of(2026, 11, 5), 1);
         Aplicacion a = r.aplicaciones().get(0);
-        igual("4.40", a.moraPendienteAntes());
-        igual("4.40", a.aMora());
-        igual("45.60", a.aCuota());
-        igual("64.40", a.saldoCuotaDespues());
+        igual("4.47", a.moraPendienteAntes());
+        igual("4.47", a.aMora());
+        igual("45.53", a.aCuota());
+        igual("64.67", a.saldoCuotaDespues());
         assertEquals(LocalDate.of(2026, 11, 30), a.suspendidaHasta());
     }
 

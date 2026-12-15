@@ -39,16 +39,16 @@ class MoraSinPausaV2Test {
     @Test
     void conMoraPrevia_distribuyePrimeroMoraYDespuesCuota_yLaBaseBajaDesdeLaFechaEfectiva() {
         var cuota = new CuotaConAbonos(1, VENCE, CUOTA, List.of());
-        LocalDate pago = VENCE.plusDays(11); // 10 días de mora ya devengados: 10 × 1,50 = 15,00
+        LocalDate pago = VENCE.plusDays(11); // 10 días de mora compuesta ya devengados sobre 150: 15,70
         var a = AplicadorPagos.aplicar(List.of(cuota), d("30.00"), pago, 1, false).aplicaciones().get(0);
-        assertEquals(d("15.00"), a.moraPendienteAntes());
-        assertEquals(d("15.00"), a.aMora());
-        assertEquals(d("15.00"), a.aCuota());
-        assertEquals(d("135.00"), a.saldoCuotaDespues()); // no siempre "120": primero se paga mora
+        assertEquals(d("15.70"), a.moraPendienteAntes());
+        assertEquals(d("15.70"), a.aMora());
+        assertEquals(d("14.30"), a.aCuota());
+        assertEquals(d("135.70"), a.saldoCuotaDespues()); // no siempre "120": primero se paga mora
         Abono abono = new Abono(pago, a.aMora(), a.aCuota(), false);
-        // Desde el día del pago el cargo es 1 % de 135,00 = 1,35 (nunca sobre lo ya amortizado ni mora sobre mora).
-        assertEquals(d("16.35"), CalculadoraMora.situacion(CUOTA, VENCE, List.of(abono), pago).moraDevengada());
-        assertEquals(d("17.70"), CalculadoraMora.situacion(CUOTA, VENCE, List.of(abono), pago.plusDays(1)).moraDevengada());
+        // Desde el día del pago: 1 % de 135,70 (la mora pagada ya no genera mora) = 1,36; al día siguiente 1 % de 137,06 = 1,37.
+        assertEquals(d("17.06"), CalculadoraMora.situacion(CUOTA, VENCE, List.of(abono), pago).moraDevengada());
+        assertEquals(d("18.43"), CalculadoraMora.situacion(CUOTA, VENCE, List.of(abono), pago.plusDays(1)).moraDevengada());
     }
 
     @Test
