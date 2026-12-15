@@ -582,9 +582,11 @@ class PrestamoConsultaServicioTest {
     void estadoSeCombinaConAlcanceYPeriodo() {
         tresPrestamosGuardadosComoVigente();
 
-        // «Del período» no trae cancelados, salvo que se pida ese estado: entonces entran los que vencieron en el período.
-        assertEquals(0, servicio.listarCartera(asesor(), null, "2026-10", "CARTERA", false, "Cancelado").mostrados()); // sin cuotas en octubre
-        assertEquals(1, servicio.listarCartera(asesor(), null, "2026-03", "CARTERA", false, "Cancelado").mostrados()); // cuota del 5-mar-2026
+        // «Del período» no trae cancelados, salvo que se pida ese estado: entonces entran los que TERMINARON DE PAGAR en el
+        // período. Este no tiene pagos registrados (sus cuotas figuran PAGADA): cuenta el vencimiento de su última cuota (3-jul).
+        assertEquals(0, servicio.listarCartera(asesor(), null, "2026-10", "CARTERA", false, "Cancelado").mostrados());
+        assertEquals(0, servicio.listarCartera(asesor(), null, "2026-03", "CARTERA", false, "Cancelado").mostrados()); // tuvo cuota, no terminó
+        assertEquals(1, servicio.listarCartera(asesor(), null, "2026-07", "CARTERA", false, "Cancelado").mostrados());
         assertEquals(1, servicio.listarCartera(asesor(), null, "2026-10", "TODOS", false, "Cancelado").mostrados());
         // Sin pedir «Cancelado», la cartera no trae a los cancelados (ni siquiera para los chips): se encuentran buscándolos.
         assertTrue(servicio.listarCartera(asesor(), null, "2026-03", "CARTERA", false, null).prestamos().stream()
@@ -594,6 +596,25 @@ class PrestamoConsultaServicioTest {
         assertEquals(0, servicio.listarCartera(asesor(), null, "2027-08", "CARTERA", false, "Vigente").mostrados());
         // Los morosos siguen en cartera aunque el período no tenga vencimientos suyos.
         assertEquals(1, servicio.listarCartera(asesor(), null, "2027-08", "CARTERA", false, "En mora").mostrados());
+    }
+
+    @Test
+    void unCanceladoConPagosSaleEnElMesEnQueTerminoDePagarAunqueSuUltimaCuotaVenzaDespues() {
+        // Desembolso 25-set-2026 (6 cuotas, la última vence en marzo de 2027). Pagó todo por adelantado el 10-oct-2026.
+        UUID id = UUID.randomUUID();
+        BigDecimal mil = new BigDecimal("1000.00");
+        LocalDate desembolso = LocalDate.of(2026, 9, 25);
+        when(repo.cabeceras(any())).thenReturn(List.of(cabecera(id, 5001, asesorId, mil, desembolso, "Vigente")));
+        List<CuotaDePrestamo> cs = cuotas(id, mil, desembolso, 0);
+        when(repo.cuotas(any())).thenReturn(cs);
+        when(repo.abonos(any())).thenReturn(cs.stream().map(q -> new PrestamoConsultaRepositorio.AbonoDeCuota(id, q.cuota().numero(),
+                new com.nexora.backend.pagos.dominio.CalculadoraMora.Abono(LocalDate.of(2026, 10, 10), BigDecimal.ZERO.setScale(2),
+                        q.cuota().importeCuota()))).toList());
+
+        assertEquals(1, servicio.listarCartera(asesor(), null, "2026-10", "CARTERA", false, "Cancelado").mostrados());
+        assertEquals(0, servicio.listarCartera(asesor(), null, "2027-03", "CARTERA", false, "Cancelado").mostrados());
+        // Sin pedir «Cancelado», no viene en la cartera (ni para los chips).
+        assertTrue(servicio.listarCartera(asesor(), null, "2026-10", "CARTERA", false).prestamos().isEmpty());
     }
 
     @Test
