@@ -23,11 +23,11 @@ interface Escenario {
   detalle: typeof DETALLE | typeof DETALLE_EXTRAJUDICIAL;
   /** Respuesta de POST /cobros: el cobro recuperado o el rechazo extrajudicial. */
   abrirCobro: () => Response;
-  ruta: 'cobro' | 'voucher';
+  ruta: 'cobro' | 'voucher' | 'detalle';
 }
 
 function montar({ detalle, abrirCobro, ruta }: Escenario) {
-  window.location.hash = `#/prestamos/${DETALLE.id}/${ruta}`;
+  window.location.hash = ruta === 'detalle' ? `#/prestamos/${DETALLE.id}` : `#/prestamos/${DETALLE.id}/${ruta}`;
   const srv = crearServidor([ASESORA]);
   const base = srv.handler;
   const confirmar = vi.fn();
@@ -55,6 +55,16 @@ function montar({ detalle, abrirCobro, ruta }: Escenario) {
 
 
 const avisoExtrajudicial = () => screen.findByRole('alert', { name: 'Cliente extrajudicial' });
+
+describe('Detalle · cliente extrajudicial', () => {
+  it('no ofrece el PDF de medios de pago porque el cliente no puede pagar', async () => {
+    montar({ detalle: DETALLE_EXTRAJUDICIAL, abrirCobro: () => json(409, RECHAZO_EXTRAJUDICIAL), ruta: 'detalle' });
+    expect(await screen.findByRole('button', { name: /Descargar cronograma PDF/ })).toBeInTheDocument();
+    expect(await screen.findByText(/es un cliente extrajudicial/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Medios de pago PDF/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Pago con voucher/ })).not.toBeInTheDocument();
+  });
+});
 
 describe('Cobro · cliente extrajudicial', () => {
   it('sin dinero confirmado: muestra el aviso y no ofrece registrar nada', async () => {

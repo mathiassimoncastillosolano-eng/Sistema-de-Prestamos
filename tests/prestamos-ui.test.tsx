@@ -279,7 +279,7 @@ describe('Detalle del préstamo y cuotas', () => {
       expect(screen.getByRole('button', { name: /Descargar cronograma PDF/ })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /Ver contrato/ })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /Descargar contrato PDF/ })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /Medios de pago PDF/ })).toBeInTheDocument();
+      expect(await screen.findByRole('button', { name: /Medios de pago PDF/ })).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /Mensaje para el cliente/ })).not.toBeInTheDocument();
       for (const k of ['Capital original', 'Intereses pactados', 'Importe contractual total', 'Capital pendiente', 'Mora pendiente', 'Deuda total']) {
         expect(screen.getByText(k)).toBeInTheDocument();
