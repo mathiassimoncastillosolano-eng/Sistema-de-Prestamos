@@ -139,6 +139,17 @@ describe('Comprobante PDF · boleta y factura con formato SUNAT', () => {
 });
 
 describe('Tipo de comprobante según su número', () => {
+  it('el efectivo con redondeo muestra la columna y la nota; sin redondeo el comprobante no cambia', async () => {
+    const conRedondeo = (await crearComprobantePdf(leerComprobante(JSON.stringify({
+      ...DATOS, simulado: false,
+      medios: [{ medio: 'EFECTIVO', importeAplicado: 12.44, importeEntregado: 20, vuelto: 7.5, redondeo: 0.06, referencia: null, procedencia: 'PRESENCIAL' }]
+    })))).output();
+    expect(conRedondeo).toContain('Redondeo');
+    expect(conRedondeo).toContain('0.06');
+    expect(conRedondeo).toContain('7.50');
+    const sinRedondeo = (await crearComprobantePdf(leerComprobante(JSON.stringify(DATOS)))).output();
+    expect(sinRedondeo).not.toContain('Redondeo');
+  });
   it('B001 es boleta, F001 es factura y CP es un comprobante interno antiguo', () => {
     expect(tipoDeComprobante('B001-00000012')).toBe('BOLETA');
     expect(tipoDeComprobante('F001-00000003')).toBe('FACTURA');

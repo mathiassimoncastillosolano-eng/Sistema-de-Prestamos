@@ -81,7 +81,7 @@ describe('Cobro · efectivo, medios y doble clic', () => {
     await screen.findByLabelText(/Importe a pagar/);
     await u.clear(campo(/Importe a pagar/));
     await u.type(campo(/Importe a pagar/), '75');
-    await u.type(campo('Aplicado a la deuda'), '75');
+    await u.type(campo('Efectivo a cobrar'), '75');
     await u.type(campo('Dinero recibido del cliente'), '100');
     const resumen = await screen.findByLabelText('Resumen del cobro');
     await waitFor(() => expect(within(resumen).getByText('Vuelto').nextElementSibling).toHaveTextContent('25.00'));
@@ -92,6 +92,47 @@ describe('Cobro · efectivo, medios y doble clic', () => {
     expect(confirmar).toHaveBeenCalledTimes(1);
     expect(confirmar.mock.calls[0][0]).toMatchObject({ importe: 75, efectivoAplicado: 75, efectivoEntregado: 100 });
     expect(confirmar.mock.calls[0][0].claveIdempotencia).toBeTruthy();
+  });
+
+  it('efectivo con un decimal: una deuda de 12.44 se cobra 12.50 y los 0.06 quedan como redondeo, sin regalar céntimos', async () => {
+    const { confirmar } = montar();
+    const u = userEvent.setup();
+    await screen.findByLabelText(/Importe a pagar/);
+    await u.clear(campo(/Importe a pagar/));
+    await u.type(campo(/Importe a pagar/), '12.44');
+    // El campo de efectivo no admite céntimos: «12.44» queda en 12.4.
+    await u.type(campo('Efectivo a cobrar'), '12.44');
+    expect(campo('Efectivo a cobrar')).toHaveValue('12.4');
+    const resumen = await screen.findByLabelText('Resumen del cobro');
+    await waitFor(() => expect(within(resumen).getByText('Diferencia pendiente').nextElementSibling).toHaveTextContent('0.04'));
+    expect(screen.getByRole('button', { name: /Completar con efectivo \(S\/\s0\.10\)/ })).toBeInTheDocument();
+
+    await u.click(screen.getByRole('button', { name: /Completar con efectivo/ }));
+    await waitFor(() => expect(within(resumen).getByText('Redondeo').nextElementSibling).toHaveTextContent('0.06'));
+    expect(within(resumen).getByText('Efectivo aplicado').nextElementSibling).toHaveTextContent('12.44');
+    expect(screen.getByText(/Se aplican S\/\s12\.44 a la deuda y S\/\s0\.06 quedan como redondeo/)).toBeInTheDocument();
+
+    await u.clear(campo('Dinero recibido del cliente'));
+    await u.type(campo('Dinero recibido del cliente'), '20');
+    await waitFor(() => expect(within(resumen).getByText('Vuelto').nextElementSibling).toHaveTextContent('7.50'));
+    const boton = within(resumen).getByRole('button', { name: 'Confirmar pago' });
+    await waitFor(() => expect(boton).toBeEnabled());
+    await u.click(boton);
+    await waitFor(() => expect(confirmar).toHaveBeenCalled());
+    expect(confirmar.mock.calls[0][0]).toMatchObject({ importe: 12.44, efectivoAplicado: 12.44, efectivoEntregado: 20 });
+  });
+
+  it('lo recibido no puede ser menor que lo que se cobra redondeado', async () => {
+    montar();
+    const u = userEvent.setup();
+    await screen.findByLabelText(/Importe a pagar/);
+    await u.clear(campo(/Importe a pagar/));
+    await u.type(campo(/Importe a pagar/), '12.44');
+    await u.click(await screen.findByRole('button', { name: /Completar con efectivo \(S\/\s12\.50\)/ }));
+    await u.clear(campo('Dinero recibido del cliente'));
+    await u.type(campo('Dinero recibido del cliente'), '12.4');
+    expect(await screen.findByText('Lo recibido no puede ser menor que lo que se cobra.')).toBeInTheDocument();
+    expect(within(screen.getByLabelText('Resumen del cobro')).getByRole('button', { name: 'Confirmar pago' })).toBeDisabled();
   });
 
   it('el selector ofrece solo Pago Efectivo y Pago Digital, sin avisos de simulación', async () => {
