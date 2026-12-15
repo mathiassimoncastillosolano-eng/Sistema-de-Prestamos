@@ -42,7 +42,7 @@ class PagoServicioVistaPreviaTest {
     }
 
     @Test
-    void cuotaDeCienVencidaElCincoExplicaCuatroDiasDeMoraAlDiez() {
+    void cuotaDeCienVencidaElCincoExplicaCuatroDiasDeMoraCompuestaAlDiez() {
         when(repositorio.prestamo(prestamoId)).thenReturn(Optional.of(new PrestamoBase(prestamoId, 7L, UUID.randomUUID(),
                 "Lima Centro", UUID.randomUUID(), "Vigente", LocalDate.of(2026, 11, 5))));
         when(repositorio.cuotas(prestamoId)).thenReturn(List.of(
@@ -54,17 +54,17 @@ class PagoServicioVistaPreviaTest {
 
         assertEquals(LocalDate.of(2026, 12, 10), vista.fechaEfectiva());
         CuotaDeuda vencida = vista.cuotas().get(0);
-        igual("4.00", vencida.moraPendiente());
-        igual("4.00", vencida.moraDevengada());
+        igual("4.06", vencida.moraPendiente());
+        igual("4.06", vencida.moraDevengada());
         igual("0.00", vencida.moraPagada());
         assertEquals(1, vencida.tramosMora().size());
         TramoMora tramo = vencida.tramosMora().get(0);
         assertEquals(LocalDate.of(2026, 12, 6), tramo.desde());
         assertEquals(LocalDate.of(2026, 12, 9), tramo.hasta());
         assertEquals(4, tramo.dias());
-        igual("100.00", tramo.saldoBase());
-        igual("1.00", tramo.cargoDiario());
-        igual("4.00", tramo.mora());
+        igual("100.00", tramo.baseInicial());
+        igual("1.00", tramo.primerCargo());
+        igual("4.06", tramo.mora());
 
         // La cuota que aún no vence no tiene mora que explicar.
         assertTrue(vista.cuotas().get(1).tramosMora().isEmpty());
