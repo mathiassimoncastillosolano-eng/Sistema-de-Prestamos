@@ -133,13 +133,14 @@ public class PagoRepositorio {
                 clave, observaciones, simulado, politicaMora);
     }
 
+    /** {@code redondeo}: efectivo cobrado de más para no dar céntimos sueltos (a favor de la empresa); 0 en los demás medios. */
     public void insertarMedio(UUID pagoId, String medio, BigDecimal aplicado, BigDecimal entregado, BigDecimal vuelto,
-                              String referencia, UUID componenteId, String procedencia) {
+                              String referencia, UUID componenteId, String procedencia, BigDecimal redondeo) {
         jdbc.update("""
                 insert into public.pago_medios (pago_id, medio, importe_aplicado, importe_entregado, vuelto, referencia, componente_id,
-                                                procedencia)
-                values (?, ?, ?, ?, ?, ?, ?, ?)
-                """, pagoId, medio, aplicado, entregado, vuelto, referencia, componenteId, procedencia);
+                                                procedencia, redondeo)
+                values (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, pagoId, medio, aplicado, entregado, vuelto, referencia, componenteId, procedencia, redondeo);
     }
 
     public void insertarAplicacion(UUID pagoId, UUID prestamoId, int cuota, LocalDate fechaEfectiva, BigDecimal moraAntes,

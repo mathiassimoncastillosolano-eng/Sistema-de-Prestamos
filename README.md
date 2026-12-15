@@ -202,6 +202,7 @@ Sistema **interno de uso exclusivo del personal** (sin portal de clientes, sin p
 | `backend/sql/2026-12-14-voucher-operaciones-notipagos.sql` | Crea `voucher_operaciones` (Yape verificados en NotiPagos, solo inserción, sin duplicados) | Probado en PostgreSQL local; aplicar **antes** del despliegue |
 | `backend/sql/2026-12-14-voucher-otros-medios.sql` | Código de seguridad opcional, n.º de operación y medio del cliente (Plin, bancos) | Probado en PostgreSQL local; aplicar **antes** del despliegue |
 | `backend/sql/2026-12-15-voucher-constancias-bancarias.sql` | Transferencias y depósitos a la cuenta BCP validados con la constancia (`verificacion`, `cuenta_destino`, `beneficiario`, procedencia `CONSTANCIA`) | Probado en PostgreSQL local; aplicar **antes** del despliegue, después de la anterior |
+| `backend/sql/2026-12-16-efectivo-redondeo.sql` | Efectivo con un decimal: `pago_medios.redondeo` (lo cobrado de más para no dar céntimos, a favor de la empresa) y vuelto = entregado − aplicado − redondeo | Probado en PostgreSQL local; aplicar **antes** del despliegue |
 | `backend/sql/2026-12-14-limpieza-notipagos-cobro.sql` | Retira evidencias/receptores de Yape del cobro, fixtures y la tabla `vouchers` antigua si no tienen datos | Probado en PostgreSQL local; aplicar **después** del despliegue |
 | `backend/sql/2026-10-26-caja-y-reposiciones.sql` | Migración **histórica** que creó la caja; se conserva solo para reconstruir bases antiguas. No ejecutar en bases nuevas | Histórica |
 

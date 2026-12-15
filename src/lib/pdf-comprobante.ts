@@ -20,7 +20,8 @@ const ALERTA: [number, number, number] = [143, 91, 10];
 /** Los PDF usan fuentes estándar (WinAnsi): se sustituyen los pocos caracteres fuera de Latin-1. */
 export const seguro = (t: string) => t.replace(/[‐-―−]/g, '-').replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/ /g, ' ');
 
-export interface Medio { medio: string; importeAplicado: number; importeEntregado: number; vuelto: number; referencia: string | null; procedencia?: string | null }
+/** `redondeo`: en efectivo, lo cobrado de más para no dar céntimos sueltos (12.44 se cobra 12.50); solo en comprobantes nuevos. */
+export interface Medio { medio: string; importeAplicado: number; importeEntregado: number; vuelto: number; referencia: string | null; procedencia?: string | null; redondeo?: number }
 /**
  * Pago de un voucher. `fechaHora`: «2026-12-13T09:58» (Lima). `medio`: app o banco con que pagó (comprobantes nuevos).
  * `verificacion`: NOTIPAGOS (Yape o Plin) o CONSTANCIA (transferencia o depósito a la cuenta BCP); sin ella, NotiPagos.
@@ -48,7 +49,7 @@ export interface DatosComprobante {
   prestamo: { codigo: string; fechaPrestamo: string };
   agencia: string; trabajador: string; origen: string; fechaEfectiva: string; registradoEn: string;
   medios: Medio[]; aplicaciones: Aplicacion[];
-  totales: { aplicado: number; aMora: number; aCuota: number; efectivoEntregado: number; vuelto: number; deudaAntes: number; saldoPendiente: number };
+  totales: { aplicado: number; aMora: number; aCuota: number; efectivoEntregado: number; vuelto: number; deudaAntes: number; saldoPendiente: number; redondeo?: number };
   voucher?: VoucherDeclarado | { operaciones: OperacionVoucher[]; nota: string };
   /** Solo en boletas y facturas. */
   detalle?: LineaTributaria[]; tributos?: Tributos;
@@ -188,14 +189,21 @@ async function crearComprobanteInternoPdf(d: DatosComprobante) {
   // 6. Forma de pago y situación del préstamo después del pago.
   if (y > 225) { doc.addPage(); y = 20; }
   y = seccion('Forma de pago', y);
+  // El redondeo solo aparece si lo hubo: los comprobantes anteriores se ven igual que antes.
+  const conRedondeo = d.medios.some((m) => (m.redondeo ?? 0) > 0);
   autoTable(doc, {
     startY: y, margin: { left: MARGEN, right: MARGEN, bottom: 30 }, tableWidth: util, theme: 'plain', ...estiloTabla,
-    head: [['Medio', simulado ? 'Referencia simulada' : 'Referencia', 'Aplicado', 'Entregado', 'Vuelto']],
-    body: d.medios.map((m) => [nombreMedio(m), m.referencia ?? '-', money(m.importeAplicado), money(m.importeEntregado), money(m.vuelto)].map(seguro)),
-    columnStyles: { 2: { halign: 'right' }, 3: { halign: 'right' }, 4: { halign: 'right' } },
-    didParseCell: (c) => { if (c.section === 'head' && c.column.index >= 2) c.cell.styles.halign = 'right'; }
+    head: [['Medio', simulado ? 'Referencia simulada' : 'Referencia', 'Aplicado', ...(conRedondeo ? ['Redondeo'] : []), 'Entregado', 'Vuelto']],
+    body: d.medios.map((m) => [nombreMedio(m), m.referencia ?? '-', money(m.importeAplicado), ...(conRedondeo ? [money(m.redondeo ?? 0)] : []),
+      money(m.importeEntregado), money(m.vuelto)].map(seguro)),
+    didParseCell: (c) => { if (c.column.index >= 2) c.cell.styles.halign = 'right'; }
   });
   y = finTabla() + 5;
+  if (conRedondeo) {
+    doc.setFont('helvetica', 'normal').setFontSize(7.5).setTextColor(...APAGADO)
+      .text(seguro('Redondeo: el efectivo se cobra con un decimal (no hay monedas de 1 ni 5 céntimos). No se aplica a la deuda ni es vuelto.'), MARGEN, y);
+    y += 4.5;
+  }
   doc.setFont('helvetica', 'normal').setFontSize(8.5).setTextColor(...APAGADO)
     .text(seguro(`Deuda antes del pago: ${money(d.totales.deudaAntes)}   ·   Saldo pendiente del préstamo: ${money(d.totales.saldoPendiente)}`), MARGEN, y);
   y += 8;

@@ -28,6 +28,18 @@ public final class Dinero {
         return importe.setScale(2, RoundingMode.UNNECESSARY);
     }
 
+    private static final BigDecimal DECIMO = new BigDecimal("0.10");
+
+    /** true si es múltiplo de S/ 0.10: en efectivo no circulan monedas de 1 ni de 5 céntimos. */
+    public static boolean esDecimo(BigDecimal importe) {
+        return importe != null && importe.remainder(DECIMO).signum() == 0;
+    }
+
+    /** Redondea hacia arriba a S/ 0.10 (12.44 → 12.50): al cobrar en efectivo la empresa nunca regala un céntimo. */
+    public static BigDecimal techoDecimo(BigDecimal importe) {
+        return importe.setScale(1, RoundingMode.CEILING).setScale(2, RoundingMode.UNNECESSARY);
+    }
+
     public static BigDecimal min(BigDecimal a, BigDecimal b) {
         return a.compareTo(b) <= 0 ? a : b;
     }

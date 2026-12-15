@@ -38,8 +38,14 @@ public final class ComprobantePago {
     public record Emisor(String denominacion, String ruc, String domicilio) { }
 
     /** @param procedencia SIMULADA | PRESENCIAL | NOTIPAGOS | POS | MERCADOPAGO (ver PagoServicio.Medio) */
+    /** {@code redondeo}: en efectivo, lo cobrado de más para no dar céntimos sueltos (a favor de la empresa; no amortiza). */
     public record Medio(String medio, BigDecimal importeAplicado, BigDecimal importeEntregado, BigDecimal vuelto, String referencia,
-                        String procedencia) {
+                        String procedencia, BigDecimal redondeo) {
+        public Medio(String medio, BigDecimal importeAplicado, BigDecimal importeEntregado, BigDecimal vuelto, String referencia,
+                     String procedencia) {
+            this(medio, importeAplicado, importeEntregado, vuelto, referencia, procedencia, Dinero.CERO);
+        }
+
         public boolean simulado() {
             return procedencia == null || "SIMULADA".equals(procedencia);
         }
@@ -169,6 +175,9 @@ public final class ComprobantePago {
             o.put("importeAplicado", m.importeAplicado());
             o.put("importeEntregado", m.importeEntregado());
             o.put("vuelto", m.vuelto());
+            if (m.redondeo() != null && m.redondeo().signum() > 0) {
+                o.put("redondeo", m.redondeo());
+            }
             o.put("referencia", m.referencia());
             o.put("procedencia", m.procedencia());
             o.put("simulado", m.simulado());
@@ -198,6 +207,10 @@ public final class ComprobantePago {
         totales.put("aCuota", e.totalCuota());
         totales.put("efectivoEntregado", e.efectivoEntregado());
         totales.put("vuelto", e.vuelto());
+        BigDecimal redondeo = e.medios().stream().map(Medio::redondeo).filter(r -> r != null).reduce(Dinero.CERO, BigDecimal::add);
+        if (redondeo.signum() > 0) {
+            totales.put("redondeo", redondeo);
+        }
         totales.put("deudaAntes", e.deudaAntes());
         totales.put("saldoPendiente", e.deudaDespues());
         raiz.put("totales", totales);

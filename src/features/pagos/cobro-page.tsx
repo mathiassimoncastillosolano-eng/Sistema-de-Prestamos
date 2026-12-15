@@ -11,6 +11,7 @@ import { Field } from '@/components/ui/field';
 import { NumericInput } from '@/components/ui/numeric-input';
 import { toast } from '@/components/ui/toast';
 import { fecha } from '@/lib/dates';
+import { techoDecimo } from '@/lib/efectivo';
 import { money } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { pagosApi, nuevaClave, type CobroApi, type ComponenteApi, type PagoRegistradoApi, type VistaPreviaApi } from '@/services/pagos-api';
@@ -30,6 +31,7 @@ function abrirPantallaCliente() {
 
 const r2 = (n: number) => Math.round((Number.isFinite(n) ? n : 0) * 100) / 100;
 const num = (v: number) => (Number.isFinite(v) ? v : 0);
+const impTecleadoDe = (importe: number) => r2(num(importe));
 
 const ICONO_ESTADO = { EN_ESPERA: Hourglass, CONFIRMADO: CircleCheck, CANCELADO: CircleX, FALLIDO: TriangleAlert } as const;
 const TEXTO_ESTADO = { EN_ESPERA: 'En espera', CONFIRMADO: 'Confirmado', CANCELADO: 'Cancelado', FALLIDO: 'Fallido' } as const;
@@ -67,7 +69,8 @@ function TarjetaComponente({ c, ocupado, onResolver }: { c: ComponenteApi; ocupa
 /**
  * Cobro: una cuota completa, un abono parcial o un abono repartido en varias cuotas, con pago en efectivo y pago digital
  * (QR de Mercado Pago: el cliente paga con tarjeta o Yape desde su celular) en cualquier combinación y orden. El efectivo distingue lo APLICADO a la deuda de lo ENTREGADO (la diferencia es el vuelto y
- * no amortiza nada). Lo digital solo cuenta cuando está CONFIRMADO. El servidor calcula la aplicación y registra todo en una
+ * no amortiza nada). El efectivo va con un decimal (no hay monedas de 1 ni 5 céntimos): si lo aplicado tiene céntimos se cobra
+ * hacia arriba y la diferencia queda como redondeo a favor de la empresa (lib/efectivo.ts). Lo digital solo cuenta cuando está CONFIRMADO. El servidor calcula la aplicación y registra todo en una
  * sola transacción; un reintento con la misma clave no duplica nada.
  */
 export default function CobroPage() {
@@ -82,7 +85,8 @@ export default function CobroPage() {
   const inicializado = useRef(false);
   const importeTocado = useRef(false);
   const [importe, setImporte] = useState<number>(NaN);
-  const [efectivoAplicado, setEfectivoAplicado] = useState<number>(NaN);
+  /** Efectivo que se cobra (múltiplo de S/ 0.10). Lo aplicado a la deuda puede ser menor: la diferencia es redondeo. */
+  const [efectivoCobrado, setEfectivoCobrado] = useState<number>(NaN);
   const [efectivoEntregado, setEfectivoEntregado] = useState<number>(NaN);
   const [vista, setVista] = useState<VistaPreviaApi | null>(null);
   const [errorVista, setErrorVista] = useState<string | null>(null);
@@ -125,14 +129,23 @@ export default function CobroPage() {
 
   const digitalConfirmado = cobro?.totalConfirmado ?? 0;
   const digitalEspera = cobro?.totalEnEspera ?? 0;
-  const efAplicado = r2(num(efectivoAplicado));
-  const efEntregado = Number.isFinite(efectivoEntregado) ? r2(efectivoEntregado) : efAplicado;
+  /** Tope de lo que puede aplicarse en efectivo: el importe a pagar menos lo digital ya registrado. */
+  const topeEfectivo = impTecleadoDe(importe) > 0 && !soloRecibido ? Math.max(0, r2(impTecleadoDe(importe) - digitalConfirmado - digitalEspera)) : undefined;
+  /** Lo máximo que se cobra en efectivo: el tope redondeado hacia arriba a S/ 0.10 (nunca se regala un céntimo). */
+  const topeCobro = topeEfectivo !== undefined ? techoDecimo(topeEfectivo) : undefined;
+  const efCobrado = r2(num(efectivoCobrado));
+  // Si se cobra hasta el tope redondeado, a la deuda va el tope exacto y la diferencia queda como redondeo.
+  const efAplicado = topeEfectivo !== undefined ? Math.min(efCobrado, topeEfectivo) : efCobrado;
+  const redondeo = r2(efCobrado - efAplicado);
+  const efEntregado = Number.isFinite(efectivoEntregado) ? r2(efectivoEntregado) : efCobrado;
   const confirmadoTotal = r2(digitalConfirmado + efAplicado);
   const impTecleado = r2(num(importe));
   const imp = soloRecibido ? confirmadoTotal : impTecleado;
   const diferencia = r2(imp - confirmadoTotal);
-  const vuelto = efAplicado > 0 ? r2(Math.max(0, efEntregado - efAplicado)) : 0;
-  const entregadoInsuficiente = efAplicado > 0 && efEntregado < efAplicado;
+  /** Efectivo que cubre lo que falta, redondeado hacia arriba a S/ 0.10. */
+  const completarHasta = techoDecimo(r2(efAplicado + Math.max(diferencia, 0)));
+  const vuelto = efCobrado > 0 ? r2(Math.max(0, efEntregado - efCobrado)) : 0;
+  const entregadoInsuficiente = efCobrado > 0 && efEntregado < efCobrado;
 
   // Pantalla del cliente: cada cambio del cobro se le envía a la otra ventana.
   const estadoCliente = useMemo<EstadoPantallaCliente | null>(() => {
@@ -171,13 +184,11 @@ export default function CobroPage() {
   const saldoDespues = vista?.aplicaciones.length ? vista.deudaDespues : (vista?.deudaTotal ?? 0);
   const excede = !!vista && imp > 0 && imp > r2(vista.deudaHastaCuota);
 
-  /** Tope de lo que puede aplicarse en efectivo: el importe a pagar menos lo digital ya registrado. */
-  const topeEfectivo = imp > 0 && !soloRecibido ? Math.max(0, r2(imp - digitalConfirmado - digitalEspera)) : undefined;
   const totalHasta = useCallback((n: number) => r2(cuotasConDeuda.slice(0, n).reduce((a, c) => a + c.totalPendiente, 0)), [cuotasConDeuda]);
   const elegirCuotas = useCallback((n: number) => {
     const c = cuotasConDeuda[n - 1];
     if (!c) return;
-    setSoloRecibido(false); setCuotasSel(n); setHastaCuota(c.numero); setImporte(totalHasta(n)); setEfectivoAplicado(NaN);
+    setSoloRecibido(false); setCuotasSel(n); setHastaCuota(c.numero); setImporte(totalHasta(n)); setEfectivoCobrado(NaN);
   }, [cuotasConDeuda, totalHasta]);
   // Por defecto el cobro empieza con la primera cuota completa; el asesor puede cambiarla o escribir otro importe.
   useEffect(() => {
@@ -186,8 +197,8 @@ export default function CobroPage() {
     if (!importeTocado.current) elegirCuotas(1); // no pisa lo que el asesor ya escribió mientras cargaba
   }, [vista, cuotasConDeuda, elegirCuotas]);
   useEffect(() => {
-    if (topeEfectivo !== undefined && Number.isFinite(efectivoAplicado) && efectivoAplicado > topeEfectivo) setEfectivoAplicado(topeEfectivo);
-  }, [topeEfectivo, efectivoAplicado]);
+    if (topeCobro !== undefined && Number.isFinite(efectivoCobrado) && efectivoCobrado > topeCobro) setEfectivoCobrado(topeCobro);
+  }, [topeCobro, efectivoCobrado]);
   const cobertura = useMemo(() => {
     if (!(imp > 0) || cuotasConDeuda.length === 0) return { texto: null as string | null, completas: 0 };
     let resto = imp, completas = 0;
@@ -223,7 +234,7 @@ export default function CobroPage() {
     try {
       const r = await pagosApi.confirmarCobro(cobro.id, {
         claveIdempotencia: clave.current, hastaCuota: vista?.hastaCuota || undefined, importe: imp,
-        efectivoAplicado: efAplicado, efectivoEntregado: efAplicado > 0 ? efEntregado : 0, descartarPendientes: soloRecibido || undefined
+        efectivoAplicado: efAplicado, efectivoEntregado: efCobrado > 0 ? efEntregado : 0, descartarPendientes: soloRecibido || undefined
       });
       setResultado(r);
       toast.success(`Pago ${r.comprobante} registrado`);
@@ -381,11 +392,13 @@ export default function CobroPage() {
               {medio === 'EFECTIVO' ? (
                 <div className="space-y-4 rounded-panel border border-line bg-surface-2/40 p-4 sm:p-5">
                   <div className="grid gap-4 sm:grid-cols-2 [&_input]:h-12 [&_input]:text-base">
-                    <Field label="Aplicado a la deuda" hint={topeEfectivo !== undefined ? `Máximo ${money(topeEfectivo)}` : undefined}>
-                      <NumericInput value={efectivoAplicado} onValueChange={setEfectivoAplicado} maxValue={topeEfectivo} decimals={2} maxIntegerDigits={6} prefix="S/" placeholder="0.00" />
+                    <Field label="Efectivo a cobrar" hint={redondeo > 0
+                      ? `Se aplican ${money(efAplicado)} a la deuda y ${money(redondeo)} quedan como redondeo.`
+                      : topeCobro !== undefined ? `Máximo ${money(topeCobro)} · con un decimal` : 'Con un decimal: en efectivo no hay céntimos sueltos.'}>
+                      <NumericInput value={efectivoCobrado} onValueChange={setEfectivoCobrado} maxValue={topeCobro} decimals={1} maxIntegerDigits={6} prefix="S/" placeholder="0.0" aria-label="Efectivo a cobrar" />
                     </Field>
-                    <Field label="Dinero recibido del cliente" error={entregadoInsuficiente ? 'Lo recibido no puede ser menor que lo aplicado.' : undefined}>
-                      <NumericInput value={efectivoEntregado} onValueChange={setEfectivoEntregado} decimals={2} maxIntegerDigits={6} prefix="S/" placeholder="0.00" />
+                    <Field label="Dinero recibido del cliente" error={entregadoInsuficiente ? 'Lo recibido no puede ser menor que lo que se cobra.' : undefined}>
+                      <NumericInput value={efectivoEntregado} onValueChange={setEfectivoEntregado} decimals={1} maxIntegerDigits={6} prefix="S/" placeholder="0.0" aria-label="Dinero recibido del cliente" />
                     </Field>
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-control border border-line bg-surface px-4 py-3">
@@ -393,7 +406,7 @@ export default function CobroPage() {
                       <p className="text-sm text-ink-muted">Vuelto a entregar</p>
                       <p className={cn('num mt-0.5 text-xl font-semibold', vuelto > 0 ? 'text-teal-ink' : 'text-ink-muted')}>{money(vuelto)}</p>
                     </div>
-                    <Button className="w-full sm:w-auto" disabled={diferencia <= 0} onClick={() => { const v = r2(efAplicado + diferencia); setEfectivoAplicado(v); if (!(efEntregado >= v)) setEfectivoEntregado(v); }}><Banknote className="size-4" aria-hidden />Completar con efectivo ({money(Math.max(diferencia, 0))})</Button>
+                    <Button className="w-full sm:w-auto" disabled={diferencia <= 0} onClick={() => { setEfectivoCobrado(completarHasta); if (!(efEntregado >= completarHasta)) setEfectivoEntregado(completarHasta); }}><Banknote className="size-4" aria-hidden />Completar con efectivo ({money(Math.max(r2(completarHasta - efCobrado), 0))})</Button>
                   </div>
                 </div>
               ) : (
@@ -427,10 +440,11 @@ export default function CobroPage() {
                 <Linea k="Digital confirmado" v={money(digitalConfirmado)} />
                 {digitalEspera > 0 && <Linea k="Digital en espera" v={money(digitalEspera)} ayuda="No se aplica hasta confirmarse" tono="alerta" />}
                 <Linea k="Efectivo aplicado" v={money(efAplicado)} />
+                {redondeo > 0 && <Linea k="Redondeo" v={money(redondeo)} ayuda="A favor de la empresa: el efectivo va con un decimal" />}
                 <Linea k="Total confirmado" v={money(confirmadoTotal)} fuerte />
                 <Linea k="Diferencia pendiente" v={money(diferencia)} tono={diferencia === 0 && imp > 0 ? 'ok' : 'alerta'} ayuda={diferencia > 0 ? 'Falta cubrir con algún medio' : diferencia < 0 ? 'Los medios superan el importe' : undefined} />
-                {efAplicado > 0 && <Linea k="Efectivo recibido" v={money(efEntregado)} />}
-                {efAplicado > 0 && <Linea k="Vuelto" v={money(vuelto)} />}
+                {efCobrado > 0 && <Linea k="Efectivo recibido" v={money(efEntregado)} />}
+                {efCobrado > 0 && <Linea k="Vuelto" v={money(vuelto)} />}
                 <Linea k="Saldo de la deuda después" v={money(saldoDespues)} fuerte />
               </dl>
               {errorAccion && <p role="alert" className="mt-3 rounded-control bg-danger-soft p-3 text-sm text-danger-ink">{errorAccion}</p>}
