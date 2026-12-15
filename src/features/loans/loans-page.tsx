@@ -129,7 +129,6 @@ export default function LoansPage() {
     setAlcance(a);
   };
 
-  const fuera = datos ? datos.totalSucursal - datos.mostrados : 0;
   const todasLasAgencias = !!datos && datos.agenciaId === null;
   const hayCambios = !!q || solo || senal !== 'todos' || alcance !== 'CARTERA' || agenciaId !== undefined || periodo !== undefined || estado !== '';
   const limpiar = () => {
@@ -247,18 +246,6 @@ export default function LoansPage() {
               : <EmptyState icon={Landmark} title="Sin vencimientos ni morosos en este período" description="Cambia el período o elige «Todos los préstamos» para ver también pagados y futuros." action={<Button onClick={() => cambiarAlcance('TODOS')}>Ver todos los préstamos</Button>} />} />
         )}
       </Card>
-      {datos && datos.alcance === 'CARTERA' && fuera > 0 && !error && (
-        <p className="mt-3 flex flex-wrap items-center gap-x-2 text-sm text-ink-muted">
-          <span className="num">{fuera}</span> {fuera === 1 ? 'préstamo más queda fuera' : 'préstamos más quedan fuera'} del período (pagados, futuros o sin vencimiento este mes).
-          <button type="button" onClick={() => cambiarAlcance('TODOS')} className="font-medium text-teal-ink underline-offset-2 hover:underline">Ver todos</button>
-        </p>
-      )}
-      {!verJudicial && !buscando && extrajudiciales.length > 0 && !error && (
-        <p className="mt-2 flex flex-wrap items-center gap-x-2 text-sm text-ink-muted">
-          <Scale className="size-3.5" aria-hidden /><span className="num">{extrajudiciales.length}</span> {extrajudiciales.length === 1 ? 'préstamo extrajudicial se muestra aparte.' : 'préstamos extrajudiciales se muestran aparte.'}
-          <button type="button" onClick={() => setSenal('EXTRAJUDICIAL')} className="font-medium text-teal-ink underline-offset-2 hover:underline">Ver extrajudiciales</button>
-        </p>
-      )}
       </Revela>
       <VisorContratoPrestamo acciones={acciones} />
     </>
