@@ -211,8 +211,7 @@ public class CobroServicio {
         }
         BigDecimal efectivoAplicado = efectivo;
         if (efectivoAplicado.signum() > 0) {
-            BigDecimal entregado = s.efectivoEntregado() == null ? efectivoAplicado : s.efectivoEntregado();
-            medios.add(new PagoServicio.Medio("EFECTIVO", efectivoAplicado.setScale(2), entregado.setScale(2), null, null, "PRESENCIAL"));
+            medios.add(medioEfectivo(efectivoAplicado, s.efectivoEntregado(), digital, s.importe()));
         }
         BigDecimal recibido = digital.add(efectivoAplicado);
         if (recibido.signum() <= 0) {
@@ -234,6 +233,36 @@ public class CobroServicio {
     }
 
     // ------------------------------------------------------------------------------------------------ apoyo
+
+    /**
+     * Efectivo con un decimal: no circulan monedas de 1 ni de 5 céntimos. Lo recibido va en múltiplos de S/ 0.10, y lo
+     * aplicado también, salvo cuando el efectivo completa el importe (deuda o cuota con céntimos, o lo que falta tras un pago
+     * digital): entonces se cobra redondeado hacia arriba (12.44 → 12.50) y la diferencia queda como redondeo a favor de la
+     * empresa. Así nunca se regala un céntimo.
+     */
+    static PagoServicio.Medio medioEfectivo(BigDecimal aplicado, BigDecimal entregadoSolicitado, BigDecimal digital, BigDecimal importe) {
+        BigDecimal cobrado = Dinero.techoDecimo(aplicado);
+        if (!Dinero.esDecimo(aplicado)) {
+            BigDecimal total = importe != null ? importe : digital.add(aplicado);
+            if (digital.add(aplicado).compareTo(total) != 0) {
+                throw new PrestamoException(Codigo.PAGO_IMPORTE_INVALIDO,
+                        "El efectivo va con un decimal (S/ 0.10 como mínimo). Solo el efectivo que completa el importe puede tener céntimos, y se cobra redondeado hacia arriba (S/ "
+                                + cobrado.toPlainString() + ").");
+            }
+        }
+        BigDecimal entregado = entregadoSolicitado == null ? cobrado : entregadoSolicitado;
+        if (!Dinero.esMonetario(entregado) || !Dinero.esDecimo(entregado)) {
+            throw new PrestamoException(Codigo.PAGO_IMPORTE_INVALIDO,
+                    "El dinero recibido en efectivo va con un decimal: no hay monedas de 1 ni de 5 céntimos.");
+        }
+        if (entregado.compareTo(cobrado) < 0) {
+            throw new PrestamoException(Codigo.PAGO_EFECTIVO_INSUFICIENTE,
+                    "El dinero recibido (S/ " + entregado.setScale(2).toPlainString() + ") no alcanza: en efectivo se cobran S/ "
+                            + cobrado.toPlainString() + ".");
+        }
+        return new PagoServicio.Medio("EFECTIVO", aplicado.setScale(2), entregado.setScale(2), null, null, "PRESENCIAL",
+                cobrado.subtract(aplicado).setScale(2));
+    }
 
     private boolean tieneDineroConfirmado(CobroFila cobro) {
         return repositorio.componentes(cobro.id()).stream().anyMatch(c -> "CONFIRMADO".equals(c.estado()));

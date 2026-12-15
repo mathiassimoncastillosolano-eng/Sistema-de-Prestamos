@@ -89,8 +89,22 @@ public class PagoServicio {
      * Un medio del pago. {@code entregado} solo difiere de {@code aplicado} en efectivo (el resto es el vuelto).
      * {@code procedencia}: SIMULADA | PRESENCIAL (efectivo) | NOTIPAGOS (Yape de un voucher verificado en NotiPagos) | POS (tarjeta cobrada en el POS de la agencia) | MERCADOPAGO (pago aprobado por Mercado Pago).
      */
+    /**
+     * {@code redondeo}: solo en efectivo. Lo aplicado puede tener céntimos (S/ 12.44) pero se cobra en múltiplos de S/ 0.10
+     * (S/ 12.50): la diferencia queda a favor de la empresa, no amortiza y no es vuelto.
+     */
     public record Medio(String medio, BigDecimal aplicado, BigDecimal entregado, String referencia, UUID componenteId,
-                        String procedencia) {
+                        String procedencia, BigDecimal redondeo) {
+        public Medio(String medio, BigDecimal aplicado, BigDecimal entregado, String referencia, UUID componenteId,
+                     String procedencia) {
+            this(medio, aplicado, entregado, referencia, componenteId, procedencia, Dinero.CERO);
+        }
+
+        /** Vuelto que se entrega: lo recibido menos lo aplicado y el redondeo. */
+        public BigDecimal vuelto() {
+            return entregado.subtract(aplicado).subtract(redondeo == null ? Dinero.CERO : redondeo);
+        }
+
         /** Medio simulado (componentes simulados). */
         public Medio(String medio, BigDecimal aplicado, BigDecimal entregado, String referencia, UUID componenteId) {
             this(medio, aplicado, entregado, referencia, componenteId, "SIMULADA");
@@ -241,14 +255,13 @@ public class PagoServicio {
         PagoRepositorio.Politica politica = repositorio.politicaVigente(hoy);
         Resultado r = aplicarONegocio(cuotas, importe, efectiva, hasta, politica.pausaMensual());
         boolean simulado = o.medios().stream().anyMatch(m -> "SIMULADA".equals(m.procedencia()));
-        BigDecimal vuelto = efectivoEntregado.signum() > 0 ? efectivoEntregado.subtract(sumaEfectivoAplicado(o.medios())) : Dinero.CERO;
+        BigDecimal vuelto = efectivoEntregado.signum() > 0 ? efectivoEntregado.subtract(sumaEfectivoCobrado(o.medios())) : Dinero.CERO;
 
         PagoCreado pago = repositorio.insertarPago(prestamo.id(), prestamo.agenciaId(), o.asesor().getId(), o.origen(), efectiva,
                 importe, r.totalMora(), r.totalCuota(), efectivoEntregado, vuelto, clave, o.observaciones(), simulado, politica.codigo());
         for (Medio m : o.medios()) {
-            BigDecimal v = m.entregado().subtract(m.aplicado());
-            repositorio.insertarMedio(pago.id(), m.medio(), m.aplicado(), m.entregado(), v, m.referencia(), m.componenteId(),
-                    m.procedencia());
+            repositorio.insertarMedio(pago.id(), m.medio(), m.aplicado(), m.entregado(), m.vuelto(), m.referencia(), m.componenteId(),
+                    m.procedencia(), m.redondeo() == null ? Dinero.CERO : m.redondeo());
         }
         for (Aplicacion a : r.aplicaciones()) {
             repositorio.insertarAplicacion(pago.id(), prestamo.id(), a.cuotaNumero(), efectiva, a.moraPendienteAntes(),
@@ -265,8 +278,8 @@ public class PagoServicio {
         ClienteBase cliente = repositorio.cliente(prestamo.clienteId())
                 .orElseThrow(() -> new IllegalStateException("El préstamo no tiene cliente."));
         List<ComprobantePago.Medio> mediosComprobante = o.medios().stream()
-                .map(m -> new ComprobantePago.Medio(m.medio(), m.aplicado(), m.entregado(), m.entregado().subtract(m.aplicado()), m.referencia(),
-                        m.procedencia()))
+                .map(m -> new ComprobantePago.Medio(m.medio(), m.aplicado(), m.entregado(), m.vuelto(), m.referencia(),
+                        m.procedencia(), m.redondeo() == null ? Dinero.CERO : m.redondeo()))
                 .toList();
         String registradoEn = pago.registradoEn().atZoneSameInstant(ZoneId.of("America/Lima")).toOffsetDateTime().withNano(0).format(ISO);
         ComprobantePago.Tributario tributario = boletaOFactura(prestamo, cliente, r.aplicaciones());
@@ -398,11 +411,12 @@ public class PagoServicio {
         return repetido(prestamo, pagoId);
     }
 
-    private static BigDecimal sumaEfectivoAplicado(List<Medio> medios) {
+    /** Efectivo cobrado: lo aplicado a la deuda más el redondeo (lo recibido por encima de esto es vuelto). */
+    private static BigDecimal sumaEfectivoCobrado(List<Medio> medios) {
         BigDecimal s = Dinero.CERO;
         for (Medio m : medios) {
             if ("EFECTIVO".equals(m.medio())) {
-                s = s.add(m.aplicado());
+                s = s.add(m.aplicado()).add(m.redondeo() == null ? Dinero.CERO : m.redondeo());
             }
         }
         return s;
@@ -424,7 +438,12 @@ public class PagoServicio {
             if (m.aplicado() == null || m.aplicado().signum() <= 0 || !Dinero.esMonetario(m.aplicado())) {
                 throw new PrestamoException(Codigo.PAGO_IMPORTE_INVALIDO, "El importe de cada medio debe ser mayor que cero (2 decimales como máximo).");
             }
-            if (m.entregado() == null || m.entregado().compareTo(m.aplicado()) < 0 || !Dinero.esMonetario(m.entregado())) {
+            BigDecimal redondeo = m.redondeo() == null ? Dinero.CERO : m.redondeo();
+            if (redondeo.signum() < 0 || redondeo.compareTo(new BigDecimal("0.10")) >= 0 || !Dinero.esMonetario(redondeo)
+                    || (redondeo.signum() > 0 && !"EFECTIVO".equals(m.medio()))) {
+                throw new PrestamoException(Codigo.PAGO_IMPORTE_INVALIDO, "El redondeo solo existe en efectivo y es menor que S/ 0.10.");
+            }
+            if (m.entregado() == null || m.entregado().compareTo(m.aplicado().add(redondeo)) < 0 || !Dinero.esMonetario(m.entregado())) {
                 throw new PrestamoException(Codigo.PAGO_EFECTIVO_INSUFICIENTE,
                         "El dinero entregado no puede ser menor que el importe aplicado a la deuda.");
             }

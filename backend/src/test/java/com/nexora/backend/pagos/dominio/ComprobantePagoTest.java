@@ -48,6 +48,18 @@ class ComprobantePagoTest {
     }
 
     @Test
+    void elRedondeoDelEfectivoSeMuestraEnElMedioYEnLosTotales() {
+        String json = ComprobantePago.aJson(entrada("COBRO", List.of(
+                new Medio("EFECTIVO", new BigDecimal("12.44"), new BigDecimal("20.00"), new BigDecimal("7.50"), null, "PRESENCIAL",
+                        new BigDecimal("0.06"))), null));
+        assertTrue(json.contains("\"redondeo\":0.06"), json);
+        assertTrue(json.contains("\"vuelto\":7.50"), json);
+        String sinRedondeo = ComprobantePago.aJson(entrada("COBRO", List.of(
+                new Medio("EFECTIVO", new BigDecimal("40.00"), new BigDecimal("50.00"), new BigDecimal("10.00"), null, "PRESENCIAL")), null));
+        assertFalse(sinRedondeo.contains("redondeo"), "los comprobantes sin redondeo no cambian");
+    }
+
+    @Test
     void elCodigoEsSerieYCorrelativoYLosAntiguosConservanSuNumeroCp() {
         assertEquals("B001-00000012", ComprobantePago.codigo(7, "B001", 12));
         assertEquals("F001-00000003", ComprobantePago.codigo(7, "F001", 3));
