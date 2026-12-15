@@ -100,7 +100,7 @@ export default function LoanDetailPage() {
             <Button variant="primary" asChild><Link to={`/prestamos/${p.id}/cobro`}><ReceiptText className="size-4" />Registrar cobro</Link></Button>
             <Button asChild><Link to={`/prestamos/${p.id}/voucher`}><Smartphone className="size-4" />Pago con voucher</Link></Button>
           </>}
-          {p.estado !== 'Cancelado' && <BotonMediosPago prestamo={p} />}
+          {p.estado !== 'Cancelado' && judicial === false && <BotonMediosPago prestamo={p} />}
           <Button onClick={() => void descargar(datosPdfRegistrado(p))} loading={generando}><FileDown className="size-4" />Descargar cronograma PDF</Button>
           <BotonesContrato id={p.id} acciones={acciones} />
         </>} /></Revela>
