@@ -22,8 +22,9 @@ export function DesgloseMora({ cuotas, hoy }: { cuotas: CuotaDeudaApi[]; hoy: st
   return (
     <div className="space-y-4">
       <p className="rounded-control bg-surface-2/70 px-3 py-2 text-xs leading-relaxed text-ink-muted">
-        <b className="font-semibold text-ink">Regla:</b> 1% diario sobre el saldo de la cuota, desde el día siguiente al
-        vencimiento. El día del pago no suma mora. Si el cliente abona parte de la cuota, la mora se detiene hasta fin de mes.
+        <b className="font-semibold text-ink">Regla:</b> cada día se cobra el 1% sobre el saldo de la cuota más la mora pendiente
+        (mora compuesta), desde el día siguiente al vencimiento. El día del pago no suma mora. Si el cliente abona parte de la
+        cuota, la mora se detiene hasta fin de mes y el mes siguiente vuelve a correr sobre lo que quedó.
       </p>
       {conMora.map((c) => <MoraDeCuota key={c.numero} cuota={c} hoy={hoy} />)}
     </div>
@@ -73,7 +74,7 @@ function TablaTramos({ tramos }: { tramos: TramoMoraApi[] }) {
         <thead className="text-left text-xs font-medium text-ink-muted">
           <tr>
             <th scope="col" className="py-2 pr-3">Período</th><th scope="col" className="px-3 text-right">Días</th>
-            <th scope="col" className="px-3 text-right">Saldo de la cuota</th><th scope="col" className="px-3 text-right">Por día (1%)</th>
+            <th scope="col" className="px-3 text-right">Base al inicio</th><th scope="col" className="px-3 text-right">1.er día (1%)</th>
             <th scope="col" className="pl-3 text-right">Mora</th>
           </tr>
         </thead>
@@ -85,8 +86,8 @@ function TablaTramos({ tramos }: { tramos: TramoMoraApi[] }) {
                 {t.pausado && <span className="block text-xs">Sin mora: abonó a la cuota</span>}
               </td>
               <td className="num px-3 py-2 text-right">{t.dias}</td>
-              <td className="num px-3 py-2 text-right">{money(t.saldoBase)}</td>
-              <td className="num px-3 py-2 text-right">{t.pausado ? '—' : money(t.cargoDiario)}</td>
+              <td className="num px-3 py-2 text-right">{money(t.baseInicial)}</td>
+              <td className="num px-3 py-2 text-right">{t.pausado ? '—' : money(t.primerCargo)}</td>
               <td className={cn('num py-2 pl-3 text-right', !t.pausado && 'font-medium text-ink')}>{money(t.mora)}</td>
             </tr>
           ))}

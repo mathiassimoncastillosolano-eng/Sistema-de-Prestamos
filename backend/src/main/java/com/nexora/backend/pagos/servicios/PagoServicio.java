@@ -185,7 +185,7 @@ public class PagoServicio {
         LocalDate corte = efectiva.minusDays(1);
         Situacion s = CalculadoraMora.situacion(c.importeCuota(), c.vencimiento(), c.abonos(), corte);
         List<TramoMora> tramos = DesgloseMora.tramos(c.importeCuota(), c.vencimiento(), c.abonos(), corte).stream()
-                .map(t -> new TramoMora(t.desde(), t.hasta(), t.dias(), t.saldoBase(), t.cargoDiario(), t.mora(), t.pausado()))
+                .map(t -> new TramoMora(t.desde(), t.hasta(), t.dias(), t.baseInicial(), t.primerCargo(), t.mora(), t.pausado()))
                 .toList();
         return new CuotaDeuda(c.numero(), c.vencimiento(), c.importeCuota(), s.saldoCuota(), s.moraPendiente(),
                 s.totalPendiente(), s.saldada(), s.pausaHasta(), s.moraDevengada(), s.moraPagada(), tramos);

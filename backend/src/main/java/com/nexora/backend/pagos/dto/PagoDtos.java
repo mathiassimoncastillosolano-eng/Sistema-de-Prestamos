@@ -30,13 +30,16 @@ public final class PagoDtos {
             /** De dónde sale la mora, del tramo más antiguo al más reciente (vacío si no hay atraso). */
             List<TramoMora> tramosMora) { }
 
-    /** Días seguidos con el mismo saldo base: «del 6 al 9 · 4 días × S/ 1,00 = S/ 4,00». Pausado = sin mora por un abono. */
+    /**
+     * Días seguidos sin abonos de por medio: «del 6 al 9 · 4 días · base inicial S/ 100,00 · mora S/ 4,06». La base es
+     * saldo de la cuota + mora pendiente (mora compuesta). Pausado = sin mora por un abono.
+     */
     public record TramoMora(
             LocalDate desde,
             LocalDate hasta,
             int dias,
-            BigDecimal saldoBase,
-            BigDecimal cargoDiario,
+            BigDecimal baseInicial,
+            BigDecimal primerCargo,
             BigDecimal mora,
             boolean pausado) { }
 

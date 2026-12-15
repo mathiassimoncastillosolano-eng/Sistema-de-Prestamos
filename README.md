@@ -188,10 +188,10 @@ Sistema **interno de uso exclusivo del personal** (sin portal de clientes, sin p
 - **Comprobante** PDF por cada pago confirmado: número único (`CP-000001`…), emisor, cliente, préstamo y cuotas, sucursal y trabajador, fecha efectiva y de registro, medios, referencias simuladas, aplicación mora→cuota por cuota, total aplicado, vuelto, saldo y marca «operación simulada». Se guarda como JSON inmutable con huella SHA-256 y el PDF se reconstruye desde él: la reimpresión conserva número y datos. No es boleta, factura ni documento SUNAT. Si falla el PDF, el pago queda y se puede volver a generar.
 
 ### Regla de mora (académica/simulada; no validada para cobranza real)
-- 1 % diario simple sobre el **saldo pendiente de cada cuota vencida** (capital + interés contractual); la mora acumulada **no** forma parte de la base. Empieza el día siguiente al vencimiento.
+- 1 % diario **compuesto** sobre el **saldo pendiente de cada cuota vencida** (capital + interés contractual) **más la mora acumulada aún no pagada**. Ejemplo: cuota 200 → 2.00, 2.02, 2.04… Empieza el día siguiente al vencimiento. La mora que un pago ya cubrió deja de generar mora.
 - Un pago cubre **primero la mora devengada** y luego la cuota. Si reduce el saldo de la cuota, **no se generan nuevos cargos de esa cuota hasta fin del mes calendario**; se reactiva el día 1 del mes siguiente. La pausa no borra la mora ya devengada y no afecta a otras cuotas. Un pago solo de mora no pausa. Pagar cuota y mora completas la deja pagada.
-- Ejemplo obligatorio (probado): cuota 200, mora 10, pago 100 → 10 a mora, 90 a cuota, saldo 110, pausa el resto del mes; el mes siguiente genera 1.10 diarios.
-- **Redondeo:** cargo del día = `round HALF_UP a 2 decimales` de 1 % × saldo de la cuota al cierre de ese día. Para el corte se usa la fecha efectiva del pago (el día del pago no genera cargo sobre lo pagado). Todo se **recalcula desde obligaciones, pagos y periodos de pausa**; no se re-suman cargos al abrir una pantalla.
+- Ejemplo obligatorio (probado): cuota 200, 5 días de atraso (mora 10.20), pago 100 → 10.20 a mora, 89.80 a cuota, saldo 110.20, pausa el resto del mes; el mes siguiente vuelve a capitalizar: 1.10, 1.11, 1.12…
+- **Redondeo:** cargo del día = `round HALF_UP a 2 decimales` de 1 % × (saldo de la cuota + mora pendiente) al cierre de ese día; ese cargo redondeado entra en la base del día siguiente. Para el corte se usa la fecha efectiva del pago (el día del pago no genera cargo sobre lo pagado). Todo se **recalcula desde obligaciones, pagos y periodos de pausa**; no se re-suman cargos al abrir una pantalla.
 
 ### Migraciones y estado real
 | Archivo | Qué hace | Estado |
