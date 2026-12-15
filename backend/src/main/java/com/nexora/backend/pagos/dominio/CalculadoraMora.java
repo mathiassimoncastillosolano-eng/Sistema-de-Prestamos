@@ -14,23 +14,26 @@ import java.util.List;
  *
  * <h3>Política (confirmada para las pruebas; ámbito académico y simulado, NO validada para cobros reales)</h3>
  * <ul>
- *   <li>Mora SIMPLE del 1 % diario sobre el importe PENDIENTE de la cuota (capital + interés contractual). La mora ya
- *       devengada NO forma parte de la base (no hay interés sobre interés).</li>
+ *   <li>Mora COMPUESTA del 1 % diario sobre el importe PENDIENTE de la cuota (capital + interés contractual) MÁS la mora
+ *       ya generada y aún no pagada. Ejemplo: cuota de S/ 200 → día 1: 2,00; día 2: 1 % de 202,00 = 2,02; día 3: 2,04…
+ *       La mora que un abono ya pagó deja de generar mora.</li>
  *   <li>Empieza DESPUÉS del vencimiento: el primer día con cargo es vencimiento + 1.</li>
  *   <li>El cargo de un día se devenga al CIERRE de ese día sobre el saldo con el que cierra (ya descontados los abonos
  *       de ese mismo día). Por eso el día del pago no genera un cargo nuevo sobre el importe abonado, y una cuota pagada
  *       completa el día en que vence (o antes) no genera mora alguna.</li>
  *   <li><b>Política SIN_PAUSA_V2 (desactivada; solo rige si se activa en politicas_mora):</b> un abono parcial NO pausa el devengo. Reduce la base de la cuota
- *       desde su fecha efectiva (criterio de cierre de día) y el saldo vencido restante sigue devengando el 1 % diario. Ejemplo:
- *       cuota vencida de S/ 150, abono de S/ 30 → saldo S/ 120 → el siguiente día computable devenga S/ 1,20.</li>
+ *       desde su fecha efectiva (criterio de cierre de día) y el saldo vencido restante (más la mora pendiente) sigue
+ *       devengando el 1 % diario.</li>
  *   <li>Política PAUSA_MENSUAL_V1 (la vigente):
  *       un abono prioriza la mora acumulada y luego reduce la cuota. Si REDUCE la cuota (aCuota &gt; 0), pausa los nuevos
  *       cargos de esa cuota desde la fecha efectiva hasta el último día de ese mes calendario (inclusive). La pausa no
- *       borra la mora ya devengada. El primer día del mes siguiente se reactiva sobre el saldo pendiente.</li>
+ *       borra la mora ya devengada. El primer día del mes siguiente se reactiva sobre el saldo pendiente más la mora
+ *       pendiente.</li>
  *   <li>Un abono que solo cubre mora NO reduce la cuota y por tanto NO pausa.</li>
  *   <li>La pausa afecta solo a la cuota cuyo saldo se redujo.</li>
  *   <li>Si la cuota queda en cero deja de generar mora.</li>
- *   <li>Cargo diario = 1 % del saldo, redondeado a 2 decimales HALF_UP (ver {@link Dinero}).</li>
+ *   <li>Cargo diario = 1 % de (saldo + mora pendiente), redondeado a 2 decimales HALF_UP (ver {@link Dinero}); ese cargo
+ *       redondeado entra en la base del día siguiente.</li>
  * </ul>
  *
  * <p>{@code corte} es el ÚLTIMO día cerrado que se incluye (inclusive). La mora "al día de hoy" se calcula con
@@ -59,8 +62,17 @@ public final class CalculadoraMora {
         }
     }
 
-    /** Un día del libro de mora (para explicarla y para pruebas). */
-    public record Devengo(LocalDate fecha, BigDecimal baseSaldo, BigDecimal cargo, boolean pausado) { }
+    /**
+     * Un día del libro de mora (para explicarla y para pruebas). {@code saldoCuota} y {@code moraPendiente} son los del
+     * cierre del día, antes de su cargo; el cargo es el 1 % de su suma ({@link #base()}).
+     */
+    public record Devengo(LocalDate fecha, BigDecimal saldoCuota, BigDecimal moraPendiente, BigDecimal cargo, boolean pausado) {
+
+        /** Sobre qué se cobra el 1 % ese día: saldo de la cuota + mora aún no pagada. */
+        public BigDecimal base() {
+            return saldoCuota.add(moraPendiente);
+        }
+    }
 
     /** Situación de una cuota al corte. */
     public record Situacion(
@@ -91,26 +103,36 @@ public final class CalculadoraMora {
         return a.pausaMensual() && a.aCuota().signum() > 0;
     }
 
-    /** Libro diario de mora desde vencimiento + 1 hasta el corte inclusive. Vacío si el corte no pasa del vencimiento. */
+    /**
+     * Libro diario de mora desde vencimiento + 1 hasta el corte inclusive. Vacío si el corte no pasa del vencimiento.
+     * Mora COMPUESTA: cada día cobra el 1 % del saldo de la cuota MÁS la mora generada y aún no pagada (los abonos de ese
+     * mismo día ya descontados). El cargo se redondea a céntimos y entra así en la base del día siguiente.
+     */
     public static List<Devengo> libro(BigDecimal importeCuota, LocalDate vencimiento, List<Abono> abonos, LocalDate corte) {
         List<Abono> ordenados = new ArrayList<>(abonos);
         ordenados.sort(Comparator.comparing(Abono::fechaEfectiva));
         List<Devengo> dias = new ArrayList<>();
+        BigDecimal devengada = Dinero.CERO;
         for (LocalDate dia = vencimiento.plusDays(1); !dia.isAfter(corte); dia = dia.plusDays(1)) {
             BigDecimal saldo = importeCuota;
+            BigDecimal moraPagada = Dinero.CERO;
             boolean pausado = false;
             for (Abono a : ordenados) {
                 if (a.fechaEfectiva().isAfter(dia)) {
                     break;
                 }
                 saldo = saldo.subtract(a.aCuota());
+                moraPagada = moraPagada.add(a.aMora());
                 if (reduceCuota(a) && !dia.isAfter(finDeMes(a.fechaEfectiva()))) {
                     pausado = true;
                 }
             }
-            BigDecimal cargo = (saldo.signum() > 0 && !pausado)
-                    ? Dinero.redondear(saldo.multiply(TASA_DIARIA)) : Dinero.CERO;
-            dias.add(new Devengo(dia, saldo.max(BigDecimal.ZERO).setScale(2), cargo, pausado));
+            BigDecimal saldoCuota = saldo.max(BigDecimal.ZERO).setScale(2);
+            BigDecimal moraPendiente = Dinero.max(devengada.subtract(moraPagada), Dinero.CERO).setScale(2);
+            BigDecimal cargo = (saldoCuota.signum() > 0 && !pausado)
+                    ? Dinero.redondear(saldoCuota.add(moraPendiente).multiply(TASA_DIARIA)) : Dinero.CERO;
+            devengada = devengada.add(cargo);
+            dias.add(new Devengo(dia, saldoCuota, moraPendiente, cargo, pausado));
         }
         return dias;
     }
