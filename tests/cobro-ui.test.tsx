@@ -25,7 +25,7 @@ function montar() {
   const cuotas = [
     { numero: 1, vencimiento: '2026-09-18', fechaVencimiento: '2026-09-18', importeCuota: 600, pagadoCuota: 0, moraPendiente: 9.5, totalPendiente: 609.5, pagada: false,
       moraDevengada: 174, moraPagada: 164.5,
-      tramosMora: [{ desde: '2026-09-19', hasta: '2026-10-17', dias: 29, saldoBase: 600, cargoDiario: 6, mora: 174, pausado: false }] },
+      tramosMora: [{ desde: '2026-09-19', hasta: '2026-10-17', dias: 29, baseInicial: 600, primerCargo: 6, mora: 174, pausado: false }] },
     { numero: 2, fechaVencimiento: '2026-10-18', importeCuota: 600, pagadoCuota: 0, moraPendiente: 0, totalPendiente: 600, pagada: false }
   ];
   const vista = (importe: number) => ({
@@ -146,6 +146,8 @@ describe('Cobro · de dónde sale la mora', () => {
     expect(fila).toHaveTextContent('29');
     expect(fila).toHaveTextContent(/174\.00/);
     expect(within(seccion).getByText('Ya pagada en abonos anteriores')).toBeInTheDocument();
+    expect(screen.getByText(/mora compuesta/)).toBeInTheDocument();
+    expect(within(seccion).getByRole('columnheader', { name: 'Base al inicio' })).toBeInTheDocument();
     expect(within(seccion).getByText('Mora a cobrar hoy', { selector: 'dt' })).toBeInTheDocument();
   });
 
