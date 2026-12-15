@@ -252,6 +252,11 @@ export interface PrestamoListadoApi {
   situacionJudicial: 'EXTRAJUDICIAL' | 'SIN_PROCESO';
   venceEnPeriodo: boolean;
   puedeOperar: boolean;
+  /**
+   * Se ve al entrar (cuota del período por cobrar o moroso). false = solo lo cuenta y muestra el chip de su color.
+   * Opcional: un servidor anterior no lo envía y todo se trata como visible.
+   */
+  enVistaInicial?: boolean;
 }
 
 export type SenalApi = 'NEGRO' | 'ROJO' | 'AMARILLO' | 'VERDE' | 'NEUTRO';

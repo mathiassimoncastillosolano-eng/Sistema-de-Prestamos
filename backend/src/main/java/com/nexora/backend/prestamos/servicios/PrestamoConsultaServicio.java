@@ -97,8 +97,12 @@ public class PrestamoConsultaServicio {
      *
      * <p>Alcance CARTERA (vista inicial): préstamos no cancelados ya iniciados con alguna cuota SIN PAGAR que vence en el
      * período, más TODOS los morosos de la sucursal aunque sus vencimientos sean anteriores. Si ya pagó la cuota del
-     * período, el préstamo no aparece (se encuentra buscándolo o en TODOS). Alcance TODOS: sin ninguna exclusión
-     * (pagados, futuros, extrajudiciales). El período filtra VENCIMIENTOS, no la fecha en que se creó el préstamo.
+     * período, el préstamo no aparece en la vista inicial. Para que cada chip de color cuente lo que realmente cumple su
+     * condición, CARTERA trae además los demás préstamos ACTIVOS ya iniciados de la sucursal (no cancelados) marcados con
+     * {@code enVistaInicial = false}: no se ven al entrar ni cuentan en {@code mostrados}, pero el chip de su color los
+     * cuenta y los muestra. Los cancelados solo vienen si se pide ese estado, y entonces son los que TERMINARON DE PAGAR en
+     * el período (ver {@link #fechaCancelacion}). Alcance TODOS: sin ninguna exclusión (pagados, futuros, extrajudiciales),
+     * todo en vista. Para los demás préstamos el período filtra VENCIMIENTOS, no la fecha de creación.
      *
      * <p>{@code estadoTexto} (opcional: Vigente, En mora o Cancelado) filtra por el estado ya calculado del préstamo.
      *
@@ -139,17 +143,22 @@ public class PrestamoConsultaServicio {
             // Cuota por cobrar del período: vence en el período y aún no está pagada (un abono parcial no la paga).
             boolean porCobrarEnPeriodo = e.cuotas().stream().anyMatch(q -> !EvaluadorCartera.CUOTA_PAGADA.equals(q.estado())
                     && YearMonth.from(q.fechaVencimiento()).equals(periodo));
-            // Un cancelado solo entra si se pidió ese estado y venció en el período. Los demás entran si tienen una cuota
-            // por cobrar del período o son morosos: pagada la cuota del mes, el préstamo sale de la vista inicial.
-            boolean enCartera = !c.fechaDesembolso().isAfter(hoy)
-                    && (EvaluadorCartera.PRESTAMO_CANCELADO.equals(e.estado())
-                            ? pedidoCancelado && venceEnPeriodo
-                            : porCobrarEnPeriodo || e.cuotasVencidas() > 0);
+            // Un cancelado solo entra si se pidió ese estado y terminó de pagar en el período. Los demás entran si tienen una
+            // cuota por cobrar del período o son morosos: pagada la cuota del mes, el préstamo sale de la vista inicial.
+            boolean iniciado = !c.fechaDesembolso().isAfter(hoy);
+            boolean cancelado = EvaluadorCartera.PRESTAMO_CANCELADO.equals(e.estado());
+            boolean canceladoEnPeriodo = cancelado
+                    && YearMonth.from(fechaCancelacion(e, abonos.getOrDefault(c.id(), Map.of()))).equals(periodo);
+            boolean enCartera = iniciado
+                    && (cancelado ? pedidoCancelado && canceladoEnPeriodo : porCobrarEnPeriodo || e.cuotasVencidas() > 0);
+            // Para los chips: los demás préstamos activos ya iniciados vienen fuera de la vista inicial.
+            boolean soloParaChips = iniciado && !cancelado;
             boolean propio = c.asesorId().equals(perfil.getId());
             if (soloMios && !propio) {
                 continue;
             }
-            if (ALCANCE_CARTERA.equals(alcance) && !enCartera) {
+            boolean cartera = ALCANCE_CARTERA.equals(alcance);
+            if (cartera && !enCartera && !soloParaChips) {
                 continue;
             }
             // Estado YA calculado (EvaluadorCartera), no el guardado en la base.
@@ -157,23 +166,36 @@ public class PrestamoConsultaServicio {
                 continue;
             }
             String estadoCliente = estadosClientes.getOrDefault(c.clienteId(), EstadoCliente.ACTIVO);
-            filas.add(aListado(c, e, estadoCliente, propio, venceEnPeriodo, puedeOperar(perfil, c.agenciaId())));
+            filas.add(aListado(c, e, estadoCliente, propio, venceEnPeriodo, puedeOperar(perfil, c.agenciaId()),
+                    !cartera || enCartera));
         }
+        int enVista = (int) filas.stream().filter(PrestamoListado::enVistaInicial).count();
         List<AgenciaOpcion> opciones = activas.stream()
                 .map(a -> new AgenciaOpcion(a.id(), a.nombre(), a.id().equals(propia))).toList();
         return new ListadoCartera(agenciaId, agenciaNombre, periodo.toString(), alcance, soloMios, hoy,
                 hoy.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY)),
-                EvaluadorCartera.domingoDeLaSemana(hoy), cabeceras.size(), filas.size(),
+                EvaluadorCartera.domingoDeLaSemana(hoy), cabeceras.size(), enVista,
                 agenciaId != null && puedeOperar(perfil, agenciaId), opciones, filas);
     }
 
+    /**
+     * Día en que el préstamo terminó de pagarse: la fecha efectiva del último pago registrado. Los préstamos cuyas cuotas
+     * figuran pagadas sin pagos registrados (anteriores al registro de pagos) usan el vencimiento de su última cuota.
+     */
+    static LocalDate fechaCancelacion(Evaluacion e, Map<Integer, List<Abono>> abonosDelPrestamo) {
+        return abonosDelPrestamo.values().stream().flatMap(List::stream).map(Abono::fechaEfectiva)
+                .max(Comparator.naturalOrder())
+                .orElseGet(() -> e.cuotas().stream().map(CuotaEvaluada::fechaVencimiento).max(Comparator.naturalOrder())
+                        .orElse(LocalDate.MIN));
+    }
+
     private static PrestamoListado aListado(CabeceraPrestamo c, Evaluacion e, String estadoCliente, boolean propio,
-                                            boolean venceEnPeriodo, boolean puedeOperar) {
+                                            boolean venceEnPeriodo, boolean puedeOperar, boolean enVistaInicial) {
         return new PrestamoListado(c.id(), c.numero(), c.clienteId(), c.clienteNombre(), c.clienteTipoDocumento(),
                 c.clienteNumeroDocumento(), c.agenciaNombre(), c.asesorNombre(), propio, c.capital(), c.plazoMeses(),
                 c.fechaDesembolso(), e.estado(), e.totalContractual(), e.capitalPendiente(), e.totalPendiente(),
                 e.proximoVencimiento(), e.cuotasVencidas(), c.agenciaId(), e.moraPendiente(), e.deudaTotal(), e.senal(),
-                estadoCliente, situacionJudicial(estadoCliente), venceEnPeriodo, puedeOperar);
+                estadoCliente, situacionJudicial(estadoCliente), venceEnPeriodo, puedeOperar, enVistaInicial);
     }
 
     /**

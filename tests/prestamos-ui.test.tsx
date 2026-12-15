@@ -166,6 +166,29 @@ describe('Listado de préstamos', () => {
     });
   });
 
+  it('cada chip cuenta y muestra todo lo que cumple su condición, sin cambiar lo que se ve al entrar', async () => {
+    await conEscritorio(async () => {
+      montar('#/prestamos');
+      const u = userEvent.setup();
+      const tabla = await screen.findByRole('table', { name: 'Listado de préstamos' });
+      // Al entrar: solo la regla del período (PR-1004 ya pagó su cuota del mes y no se ve).
+      expect(within(tabla).queryByText('PR-1004')).not.toBeInTheDocument();
+      const chips = within(screen.getByRole('radiogroup', { name: 'Filtrar por señal' })).getAllByRole('radio').map((r) => r.textContent?.replace(/\s+/g, ' ').trim());
+      expect(chips[0]).toBe('Todos 2');
+      expect(chips).toContain('Pagado 1');
+
+      await u.click(screen.getByRole('radio', { name: /Pagado/ }));
+      const conPagado = screen.getByRole('table', { name: 'Listado de préstamos' });
+      await waitFor(() => expect(within(conPagado).getByText('PR-1004')).toBeInTheDocument());
+      expect(within(conPagado).queryByText('PR-1001')).not.toBeInTheDocument();
+      expect(screen.getByText(/^1$/, { selector: 'b' })).toBeInTheDocument();
+
+      // Volver a «Todos» regresa a la vista inicial.
+      await u.click(within(screen.getByRole('radiogroup', { name: 'Filtrar por señal' })).getByRole('radio', { name: /^Todos/ }));
+      await waitFor(() => expect(within(screen.getByRole('table', { name: 'Listado de préstamos' })).queryByText('PR-1004')).not.toBeInTheDocument());
+    });
+  });
+
   it('busca por código, cliente o documento y abre el detalle con clic o con teclado', async () => {
     await conEscritorio(async () => {
       montar('#/prestamos');
@@ -186,6 +209,9 @@ describe('Listado de préstamos', () => {
     render(<><SenalBadge senal="NEGRO" texto={textoSenalPrestamo('NEGRO', 'Vigente')} /><SenalBadge senal="NEGRO" texto={textoSenalPrestamo('NEGRO', 'Cancelado')} /></>);
     expect(screen.getByText('Cuota pagada').closest('[data-senal]')).toHaveAttribute('data-senal', 'NEGRO');
     expect(screen.getByText('Pagado')).toBeInTheDocument();
+    // Negro de verdad (no el color de texto del tema, que en claro es azul marino).
+    expect(screen.getByText('Pagado').closest('[data-senal]')).toHaveClass('bg-black', 'text-white');
+    expect(screen.getByText('Pagado').closest('[data-senal]')).not.toHaveClass('bg-ink');
   });
 
   it('los pagados de otra sucursal no se ven al inicio, pero el buscador sí los encuentra', async () => {
@@ -236,6 +262,18 @@ describe('Listado de préstamos', () => {
       await waitFor(() => expect(tabla().getByText('PR-1002')).toBeInTheDocument());
       const ultima = srv.llamadas.filter((l) => l.ruta.startsWith('/api/prestamos')).at(-1);
       expect(ultima?.ruta).not.toContain('estado=');
+    });
+  });
+
+  it('con «Cancelado» en el período, el resumen dice «cancelados en» el mes (el servidor filtra por mes de cancelación)', async () => {
+    await conEscritorio(async () => {
+      const srv = montar('#/prestamos');
+      const u = userEvent.setup();
+      await screen.findByRole('table', { name: 'Listado de préstamos' });
+      await u.click(screen.getByRole('combobox', { name: 'Estado del préstamo' }));
+      await u.click(await screen.findByRole('option', { name: 'Cancelado' }));
+      await waitFor(() => expect(srv.llamadas.some((l) => l.ruta.includes('estado=Cancelado'))).toBe(true));
+      expect(await screen.findByText(/cancelados en octubre/)).toBeInTheDocument();
     });
   });
 

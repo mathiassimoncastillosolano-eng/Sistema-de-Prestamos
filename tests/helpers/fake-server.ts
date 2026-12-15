@@ -278,17 +278,28 @@ export const PAGADO_OTRA_AGENCIA = {
   capitalPendiente: 0, totalPendiente: 0, deudaTotal: 0, proximoVencimiento: null, senal: 'NEGRO', venceEnPeriodo: false, puedeOperar: false
 };
 
+/**
+ * Préstamo vigente que ya pagó su cuota del mes (color NEGRO): en «Del período» llega fuera de la vista inicial
+ * (enVistaInicial = false), solo para el chip «Pagado».
+ */
+export const PAGO_CUOTA_DEL_MES = {
+  ...LISTADO[1], id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', numero: 1004, clienteId: 'c4', clienteNombre: 'Cliente Pagó Hoy',
+  clienteNumeroDocumento: '66666664', propio: false, estado: 'Vigente', proximoVencimiento: '2026-11-17', senal: 'NEGRO'
+};
+
 /** Respuesta de GET /api/prestamos (cartera): aplica agencia, soloMios y alcance como lo haría el servidor. */
 export function listadoCartera(q: URLSearchParams) {
   const solo = q.get('soloMios') === 'true';
   const alcance = (q.get('alcance') ?? 'CARTERA') as 'CARTERA' | 'TODOS';
   const norte = q.get('agenciaId') === 'a2';
-  const base = norte ? (alcance === 'TODOS' ? [PAGADO_OTRA_AGENCIA] : []) : LISTADO;
+  const sur = [...LISTADO.map((p) => ({ ...p, enVistaInicial: true })), { ...PAGO_CUOTA_DEL_MES, enVistaInicial: alcance === 'TODOS' }];
+  const base = norte ? (alcance === 'TODOS' ? [{ ...PAGADO_OTRA_AGENCIA, enVistaInicial: true }] : []) : sur;
   const estado = q.get('estado');
   const filas = base.filter((p) => (!solo || p.propio) && (!estado || p.estado === estado));
   return {
     agenciaId: norte ? 'a2' : 'a1', agenciaNombre: norte ? 'Norte Prueba' : 'Sur Prueba', periodo: q.get('periodo') ?? '2026-10', alcance, soloMios: solo, fechaCorte: HOY_PRUEBA,
-    semanaDesde: '2026-10-12', semanaHasta: '2026-10-18', totalSucursal: base.length, mostrados: filas.length, puedeOperar: !norte,
+    semanaDesde: '2026-10-12', semanaHasta: '2026-10-18', totalSucursal: base.length,
+    mostrados: filas.filter((p) => p.enVistaInicial).length, puedeOperar: !norte,
     agencias: [{ id: 'a1', nombre: 'Sur Prueba', propia: true }, { id: 'a2', nombre: 'Norte Prueba', propia: false }], prestamos: filas
   };
 }
