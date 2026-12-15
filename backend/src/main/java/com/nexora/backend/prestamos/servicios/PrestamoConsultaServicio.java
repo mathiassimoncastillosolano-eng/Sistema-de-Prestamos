@@ -100,8 +100,9 @@ public class PrestamoConsultaServicio {
      * período, el préstamo no aparece en la vista inicial. Para que cada chip de color cuente lo que realmente cumple su
      * condición, CARTERA trae además los demás préstamos ACTIVOS ya iniciados de la sucursal (no cancelados) marcados con
      * {@code enVistaInicial = false}: no se ven al entrar ni cuentan en {@code mostrados}, pero el chip de su color los
-     * cuenta y los muestra. Los cancelados solo vienen si se pide ese estado. Alcance TODOS: sin ninguna exclusión
-     * (pagados, futuros, extrajudiciales), todo en vista. El período filtra VENCIMIENTOS, no la fecha de creación.
+     * cuenta y los muestra. Los cancelados solo vienen si se pide ese estado, y entonces son los que TERMINARON DE PAGAR en
+     * el período (ver {@link #fechaCancelacion}). Alcance TODOS: sin ninguna exclusión (pagados, futuros, extrajudiciales),
+     * todo en vista. Para los demás préstamos el período filtra VENCIMIENTOS, no la fecha de creación.
      *
      * <p>{@code estadoTexto} (opcional: Vigente, En mora o Cancelado) filtra por el estado ya calculado del préstamo.
      *
@@ -142,12 +143,14 @@ public class PrestamoConsultaServicio {
             // Cuota por cobrar del período: vence en el período y aún no está pagada (un abono parcial no la paga).
             boolean porCobrarEnPeriodo = e.cuotas().stream().anyMatch(q -> !EvaluadorCartera.CUOTA_PAGADA.equals(q.estado())
                     && YearMonth.from(q.fechaVencimiento()).equals(periodo));
-            // Un cancelado solo entra si se pidió ese estado y venció en el período. Los demás entran si tienen una cuota
-            // por cobrar del período o son morosos: pagada la cuota del mes, el préstamo sale de la vista inicial.
+            // Un cancelado solo entra si se pidió ese estado y terminó de pagar en el período. Los demás entran si tienen una
+            // cuota por cobrar del período o son morosos: pagada la cuota del mes, el préstamo sale de la vista inicial.
             boolean iniciado = !c.fechaDesembolso().isAfter(hoy);
             boolean cancelado = EvaluadorCartera.PRESTAMO_CANCELADO.equals(e.estado());
+            boolean canceladoEnPeriodo = cancelado
+                    && YearMonth.from(fechaCancelacion(e, abonos.getOrDefault(c.id(), Map.of()))).equals(periodo);
             boolean enCartera = iniciado
-                    && (cancelado ? pedidoCancelado && venceEnPeriodo : porCobrarEnPeriodo || e.cuotasVencidas() > 0);
+                    && (cancelado ? pedidoCancelado && canceladoEnPeriodo : porCobrarEnPeriodo || e.cuotasVencidas() > 0);
             // Para los chips: los demás préstamos activos ya iniciados vienen fuera de la vista inicial.
             boolean soloParaChips = iniciado && !cancelado;
             boolean propio = c.asesorId().equals(perfil.getId());
@@ -173,6 +176,17 @@ public class PrestamoConsultaServicio {
                 hoy.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY)),
                 EvaluadorCartera.domingoDeLaSemana(hoy), cabeceras.size(), enVista,
                 agenciaId != null && puedeOperar(perfil, agenciaId), opciones, filas);
+    }
+
+    /**
+     * Día en que el préstamo terminó de pagarse: la fecha efectiva del último pago registrado. Los préstamos cuyas cuotas
+     * figuran pagadas sin pagos registrados (anteriores al registro de pagos) usan el vencimiento de su última cuota.
+     */
+    static LocalDate fechaCancelacion(Evaluacion e, Map<Integer, List<Abono>> abonosDelPrestamo) {
+        return abonosDelPrestamo.values().stream().flatMap(List::stream).map(Abono::fechaEfectiva)
+                .max(Comparator.naturalOrder())
+                .orElseGet(() -> e.cuotas().stream().map(CuotaEvaluada::fechaVencimiento).max(Comparator.naturalOrder())
+                        .orElse(LocalDate.MIN));
     }
 
     private static PrestamoListado aListado(CabeceraPrestamo c, Evaluacion e, String estadoCliente, boolean propio,
