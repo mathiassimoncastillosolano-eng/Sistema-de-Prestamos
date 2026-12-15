@@ -9,7 +9,8 @@ import type { SenalApi } from '@/services/prestamos-api';
  * negro = todo pagado o, si sigue vigente, ya pagó la cuota de este mes.
  */
 const TONOS: Record<SenalApi, { clase: string; icono: typeof Clock }> = {
-  NEGRO: { clase: 'border-transparent bg-ink text-canvas', icono: CircleCheck },
+  /* Negro de verdad en los dos temas (no el color de texto del tema, que es azul marino en claro y casi blanco en oscuro). */
+  NEGRO: { clase: 'border-black bg-black text-white dark:border-white/40', icono: CircleCheck },
   ROJO: { clase: 'border-danger/30 bg-danger-soft text-danger-ink', icono: OctagonAlert },
   AMARILLO: { clase: 'border-warning/40 bg-warning-soft text-warning-ink', icono: Clock },
   VERDE: { clase: 'border-success/30 bg-success-soft text-success-ink', icono: CalendarClock },

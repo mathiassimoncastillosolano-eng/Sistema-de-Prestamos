@@ -35,7 +35,7 @@ const CHIP: Record<FiltroSenal, { icono: LucideIcon; icon: string; activo: strin
   AMARILLO: { icono: Clock, icon: 'text-warning-ink', activo: 'border-warning bg-warning-soft text-warning-ink' },
   VERDE: { icono: CalendarClock, icon: 'text-success-ink', activo: 'border-success bg-success-soft text-success-ink' },
   NEUTRO: { icono: CalendarCheck, icon: 'text-neutral-ink', activo: 'border-neutral bg-neutral-soft text-neutral-ink' },
-  NEGRO: { icono: CircleCheck, icon: 'text-ink', activo: 'border-ink bg-surface-2 text-ink' },
+  NEGRO: { icono: CircleCheck, icon: 'text-black dark:text-white', activo: 'border-black bg-black text-white dark:border-white/40' },
   EXTRAJUDICIAL: { icono: Scale, icon: 'text-ink', activo: 'border-ink bg-ink text-canvas' }
 };
 
@@ -215,7 +215,7 @@ export default function LoansPage() {
 
       <Revela i={2}>
       <p aria-live="polite" className="mb-3 min-h-5 text-sm text-ink-muted">
-        {datos && <><b className="num font-semibold text-ink">{visibles.length}</b> en {todasLasAgencias ? 'todas las agencias' : datos.agenciaNombre} · {buscando ? 'búsqueda en todos los préstamos (pagados y extrajudiciales incluidos)' : datos.alcance === 'CARTERA' ? <>vencimientos de {nombreMes(datos.periodo)} y morosos</> : 'todos los préstamos'}</>}
+        {datos && <><b className="num font-semibold text-ink">{visibles.length}</b> en {todasLasAgencias ? 'todas las agencias' : datos.agenciaNombre} · {buscando ? 'búsqueda en todos los préstamos (pagados y extrajudiciales incluidos)' : datos.alcance === 'CARTERA' ? (estado === 'Cancelado' ? <>cancelados en {nombreMes(datos.periodo)}</> : <>vencimientos de {nombreMes(datos.periodo)} y morosos</>) : 'todos los préstamos'}</>}
       </p>
 
       {datos && (todasLasAgencias || !datos.puedeOperar) && (
